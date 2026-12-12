@@ -83,13 +83,28 @@ Para testar no celular Android sem gerar o APK: o comando abaixo mostra um QR co
 flet run --android src/main.py
 ```
 
-### Gerar o instalador (APK) para Android
+### Gerar o APK no próprio computador
 
 ```bash
 flet build apk
 ```
 
 Na primeira vez o comando baixa sozinho o Flutter, o Java e o Android SDK (demora e ocupa alguns GB). O APK fica em `build/apk`. Passe para o celular e instale.
+
+### APK para Android (gerado pelo GitHub)
+
+O GitHub também gera o APK sozinho a cada envio que mexe no aplicativo (workflow **APK Android**, na aba **Actions**), testa num celular Android simulado e guarda o arquivo em **Artifacts**. Quando uma versão é publicada em **Releases**, o APK é anexado a ela.
+
+Para instalar no celular: baixe o `GoianoVidros-<versão>.apk` no próprio celular e abra o arquivo. Na primeira vez, o Android pede para permitir "instalar apps desconhecidos" para o navegador ou o gerenciador de arquivos: permita e volte.
+
+**Chave de assinatura (uma vez só):** o Android só instala uma versão nova por cima da antiga se as duas tiverem a mesma assinatura. A chave fica nos segredos do repositório (**Settings > Secrets and variables > Actions > New repository secret**):
+
+| Nome do segredo | Conteúdo |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | o arquivo da chave (`.jks`) em base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | a senha da chave |
+
+Sem esses segredos, o APK sai com o nome terminando em `-TESTE`. Ele serve para experimentar, mas as versões seguintes não instalam por cima dele: é preciso desinstalar antes, e os dados do celular se perdem. Guarde uma cópia da chave e da senha num lugar seguro, fora do GitHub (o repositório é público). Sem elas, não dá mais para atualizar o aplicativo nos celulares.
 
 ### Instalador para Windows (.exe)
 

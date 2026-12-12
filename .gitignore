@@ -22,3 +22,8 @@ dados_app/
 Thumbs.db
 .idea/
 .vscode/
+
+# Chave de assinatura do Android: NUNCA enviar para o GitHub (repositório público)
+chave-android/
+*.jks
+*.keystore
