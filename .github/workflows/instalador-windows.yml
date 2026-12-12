@@ -1,0 +1,151 @@
+name: Instalador Windows
+
+# Gera o instalador do aplicativo para Windows: GoianoVidros-Instalador-<versão>.exe
+#
+# Duas formas de rodar:
+# - No site do GitHub: Actions > Instalador Windows > Run workflow.
+#   O instalador fica em "Artifacts", no fim da página da execução.
+# - Enviando uma tag com a versão do pyproject.toml (ex.: v0.1.0). Aí o
+#   instalador também é publicado em Releases, com link direto para baixar.
+#
+# Para lançar uma versão nova: mude "version" no pyproject.toml, faça o commit
+# e envie a tag:  git tag v0.2.0  e depois  git push origin v0.2.0
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Gerar instalador
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ler as versões do pyproject.toml
+        id: versoes
+        shell: python
+        run: |
+          import os, re, tomllib
+
+          with open("pyproject.toml", "rb") as arquivo:
+              projeto = tomllib.load(arquivo)["project"]
+          versao = projeto["version"]
+          flet = next(d for d in projeto["dependencies"] if re.fullmatch(r"flet\s*==\s*\S+", d))
+          flet = flet.split("==")[1].strip()
+
+          tag = os.environ["GITHUB_REF_NAME"] if os.environ["GITHUB_REF_TYPE"] == "tag" else None
+          if tag and tag != f"v{versao}":
+              raise SystemExit(f"A tag {tag} não bate com a versão {versao} do pyproject.toml.")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as saida:
+              print(f"versao={versao}", file=saida)
+              print(f"flet={flet}", file=saida)
+          print(f"Aplicativo {versao}, Flet {flet}")
+
+      - name: Instalar o Flet ${{ steps.versoes.outputs.flet }}
+        run: python -m pip install "flet[cli]==${{ steps.versoes.outputs.flet }}"
+
+      # Na primeira vez, o flet build baixa sozinho o Flutter da versão certa.
+      - name: Gerar o aplicativo (flet build windows)
+        run: >-
+          flet build windows --yes --no-rich-output --verbose
+          --build-version ${{ steps.versoes.outputs.versao }}
+          --build-number ${{ github.run_number }}
+
+      - name: Montar o instalador (Inno Setup)
+        run: |
+          Get-ChildItem build\windows | Format-Table Name, Length -AutoSize
+          $exes = @(Get-ChildItem build\windows -Filter *.exe)
+          if ($exes.Count -ne 1) { throw "Esperava 1 arquivo .exe em build\windows e achei $($exes.Count)." }
+
+          $procurar = {
+            Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+          }
+          $iscc = & $procurar
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = & $procurar
+          }
+          if (-not $iscc) { throw "Não achei o Inno Setup (ISCC.exe)." }
+
+          & $iscc.FullName "/DVersao=${{ steps.versoes.outputs.versao }}" "/DNomeExe=$($exes[0].Name)" instalador\goiano_vidros.iss
+          if ($LASTEXITCODE -ne 0) { throw "O Inno Setup não conseguiu montar o instalador." }
+
+      - name: Guardar o instalador nesta execução
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoianoVidros-Instalador-${{ steps.versoes.outputs.versao }}
+          path: dist/*.exe
+          if-no-files-found: error
+
+      # Instala do jeito que o usuário instalaria, abre o aplicativo e tira um
+      # print da tela. Se o aplicativo fechar sozinho, o instalador não é publicado.
+      - name: Testar o instalador e o aplicativo
+        run: |
+          $instalador = (Get-ChildItem dist\*.exe)[0].FullName
+          Start-Process -FilePath $instalador -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=instalacao.log" -Wait
+
+          $pasta = Join-Path $env:LOCALAPPDATA "Programs\Goiano Vidros"
+          $exe = Get-ChildItem $pasta -Filter *.exe -ErrorAction SilentlyContinue | Where-Object Name -NotLike "unins*" | Select-Object -First 1
+          if (-not $exe) {
+            Get-Content instalacao.log -Tail 40
+            throw "O instalador não colocou o aplicativo em $pasta."
+          }
+          Write-Host "Instalado em $($exe.FullName)"
+
+          $processo = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 60
+
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $tela = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $imagem = New-Object System.Drawing.Bitmap $tela.Width, $tela.Height
+          $desenho = [System.Drawing.Graphics]::FromImage($imagem)
+          $desenho.CopyFromScreen($tela.Left, $tela.Top, 0, 0, $imagem.Size)
+          $imagem.Save((Join-Path $PWD "teste-windows.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+
+          if ($processo.HasExited) { throw "O aplicativo fechou sozinho (código $($processo.ExitCode))." }
+          Write-Host "Janela aberta: '$((Get-Process -Id $processo.Id).MainWindowTitle)'"
+          Stop-Process -Id $processo.Id -Force
+
+      - name: Guardar o print do teste
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: teste-windows
+          path: |
+            teste-windows.png
+            instalacao.log
+          if-no-files-found: ignore
+
+      - name: Publicar em Releases
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSAO: ${{ steps.versoes.outputs.versao }}
+        run: |
+          $instalador = (Get-ChildItem dist\*.exe)[0].FullName
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $instalador --clobber
+          } else {
+            gh release create $env:TAG $instalador --title "Goiano Vidros $env:VERSAO" --notes-file instalador/notas-da-versao.md
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Não consegui publicar o instalador em Releases." }

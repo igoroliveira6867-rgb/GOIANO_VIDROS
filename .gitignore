@@ -9,6 +9,7 @@ venv/
 
 # Flet (flet build / flet debug)
 build/
+dist/
 storage/
 
 # Dados locais e segredos

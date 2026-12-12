@@ -14,6 +14,12 @@ from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
 from aplicativo.tela_precos import TelaPrecos
 from motor import Empresa, Orcamento, Regras, TabelaPrecos
 
+PLATAFORMAS_DE_COMPUTADOR = (
+    ft.PagePlatform.WINDOWS,
+    ft.PagePlatform.MACOS,
+    ft.PagePlatform.LINUX,
+)
+
 
 class AppGoiano:
     def __init__(self, page: ft.Page, dados: Armazenamento) -> None:
@@ -40,6 +46,7 @@ class AppGoiano:
         page.theme = ft.Theme(color_scheme_seed=COR_PRINCIPAL)
         page.theme_mode = ft.ThemeMode.LIGHT
         page.padding = 0
+        self.ajustar_janela()
         page.appbar = ft.AppBar(
             title=ft.Text("Goiano Vidros"),
             bgcolor=COR_PRINCIPAL,
@@ -75,6 +82,21 @@ class AppGoiano:
         self.mostrar_aba(0)
         if self.dados.precos_sao_de_exemplo():
             self.avisar("Os preços são de EXEMPLO. Cadastre os valores reais na aba Preços.")
+
+    def ajustar_janela(self) -> None:
+        """No computador (Windows, Mac, Linux), abre numa janela do jeito do celular.
+
+        As telas foram feitas para celular; esticadas na tela toda ficam ruins.
+        A altura cabe numa tela de notebook de 768 pixels com a barra de tarefas.
+        """
+        page = self.page
+        if page.web or page.platform not in PLATAFORMAS_DE_COMPUTADOR:
+            return
+        page.window.width = 520
+        page.window.height = 720
+        page.window.min_width = 380
+        page.window.min_height = 560
+        page.window.alignment = ft.Alignment.CENTER
 
     def mostrar_aba(self, indice: int) -> None:
         self.aba_atual = indice
