@@ -47,14 +47,14 @@ jobs:
       PYTHONUTF8: "1"
       FLET_ANDROID_SIGNING_KEY_ALIAS: goianovidros
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       # O flet build apk usa o Java 17
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -112,7 +112,7 @@ jobs:
           --build-version ${{ steps.versoes.outputs.versao }}
           --build-number ${{ github.run_number }}
 
-      - name: Separar o APK e conferir a assinatura
+      - name: Separar o APK
         id: apk
         run: |
           ls -la build/apk
@@ -125,20 +125,40 @@ jobs:
           mkdir -p dist
           destino="dist/GoianoVidros-${{ steps.versoes.outputs.versao }}${{ steps.chave.outputs.sufixo }}.apk"
           cp "${apks[0]}" "$destino"
-
-          ferramentas=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$ferramentas/apksigner" verify --print-certs "$destino" | grep -E "Signer #1 certificate (DN|SHA-256)"
-          pacote=$("$ferramentas/aapt2" dump packagename "$destino")
-          echo "Pacote: $pacote"
           echo "arquivo=$destino" >> "$GITHUB_OUTPUT"
-          echo "pacote=$pacote" >> "$GITHUB_OUTPUT"
 
       - name: Guardar o APK nesta execução
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: GoianoVidros-${{ steps.versoes.outputs.versao }}${{ steps.chave.outputs.sufixo }}-apk
           path: ${{ steps.apk.outputs.arquivo }}
           if-no-files-found: error
+
+      - name: Conferir a assinatura e o nome do pacote
+        id: pacote
+        env:
+          APK: ${{ steps.apk.outputs.arquivo }}
+        run: |
+          ferramentas=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "Ferramentas do Android: $ferramentas"
+
+          "$ferramentas/apksigner" verify --print-certs "$APK" > assinatura.txt 2>&1 || true
+          cat assinatura.txt
+          if ! grep -q "certificate DN" assinatura.txt; then
+            echo "::error::Não consegui conferir a assinatura do APK (veja a saída acima)."
+            exit 1
+          fi
+
+          pacote=$("$ferramentas/aapt2" dump packagename "$APK" 2>/dev/null || true)
+          if [ -z "$pacote" ]; then
+            pacote=$("$ferramentas/aapt2" dump badging "$APK" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          fi
+          if [ -z "$pacote" ]; then
+            echo "::error::Não consegui ler o nome do pacote do APK."
+            exit 1
+          fi
+          echo "Pacote: $pacote"
+          echo "nome=$pacote" >> "$GITHUB_OUTPUT"
 
       # Instala o APK num celular Android simulado, abre o aplicativo e tira um
       # print da tela. Se o aplicativo fechar sozinho, o APK não é anexado em Releases.
@@ -159,15 +179,15 @@ jobs:
             adb install -r "${{ steps.apk.outputs.arquivo }}"
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
-            adb shell monkey -p ${{ steps.apk.outputs.pacote }} -c android.intent.category.LAUNCHER 1
+            adb shell monkey -p ${{ steps.pacote.outputs.nome }} -c android.intent.category.LAUNCHER 1
             sleep 90
             adb exec-out screencap -p > teste-android.png
             adb logcat -d -t 3000 > logcat.txt
-            adb shell pidof ${{ steps.apk.outputs.pacote }}
+            adb shell pidof ${{ steps.pacote.outputs.nome }}
 
       - name: Guardar o print do teste
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: teste-android
           path: |

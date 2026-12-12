@@ -41,9 +41,9 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -113,7 +113,7 @@ jobs:
           Get-ChildItem dist | Format-Table Name, Length -AutoSize
 
       - name: Guardar o instalador nesta execução
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: GoianoVidros-Instalador-${{ steps.versoes.outputs.versao }}
           path: dist/*.exe
@@ -180,7 +180,7 @@ jobs:
 
       - name: Guardar o print do teste
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: teste-windows
           path: teste-windows.png
