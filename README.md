@@ -31,7 +31,7 @@ src/
   motor/               motor de cálculo (sem dependências)
   aplicativo/          telas do aplicativo (Flet)
   assets/icon.png      ícone do aplicativo
-instalador/           instalador do Windows (Inno Setup)
+instalador/           instalador do Windows (NSIS)
 site_clientes/         site (FastAPI + HTML/CSS)
 tests/                 testes automáticos (pytest)
 docs/                  documentação das regras de cálculo
