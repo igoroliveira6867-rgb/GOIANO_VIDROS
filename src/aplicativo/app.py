@@ -1,0 +1,158 @@
+"""Aplicativo da Goiano Vidros: junta as telas, a navegação e os dados."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import flet as ft
+
+from aplicativo.armazenamento import Armazenamento
+from aplicativo.estilo import COR_ERRO, COR_PRINCIPAL
+from aplicativo.tela_ajustes import TelaAjustes
+from aplicativo.tela_calcular import TelaCalcular
+from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
+from aplicativo.tela_precos import TelaPrecos
+from motor import Empresa, Orcamento, Regras, TabelaPrecos
+
+
+class AppGoiano:
+    def __init__(self, page: ft.Page, dados: Armazenamento) -> None:
+        self.page = page
+        self.dados = dados
+        self.tabela = dados.carregar_tabela()
+        self.regras = dados.carregar_regras()
+        self.empresa = dados.carregar_empresa()
+
+        # Serviços do celular (compartilhar, abrir links, copiar)
+        self.servico_compartilhar = ft.Share()
+        self.servico_links = ft.UrlLauncher()
+        self.servico_copiar = ft.Clipboard()
+
+        self.telas = [TelaCalcular(self), TelaOrcamentos(self), TelaPrecos(self), TelaAjustes(self)]
+        self.aba_atual = 0
+        self._ao_fechar: list[Callable[[], None] | None] = []
+        self.conteudo = ft.Container(expand=True)
+
+    # ---- início e navegação -------------------------------------------------
+    def iniciar(self) -> None:
+        page = self.page
+        page.title = "Goiano Vidros"
+        page.theme = ft.Theme(color_scheme_seed=COR_PRINCIPAL)
+        page.theme_mode = ft.ThemeMode.LIGHT
+        page.padding = 0
+        page.appbar = ft.AppBar(
+            title=ft.Text("Goiano Vidros"),
+            bgcolor=COR_PRINCIPAL,
+            color=ft.Colors.WHITE,
+        )
+        page.navigation_bar = ft.NavigationBar(
+            destinations=[
+                ft.NavigationBarDestination(
+                    icon=ft.Icons.CALCULATE_OUTLINED,
+                    selected_icon=ft.Icons.CALCULATE,
+                    label="Calcular",
+                ),
+                ft.NavigationBarDestination(
+                    icon=ft.Icons.RECEIPT_LONG_OUTLINED,
+                    selected_icon=ft.Icons.RECEIPT_LONG,
+                    label="Orçamentos",
+                ),
+                ft.NavigationBarDestination(
+                    icon=ft.Icons.PRICE_CHANGE_OUTLINED,
+                    selected_icon=ft.Icons.PRICE_CHANGE,
+                    label="Preços",
+                ),
+                ft.NavigationBarDestination(
+                    icon=ft.Icons.SETTINGS_OUTLINED,
+                    selected_icon=ft.Icons.SETTINGS,
+                    label="Ajustes",
+                ),
+            ],
+            on_change=lambda e: self.mostrar_aba(e.control.selected_index),
+        )
+        page.on_view_pop = lambda e: self.fechar_view()
+        page.add(self.conteudo)
+        self.mostrar_aba(0)
+        if self.dados.precos_sao_de_exemplo():
+            self.avisar("Os preços são de EXEMPLO. Cadastre os valores reais na aba Preços.")
+
+    def mostrar_aba(self, indice: int) -> None:
+        self.aba_atual = indice
+        tela = self.telas[indice]
+        self.page.navigation_bar.selected_index = indice
+        self.page.appbar.title = ft.Text(
+            "Goiano Vidros" if indice == 0 else f"Goiano Vidros · {tela.titulo}"
+        )
+        self.page.appbar.actions = tela.acoes() if hasattr(tela, "acoes") else []
+        self.page.floating_action_button = (
+            tela.botao_flutuante() if hasattr(tela, "botao_flutuante") else None
+        )
+        self.conteudo.content = tela.construir()
+        self.page.update()
+
+    def abrir_view(self, view: ft.View, ao_fechar: Callable[[], None] | None = None) -> None:
+        """Abre uma tela por cima (com seta de voltar)."""
+        self._ao_fechar.append(ao_fechar)
+        self.page.views.append(view)
+        self.page.update()
+
+    def fechar_view(self) -> None:
+        """Fecha a tela de cima (seta de voltar, botão voltar do Android ou "Salvar")."""
+        if len(self.page.views) <= 1:
+            return
+        self.page.views.pop()
+        ao_fechar = self._ao_fechar.pop() if self._ao_fechar else None
+        if ao_fechar:
+            ao_fechar()
+        self.page.update()
+
+    def abrir_orcamento(self, orcamento: Orcamento) -> None:
+        editor = EditorOrcamento(self, orcamento)
+
+        def ao_fechar() -> None:
+            editor.ao_fechar()
+            if self.aba_atual == 1:
+                self.mostrar_aba(1)  # atualiza a lista
+
+        self.abrir_view(editor.view(), ao_fechar)
+
+    # ---- dados ----------------------------------------------------------------
+    def atualizar_tabela(self, tabela: TabelaPrecos) -> None:
+        self.tabela = tabela
+        self.dados.salvar_tabela(tabela)
+
+    def atualizar_ajustes(self, regras: Regras, empresa: Empresa) -> None:
+        self.regras, self.empresa = regras, empresa
+        self.dados.salvar_regras(regras)
+        self.dados.salvar_empresa(empresa)
+
+    # ---- mensagens e compartilhamento ------------------------------------
+    def avisar(self, mensagem: str, erro: bool = False) -> None:
+        self.page.show_dialog(
+            ft.SnackBar(
+                ft.Text(mensagem),
+                bgcolor=COR_ERRO if erro else None,
+                duration=4000 if erro else 3000,
+            )
+        )
+
+    async def copiar(self, texto: str) -> None:
+        await self.servico_copiar.set(texto)
+        self.avisar("Texto copiado. É só colar no WhatsApp.")
+
+    async def compartilhar(self, texto: str) -> None:
+        """Abre o menu de compartilhar do celular (WhatsApp, e-mail...)."""
+        try:
+            await self.servico_compartilhar.share_text(texto)
+        except Exception:  # navegador sem suporte: copia o texto
+            await self.copiar(texto)
+
+    async def abrir_link(self, url: str) -> None:
+        try:
+            await self.servico_links.launch_url(url)
+        except Exception:
+            self.avisar("Não foi possível abrir o WhatsApp.", erro=True)
+
+
+def main(page: ft.Page) -> None:
+    AppGoiano(page, Armazenamento()).iniciar()

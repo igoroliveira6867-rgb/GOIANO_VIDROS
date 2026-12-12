@@ -1,0 +1,38 @@
+# Goiano Vidros
+
+Quote app (Flet, for the company's staff) and customer website (FastAPI) for a Brazilian glass shop that only works with tempered glass. The owner writes in Portuguese: reply in Portuguese and keep code identifiers, UI text and docs in Portuguese.
+
+## Layout
+
+- `src/motor/`: calculation engine, pure Python, no dependencies. Shared by the app and the site.
+  - `modelos.py`: product catalog (`CATALOGO`). Each `Modelo` turns opening measurements into glass pieces, aluminum profiles and hardware. Adjustable clearances are `Parametro`s, overridden per company in `Regras.ajustes_modelos`.
+  - `precos.py`: `TabelaPrecos` (cost prices, margin, installation) and `Regras` (rounding, minimum area, payment terms). `tabela_exemplo()` holds placeholder prices.
+  - `calculo.py`: `calcular_item` / `calcular_orcamento`. `textos.py`: WhatsApp texts (client quote, glass order, internal balance).
+- `src/aplicativo/`: Flet UI. `app.py` (`AppGoiano`) owns state, tabs and the view stack; `formulario_item.py` is the live calculator form; `armazenamento.py` stores JSON files in the folder from `GOIANO_DADOS`, `FLET_APP_STORAGE_DATA` or `~/.goiano_vidros`.
+- `src/main.py`: app entry point (`ft.run(main)`). `flet build` packages `src/` (see `[tool.flet]` in `pyproject.toml`).
+- `site_clientes/`: FastAPI + Jinja2 site. Company data comes from `GOIANO_*` env vars. The quote form redirects to `wa.me` with a prefilled message.
+- `docs/regras-de-calculo.md`: the calculation rules in plain Portuguese. Update it when formulas or defaults change.
+
+## Conventions
+
+- Money is always `Decimal`, rounded with `motor.dinheiro.dinheiro()` (ROUND_HALF_UP); never `float`.
+- Measurements are integer millimeters.
+- User-facing errors raise `motor.ErroDeCalculo` (a `ValueError`) with a Portuguese message ready to show.
+- Serialized data (`para_dict` / `de_dict`) must stay backward compatible: `de_dict` fills missing keys with defaults.
+
+## Commands
+
+```bash
+pip install -e ".[site,dev]" "flet[all]==1.1.4"   # setup
+pytest                                             # all tests
+flet run src/main.py                               # app (desktop); --web for browser
+uvicorn site_clientes.main:app --reload            # site
+```
+
+## Flet 1.x notes (pinned to 1.1.4)
+
+- Entry is `ft.run(main)`; `ElevatedButton` no longer exists (use `ft.Button`/`ft.FilledButton`); `Dropdown` fires `on_select`; dialogs and snackbars open with `page.show_dialog(...)` and close with `page.pop_dialog()`; `ft.Padding.all(...)`, `ft.BorderRadius.all(...)`, `ft.Border.all(...)`.
+- Services (`ft.Share`, `ft.UrlLauncher`, `ft.Clipboard`) are async and must be created while a page is current (done in `AppGoiano.__init__`).
+- The page updates itself after each event handler; call `page.update()` only outside handlers.
+- A `Row` with `wrap=True` must not contain `expand` children (Flutter renders a gray error box).
+- To check the UI in a container: run the app with `ft.run(main, port=8550, view=ft.AppView.WEB_BROWSER, no_cdn=True)` and `FLET_FORCE_WEB_SERVER=1`, then screenshot with Playwright (needs `pip install flet-web==1.1.4`). Flutter draws on a canvas, so interact by clicking coordinates.

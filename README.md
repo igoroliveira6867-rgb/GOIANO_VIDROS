@@ -1,0 +1,128 @@
+# Goiano Vidros
+
+Sistema da **Goiano Vidros**, vidraçaria que trabalha com **vidro temperado**. Tudo em Python.
+
+| Parte | Para quem | O que faz |
+|---|---|---|
+| **Aplicativo de celular** (`src/aplicativo`) | Equipe da empresa | Calcula o orçamento na hora (m² de vidro, alumínio, ferragens, instalação), salva orçamentos, manda para o cliente no WhatsApp e gera o pedido para a temperadora |
+| **Site** (`site_clientes`) | Clientes | Mostra os serviços e recebe pedidos de orçamento direto no WhatsApp da empresa |
+| **Motor de cálculo** (`src/motor`) | Usado pelos dois | Todas as contas, em Python puro e com testes |
+
+## O aplicativo
+
+Quatro abas:
+
+- **Calcular**: escolhe o modelo (janela, box, porta...), digita as medidas do vão em mm e o preço aparece na hora, com as medidas de corte de cada folha e a composição do preço.
+- **Orçamentos**: orçamentos salvos com cliente, itens, desconto, deslocamento e situação (em aberto, aprovado...). Botões para **enviar ao cliente pelo WhatsApp**, **compartilhar** e gerar o **pedido de vidro para a temperadora**. O **balanço** mostra custo, margem e lucro estimado (uso interno).
+- **Preços**: quanto a empresa paga no m² de cada vidro (cor × espessura), no metro de cada perfil de alumínio (por cor) e em cada ferragem. Mais a margem e o valor da instalação.
+- **Ajustes**: dados da empresa, arredondamento da temperadora, área mínima, desconto à vista, parcelas, validade e as folgas de cada modelo.
+
+> ⚠️ Os preços que vêm no app são **exemplos**. Antes de usar com clientes, cadastre os valores reais na aba **Preços**.
+> As folgas e transpasses dos modelos também são valores iniciais: confira com o kit que vocês usam (aba **Ajustes**).
+
+Modelos já prontos: janela de correr 2 e 4 folhas, box frontal, box de canto, porta de correr 2 e 4 folhas, porta pivotante, porta de abrir, vidro fixo, guarda-corpo e peça avulsa.
+Como cada conta é feita: [docs/regras-de-calculo.md](docs/regras-de-calculo.md).
+
+## Estrutura
+
+```
+src/
+  main.py              entrada do aplicativo
+  motor/               motor de cálculo (sem dependências)
+  aplicativo/          telas do aplicativo (Flet)
+  assets/icon.png      ícone do aplicativo
+site_clientes/         site (FastAPI + HTML/CSS)
+tests/                 testes automáticos (pytest)
+docs/                  documentação das regras de cálculo
+```
+
+## Instalação (uma vez)
+
+Precisa do **Python 3.11 ou mais novo**. Na pasta do projeto:
+
+```bash
+python -m venv .venv
+```
+
+Ative o ambiente. No Windows:
+
+```bash
+.venv\Scripts\activate
+```
+
+No Linux ou Mac:
+
+```bash
+source .venv/bin/activate
+```
+
+Depois instale tudo:
+
+```bash
+pip install -e ".[site,dev]" "flet[all]==1.1.4"
+```
+
+## Rodar o aplicativo
+
+No computador, numa janela:
+
+```bash
+flet run src/main.py
+```
+
+No navegador:
+
+```bash
+flet run --web src/main.py
+```
+
+Para testar no celular Android sem gerar o APK: o comando abaixo mostra um QR code. Com o celular na mesma rede Wi-Fi do computador, leia o QR code e siga as instruções na tela.
+
+```bash
+flet run --android src/main.py
+```
+
+### Gerar o instalador (APK) para Android
+
+```bash
+flet build apk
+```
+
+Na primeira vez o comando baixa sozinho o Flutter, o Java e o Android SDK (demora e ocupa alguns GB). O APK fica em `build/apk`. Passe para o celular e instale.
+
+Os dados (preços, ajustes e orçamentos) ficam salvos no próprio celular. No computador, ficam em `~/.goiano_vidros` (ou na pasta da variável `GOIANO_DADOS`).
+
+## Rodar o site
+
+```bash
+uvicorn site_clientes.main:app --reload
+```
+
+Abra http://127.0.0.1:8000. Os dados da empresa vêm de variáveis de ambiente, assim não é preciso mexer no código para publicar:
+
+| Variável | Exemplo |
+|---|---|
+| `GOIANO_WHATSAPP` | `(62) 90000-0000` (para onde vão os pedidos do site) |
+| `GOIANO_TELEFONE` | `(62) 3000-0000` |
+| `GOIANO_ENDERECO` | `Rua ..., nº ...` |
+| `GOIANO_CIDADE` | `Cidade - GO` |
+| `GOIANO_INSTAGRAM` | `@goianovidros` |
+| `GOIANO_NOME` | `Goiano Vidros` (padrão) |
+
+Sem `GOIANO_WHATSAPP` (nem telefone), o formulário não tem para onde mandar o pedido.
+
+## Testes
+
+```bash
+pytest
+```
+
+Os testes também rodam sozinhos no GitHub a cada envio (aba **Actions**).
+
+## Próximos passos (ideias)
+
+- Orçamento em PDF com a logo, para mandar junto com a mensagem.
+- Backup dos orçamentos e preços (exportar e importar), e uso em mais de um celular.
+- Fotos e medidas da obra dentro do orçamento.
+- Galeria de trabalhos no site e publicação do site num domínio próprio.
+- Logo oficial no app e no site.

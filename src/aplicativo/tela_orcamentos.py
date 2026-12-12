@@ -1,0 +1,591 @@
+"""Aba Orçamentos: lista, edição do orçamento e envio pelo WhatsApp."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+import flet as ft
+
+from aplicativo.estilo import (
+    COR_ERRO,
+    COR_PRINCIPAL,
+    campo_decimal,
+    cartao,
+    linha_valor,
+    numero_para_campo,
+    texto_ajuda,
+)
+from aplicativo.formulario_item import FormularioItem
+from motor import (
+    SITUACOES,
+    ErroDeCalculo,
+    ItemOrcamento,
+    Orcamento,
+    ResultadoOrcamento,
+    calcular_item,
+    calcular_orcamento,
+    formatar_percentual,
+    formatar_reais,
+    ler_numero,
+    link_whatsapp,
+    texto_balanco,
+    texto_orcamento_cliente,
+    texto_pedido_temperadora,
+)
+from motor.dinheiro import ZERO
+
+if TYPE_CHECKING:
+    from aplicativo.app import AppGoiano
+
+
+class TelaOrcamentos:
+    titulo = "Orçamentos"
+
+    def __init__(self, app: AppGoiano) -> None:
+        self.app = app
+        self.busca = ft.TextField(
+            hint_text="Buscar por cliente ou número",
+            prefix_icon=ft.Icons.SEARCH,
+            on_change=lambda e: self._preencher(),
+            dense=True,
+        )
+        self.lista = ft.Column(spacing=8)
+
+    def botao_flutuante(self) -> ft.FloatingActionButton:
+        return ft.FloatingActionButton(
+            icon=ft.Icons.ADD,
+            content="Novo",
+            tooltip="Novo orçamento",
+            on_click=lambda e: self.app.abrir_orcamento(Orcamento()),
+        )
+
+    def construir(self) -> ft.Control:
+        self._preencher()
+        return ft.ListView(
+            [self.busca, self.lista, ft.Container(height=80)],
+            padding=ft.Padding.all(16),
+            spacing=12,
+            expand=True,
+        )
+
+    def _total(self, orcamento: Orcamento) -> str:
+        try:
+            resultado = calcular_orcamento(orcamento, self.app.tabela, self.app.regras)
+        except ValueError:
+            return "—"
+        return formatar_reais(resultado.total)
+
+    def _preencher(self) -> None:
+        termo = (self.busca.value or "").strip().lower()
+        orcamentos = self.app.dados.listar_orcamentos()
+        if termo:
+            orcamentos = [
+                o for o in orcamentos if termo in o.cliente.nome.lower() or termo == str(o.numero)
+            ]
+        if not orcamentos:
+            mensagem = (
+                "Nenhum orçamento encontrado."
+                if termo
+                else "Nenhum orçamento ainda.\nToque em “Novo” para criar o primeiro."
+            )
+            self.lista.controls = [
+                ft.Container(
+                    ft.Column(
+                        [
+                            ft.Icon(ft.Icons.RECEIPT_LONG, size=48, color=ft.Colors.OUTLINE),
+                            ft.Text(mensagem, text_align=ft.TextAlign.CENTER),
+                        ],
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    padding=ft.Padding.all(32),
+                    alignment=ft.Alignment.CENTER,
+                )
+            ]
+            return
+        self.lista.controls = [self._cartao(o) for o in orcamentos]
+
+    def _cartao(self, orcamento: Orcamento) -> ft.Control:
+        quantidade = len(orcamento.itens)
+        cor_situacao = {
+            "Aprovado": ft.Colors.GREEN_700,
+            "Recusado": ft.Colors.RED_700,
+            "Concluído": ft.Colors.BLUE_GREY_700,
+        }.get(orcamento.situacao, ft.Colors.AMBER_900)
+        return ft.Card(
+            content=ft.ListTile(
+                title=ft.Text(
+                    f"Nº {orcamento.numero} · {orcamento.cliente.nome or 'Cliente sem nome'}",
+                    weight=ft.FontWeight.W_600,
+                ),
+                subtitle=ft.Text(
+                    spans=[
+                        ft.TextSpan(
+                            f"{orcamento.data:%d/%m/%Y} · {quantidade} "
+                            f"{'item' if quantidade == 1 else 'itens'} · "
+                        ),
+                        ft.TextSpan(
+                            orcamento.situacao,
+                            style=ft.TextStyle(color=cor_situacao, weight=ft.FontWeight.W_600),
+                        ),
+                    ]
+                ),
+                trailing=ft.Text(self._total(orcamento), weight=ft.FontWeight.BOLD),
+                on_click=lambda e, o=orcamento: self.app.abrir_orcamento(o),
+            )
+        )
+
+
+class EditorItem:
+    """Tela para adicionar ou editar um item dentro de um orçamento."""
+
+    def __init__(
+        self,
+        app: AppGoiano,
+        item: ItemOrcamento | None,
+        ao_salvar: Callable[[ItemOrcamento], None],
+    ) -> None:
+        self.app = app
+        self.ao_salvar = ao_salvar
+        self.form = FormularioItem(app, item)
+        self.titulo = "Editar item" if item else "Novo item"
+
+    def view(self) -> ft.View:
+        return ft.View(
+            route="/item",
+            appbar=ft.AppBar(title=ft.Text(self.titulo)),
+            padding=0,
+            controls=[
+                ft.SafeArea(
+                    ft.ListView(
+                        [
+                            self.form.controle,
+                            self.form.painel.controle,
+                            ft.FilledButton(
+                                "Salvar item", icon=ft.Icons.CHECK, on_click=self._salvar
+                            ),
+                            ft.Container(height=24),
+                        ],
+                        padding=ft.Padding.all(16),
+                        spacing=12,
+                        expand=True,
+                    ),
+                    expand=True,
+                )
+            ],
+        )
+
+    def _salvar(self, e=None) -> None:
+        if self.form.resultado is None:
+            self.app.avisar("Corrija as medidas antes de salvar.", erro=True)
+            return
+        self.ao_salvar(self.form.resultado.item)
+        self.app.fechar_view()
+
+
+class EditorOrcamento:
+    def __init__(self, app: AppGoiano, orcamento: Orcamento) -> None:
+        self.app = app
+        self.orc = orcamento
+        self.resultado: ResultadoOrcamento | None = None
+        self.excluido = False
+
+        cliente = orcamento.cliente
+        self.nome = ft.TextField(
+            label="Nome do cliente",
+            value=cliente.nome,
+            capitalization=ft.TextCapitalization.WORDS,
+            on_change=self._mudou,
+            on_blur=self._salvar,
+            dense=True,
+        )
+        self.telefone = ft.TextField(
+            label="Telefone / WhatsApp",
+            value=cliente.telefone,
+            keyboard_type=ft.KeyboardType.PHONE,
+            on_change=self._mudou,
+            on_blur=self._salvar,
+            dense=True,
+        )
+        self.endereco = ft.TextField(
+            label="Endereço da obra",
+            value=cliente.endereco,
+            on_change=self._mudou,
+            on_blur=self._salvar,
+            dense=True,
+        )
+        self.lista_itens = ft.Column(spacing=8)
+        self.desconto = campo_decimal(
+            "Desconto",
+            numero_para_campo(orcamento.desconto_pct) if orcamento.desconto_pct else "",
+            sufixo="%",
+            on_change=self._mudou,
+            on_blur=self._salvar,
+            expand=True,
+        )
+        self.deslocamento = campo_decimal(
+            "Deslocamento",
+            numero_para_campo(orcamento.deslocamento) if orcamento.deslocamento else "",
+            prefixo="R$ ",
+            on_change=self._mudou,
+            on_blur=self._salvar,
+            expand=True,
+        )
+        self.observacoes = ft.TextField(
+            label="Observações para o cliente",
+            value=orcamento.observacoes,
+            multiline=True,
+            min_lines=2,
+            on_change=self._mudou,
+            on_blur=self._salvar,
+            dense=True,
+        )
+        self.situacao = ft.Dropdown(
+            label="Situação",
+            value=orcamento.situacao,
+            options=[ft.DropdownOption(key=s, text=s) for s in SITUACOES],
+            on_select=self._mudou_e_salva,
+            expand=True,
+        )
+        self.totais = ft.Column(spacing=6)
+        self.balanco = ft.Column(spacing=6, visible=False)
+        self.botao_balanco = ft.TextButton(
+            "Ver balanço (uso interno)", icon=ft.Icons.INSIGHTS, on_click=self._alternar_balanco
+        )
+        self.titulo = ft.Text(self._titulo())
+        self._atualizar_itens()
+        self._atualizar_totais()
+
+    def _titulo(self) -> str:
+        return f"Orçamento nº {self.orc.numero}" if self.orc.numero else "Novo orçamento"
+
+    # ---- tela -------------------------------------------------------------
+    def view(self) -> ft.View:
+        envio = ft.Column(
+            [
+                ft.FilledButton(
+                    "Enviar ao cliente pelo WhatsApp",
+                    icon=ft.Icons.SEND,
+                    on_click=self._enviar_whatsapp,
+                ),
+                ft.Row(
+                    [
+                        ft.OutlinedButton(
+                            "Compartilhar",
+                            icon=ft.Icons.SHARE,
+                            on_click=self._compartilhar,
+                            expand=True,
+                        ),
+                        ft.OutlinedButton(
+                            "Pedido de vidro",
+                            icon=ft.Icons.FACTORY,
+                            on_click=self._pedido_temperadora,
+                            expand=True,
+                        ),
+                    ],
+                    spacing=8,
+                ),
+            ],
+            spacing=8,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        )
+        conteudo = [
+            cartao(self.nome, self.telefone, self.endereco, titulo="Cliente"),
+            cartao(
+                self.lista_itens,
+                ft.OutlinedButton("Adicionar item", icon=ft.Icons.ADD, on_click=self._novo_item),
+                titulo="Itens",
+            ),
+            cartao(
+                ft.Row([self.desconto, self.deslocamento], spacing=10),
+                self.observacoes,
+                ft.Row([self.situacao]),
+                titulo="Condições",
+            ),
+            cartao(self.totais, self.botao_balanco, self.balanco, titulo="Totais"),
+            envio,
+            ft.Container(height=24),
+        ]
+        return ft.View(
+            route=f"/orcamento/{self.orc.numero}",
+            appbar=ft.AppBar(
+                title=self.titulo,
+                actions=[
+                    ft.IconButton(
+                        ft.Icons.DELETE_OUTLINE,
+                        tooltip="Excluir orçamento",
+                        on_click=self._confirmar_exclusao,
+                    )
+                ],
+            ),
+            padding=0,
+            controls=[
+                ft.SafeArea(
+                    ft.ListView(conteudo, padding=ft.Padding.all(16), spacing=12, expand=True),
+                    expand=True,
+                )
+            ],
+        )
+
+    # ---- itens --------------------------------------------------------------
+    def _atualizar_itens(self) -> None:
+        if not self.orc.itens:
+            self.lista_itens.controls = [texto_ajuda("Nenhum item. Toque em “Adicionar item”.")]
+            return
+        controles: list[ft.Control] = []
+        for indice, item in enumerate(self.orc.itens):
+            try:
+                resultado = calcular_item(item, self.app.tabela, self.app.regras)
+                valor = formatar_reais(resultado.total)
+                descricao = resultado.modelo.descrever_medidas(item.medidas)
+                titulo = resultado.modelo.nome
+                cor_valor = None
+            except ValueError as erro:
+                valor, descricao, titulo, cor_valor = "—", str(erro), item.modelo, COR_ERRO
+            detalhes = [f"vidro {item.cor.lower()} {item.espessura} mm"]
+            if item.quantidade > 1:
+                detalhes.insert(0, f"{item.quantidade} un.")
+            if item.ambiente:
+                detalhes.insert(0, item.ambiente)
+            controles.append(
+                ft.Container(
+                    ft.Column(
+                        [
+                            ft.Row(
+                                [
+                                    ft.Text(
+                                        f"{indice + 1}) {titulo}",
+                                        weight=ft.FontWeight.W_600,
+                                        expand=True,
+                                    ),
+                                    ft.Text(valor, weight=ft.FontWeight.BOLD, color=cor_valor),
+                                ]
+                            ),
+                            texto_ajuda(descricao),
+                            texto_ajuda(" · ".join(detalhes)),
+                            ft.Row(
+                                [
+                                    ft.TextButton(
+                                        "Editar",
+                                        on_click=lambda e, i=indice: self._editar_item(i),
+                                    ),
+                                    ft.TextButton(
+                                        "Duplicar",
+                                        on_click=lambda e, i=indice: self._duplicar_item(i),
+                                    ),
+                                    ft.TextButton(
+                                        "Remover",
+                                        on_click=lambda e, i=indice: self._remover_item(i),
+                                    ),
+                                ],
+                                wrap=True,
+                                spacing=0,
+                            ),
+                        ],
+                        spacing=2,
+                    ),
+                    border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
+                    border_radius=ft.BorderRadius.all(10),
+                    padding=ft.Padding.only(left=12, right=12, top=10, bottom=4),
+                )
+            )
+        self.lista_itens.controls = controles
+
+    def _novo_item(self, e=None) -> None:
+        def ao_salvar(item: ItemOrcamento) -> None:
+            self.orc.itens.append(item)
+            self._depois_de_mudar_itens()
+
+        self.app.abrir_view(EditorItem(self.app, None, ao_salvar).view())
+
+    def _editar_item(self, indice: int) -> None:
+        def ao_salvar(item: ItemOrcamento) -> None:
+            self.orc.itens[indice] = item
+            self._depois_de_mudar_itens()
+
+        self.app.abrir_view(EditorItem(self.app, self.orc.itens[indice], ao_salvar).view())
+
+    def _duplicar_item(self, indice: int) -> None:
+        original = self.orc.itens[indice]
+        self.orc.itens.insert(indice + 1, ItemOrcamento.de_dict(original.para_dict()))
+        self._depois_de_mudar_itens()
+
+    def _remover_item(self, indice: int) -> None:
+        del self.orc.itens[indice]
+        self._depois_de_mudar_itens()
+        self.app.avisar("Item removido.")
+
+    def _depois_de_mudar_itens(self) -> None:
+        self._atualizar_itens()
+        self._atualizar_totais()
+        self._salvar()
+        self.app.page.update()
+
+    # ---- campos e totais -----------------------------------------------------
+    def _ler_valor(self, campo: ft.TextField):
+        texto = (campo.value or "").strip()
+        if not texto:
+            campo.error = None
+            return ZERO
+        try:
+            valor = ler_numero(texto)
+        except ValueError:
+            campo.error = "Número inválido"
+            return None
+        campo.error = None
+        return valor
+
+    def _ler_campos(self) -> None:
+        self.orc.cliente.nome = (self.nome.value or "").strip()
+        self.orc.cliente.telefone = (self.telefone.value or "").strip()
+        self.orc.cliente.endereco = (self.endereco.value or "").strip()
+        self.orc.observacoes = self.observacoes.value or ""
+        self.orc.situacao = self.situacao.value or SITUACOES[0]
+        desconto = self._ler_valor(self.desconto)
+        if desconto is not None:
+            self.orc.desconto_pct = desconto
+        deslocamento = self._ler_valor(self.deslocamento)
+        if deslocamento is not None:
+            self.orc.deslocamento = deslocamento
+
+    def _atualizar_totais(self) -> None:
+        try:
+            r = calcular_orcamento(self.orc, self.app.tabela, self.app.regras)
+        except ErroDeCalculo as erro:
+            self.resultado = None
+            self.totais.controls = [ft.Text(str(erro), color=COR_ERRO)]
+            self.balanco.controls = []
+            return
+        self.resultado = r
+        linhas: list[ft.Control] = []
+        if r.desconto or r.deslocamento:
+            linhas.append(linha_valor("Subtotal", formatar_reais(r.subtotal)))
+        if r.desconto:
+            linhas.append(
+                linha_valor(
+                    f"Desconto ({formatar_percentual(self.orc.desconto_pct)})",
+                    f"-{formatar_reais(r.desconto)}",
+                )
+            )
+        if r.deslocamento:
+            linhas.append(linha_valor("Deslocamento", formatar_reais(r.deslocamento)))
+        linhas.append(
+            linha_valor("Total", formatar_reais(r.total), destaque=True, cor=COR_PRINCIPAL)
+        )
+        if r.desconto_avista_pct:
+            linhas.append(
+                linha_valor(
+                    f"À vista ({formatar_percentual(r.desconto_avista_pct)} de desconto)",
+                    formatar_reais(r.total_avista),
+                )
+            )
+        if r.parcelas > 1:
+            linhas.append(
+                linha_valor(f"Ou {r.parcelas}x sem juros de", formatar_reais(r.valor_parcela))
+            )
+        self.totais.controls = linhas
+        self.balanco.controls = [
+            ft.Divider(),
+            linha_valor("Custo dos materiais", formatar_reais(r.custo_materiais)),
+            linha_valor(
+                f"Margem ({formatar_percentual(self.app.tabela.margem_pct)})",
+                formatar_reais(r.margem),
+            ),
+            linha_valor("Instalação", formatar_reais(r.mao_de_obra)),
+            linha_valor(
+                "Lucro bruto estimado",
+                f"{formatar_reais(r.lucro_bruto)} ({formatar_percentual(r.lucro_bruto_pct)})",
+                destaque=True,
+            ),
+            texto_ajuda("Inclui a instalação. Antes de impostos, comissões e despesas fixas."),
+            ft.TextButton(
+                "Compartilhar balanço", icon=ft.Icons.SHARE, on_click=self._compartilhar_balanco
+            ),
+        ]
+
+    def _mudou(self, e=None) -> None:
+        self._ler_campos()
+        self._atualizar_totais()
+
+    def _mudou_e_salva(self, e=None) -> None:
+        self._mudou()
+        self._salvar()
+
+    def _alternar_balanco(self, e=None) -> None:
+        self.balanco.visible = not self.balanco.visible
+        self.botao_balanco.content = (
+            "Esconder balanço" if self.balanco.visible else "Ver balanço (uso interno)"
+        )
+
+    # ---- salvar, excluir e enviar ------------------------------------------
+    def tem_conteudo(self) -> bool:
+        return bool(self.orc.itens or self.orc.cliente.nome or self.orc.cliente.telefone)
+
+    def _salvar(self, e=None) -> None:
+        self._ler_campos()
+        if self.excluido or not self.tem_conteudo():
+            return
+        novo = not self.orc.numero
+        self.app.dados.salvar_orcamento(self.orc)
+        if novo:
+            self.titulo.value = self._titulo()
+
+    def ao_fechar(self) -> None:
+        self._salvar()
+
+    def _confirmar_exclusao(self, e=None) -> None:
+        def excluir(e=None):
+            self.app.page.pop_dialog()
+            self.excluido = True
+            if self.orc.numero:
+                self.app.dados.excluir_orcamento(self.orc.numero)
+            self.app.fechar_view()
+            self.app.avisar("Orçamento excluído.")
+
+        self.app.page.show_dialog(
+            ft.AlertDialog(
+                title="Excluir orçamento?",
+                content=ft.Text("Essa ação não pode ser desfeita."),
+                actions=[
+                    ft.TextButton("Cancelar", on_click=lambda e: self.app.page.pop_dialog()),
+                    ft.TextButton(
+                        "Excluir", on_click=excluir, style=ft.ButtonStyle(color=COR_ERRO)
+                    ),
+                ],
+            )
+        )
+
+    def _pronto_para_enviar(self) -> bool:
+        self._ler_campos()
+        self._atualizar_totais()
+        if self.resultado is None or not self.orc.itens:
+            self.app.avisar("Adicione itens válidos antes de enviar.", erro=True)
+            return False
+        self._salvar()
+        return True
+
+    def _texto_cliente(self) -> str:
+        assert self.resultado is not None
+        return texto_orcamento_cliente(self.orc, self.resultado, self.app.empresa, self.app.regras)
+
+    async def _enviar_whatsapp(self, e=None) -> None:
+        if not self._pronto_para_enviar():
+            return
+        await self.app.abrir_link(link_whatsapp(self.orc.cliente.telefone, self._texto_cliente()))
+
+    async def _compartilhar(self, e=None) -> None:
+        if self._pronto_para_enviar():
+            await self.app.compartilhar(self._texto_cliente())
+
+    async def _pedido_temperadora(self, e=None) -> None:
+        if not self._pronto_para_enviar():
+            return
+        assert self.resultado is not None
+        await self.app.compartilhar(
+            texto_pedido_temperadora(self.orc, self.resultado, self.app.empresa)
+        )
+
+    async def _compartilhar_balanco(self, e=None) -> None:
+        if self._pronto_para_enviar():
+            assert self.resultado is not None
+            await self.app.compartilhar(texto_balanco(self.orc, self.resultado, self.app.tabela))

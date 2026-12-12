@@ -1,0 +1,46 @@
+[project]
+name = "goiano-vidros"
+version = "0.1.0"
+description = "Aplicativo de orçamentos e site da Goiano Vidros (vidro temperado)"
+readme = "README.md"
+requires-python = ">=3.11"
+# Dependências do aplicativo de celular. O motor de cálculo não tem dependências.
+dependencies = ["flet==1.1.4"]
+
+[project.optional-dependencies]
+site = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+]
+dev = ["pytest>=8", "httpx2>=2.0", "ruff>=0.8"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# ---- Aplicativo (flet build apk / flet build ipa) --------------------------
+[tool.flet]
+org = "br.com.goianovidros"
+product = "Goiano Vidros"
+company = "Goiano Vidros"
+
+[tool.flet.app]
+path = "src"
+
+# ---- Estilo do código (ruff check / ruff format) ---------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I"]
+
+# ---- Testes -----------------------------------------------------------------
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]

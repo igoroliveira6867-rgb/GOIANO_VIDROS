@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Flet (flet build / flet debug)
+build/
+storage/
+
+# Dados locais e segredos
+.env
+dados_app/
+*.corrompido-*.json
+
+# Sistema
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

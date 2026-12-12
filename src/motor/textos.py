@@ -1,0 +1,177 @@
+"""Textos prontos para enviar pelo WhatsApp.
+
+* ``texto_orcamento_cliente``: o orçamento para o cliente (sem custos).
+* ``texto_pedido_temperadora``: a lista de peças para pedir o vidro.
+* ``texto_balanco``: custos, margem e lucro (uso interno da empresa).
+
+Os asteriscos (*assim*) deixam o texto em negrito no WhatsApp.
+"""
+
+from __future__ import annotations
+
+from motor.calculo import ResultadoItem, ResultadoOrcamento
+from motor.dinheiro import ZERO, formatar_percentual, formatar_reais
+from motor.empresa import Empresa
+from motor.medidas import formatar_area
+from motor.orcamento import Orcamento
+from motor.precos import Regras, TabelaPrecos
+
+
+def _data(data) -> str:
+    return data.strftime("%d/%m/%Y")
+
+
+def _cabecalho_cliente(orcamento: Orcamento) -> str:
+    titulo = f"Orçamento nº {orcamento.numero}" if orcamento.numero else "Orçamento"
+    return f"{titulo} – {_data(orcamento.data)}"
+
+
+def descrever_item(resultado: ResultadoItem) -> list[str]:
+    """Linhas que descrevem um item para o cliente."""
+    item, modelo = resultado.item, resultado.modelo
+    materiais = f"Vidro temperado {item.cor.lower()} {item.espessura} mm"
+    if modelo.usa_aluminio:
+        materiais += f" · alumínio {item.acabamento.lower()}"
+    if not item.com_instalacao:
+        materiais += " · sem instalação"
+    if item.quantidade > 1:
+        preco = (
+            f"{item.quantidade} un. × {formatar_reais(resultado.preco_unitario)} = "
+            f"{formatar_reais(resultado.total)}"
+        )
+    else:
+        preco = f"1 un. · {formatar_reais(resultado.total)}"
+    return [modelo.descrever_medidas(item.medidas), materiais, preco]
+
+
+def texto_item_rapido(resultado: ResultadoItem, empresa: Empresa) -> str:
+    """Texto curto de um único item (cálculo rápido) para mandar ao cliente."""
+    titulo = f"*{resultado.modelo.nome}*"
+    if resultado.item.ambiente:
+        titulo += f" – {resultado.item.ambiente}"
+    linhas = [f"*{empresa.nome.upper()}*", "", titulo, *descrever_item(resultado)]
+    linhas += ["", "Valor sujeito à conferência das medidas no local."]
+    return "\n".join(linhas)
+
+
+def texto_orcamento_cliente(
+    orcamento: Orcamento,
+    resultado: ResultadoOrcamento,
+    empresa: Empresa,
+    regras: Regras,
+) -> str:
+    linhas = [f"*{empresa.nome.upper()}*", _cabecalho_cliente(orcamento)]
+    if orcamento.cliente.nome:
+        linhas.append(f"Cliente: {orcamento.cliente.nome}")
+
+    for numero, item in enumerate(resultado.itens, start=1):
+        titulo = f"*{numero}) {item.modelo.nome}*"
+        if item.item.ambiente:
+            titulo += f" – {item.item.ambiente}"
+        linhas += ["", titulo, *descrever_item(item)]
+
+    linhas.append("")
+    if resultado.desconto or resultado.deslocamento:
+        linhas.append(f"Subtotal: {formatar_reais(resultado.subtotal)}")
+    if resultado.desconto:
+        linhas.append(
+            f"Desconto ({formatar_percentual(orcamento.desconto_pct)}): "
+            f"-{formatar_reais(resultado.desconto)}"
+        )
+    if resultado.deslocamento:
+        linhas.append(f"Deslocamento: {formatar_reais(resultado.deslocamento)}")
+    linhas.append(f"*Total: {formatar_reais(resultado.total)}*")
+
+    if resultado.desconto_avista_pct > ZERO:
+        linhas += [
+            "",
+            f"À vista (Pix ou dinheiro): *{formatar_reais(resultado.total_avista)}* "
+            f"({formatar_percentual(resultado.desconto_avista_pct)} de desconto)",
+        ]
+    if resultado.parcelas > 1:
+        linhas.append(
+            f"Ou em até {resultado.parcelas}x de {formatar_reais(resultado.valor_parcela)} "
+            "sem juros no cartão"
+        )
+
+    linhas += ["", f"Orçamento válido até {_data(orcamento.valido_ate(regras.validade_dias))}."]
+    if orcamento.observacoes.strip():
+        linhas.append(f"Obs.: {orcamento.observacoes.strip()}")
+
+    contato = [empresa.nome]
+    if empresa.telefone:
+        contato.append(empresa.telefone)
+    if empresa.instagram:
+        contato.append(empresa.instagram)
+    linhas += ["", " · ".join(contato)]
+    return "\n".join(linhas)
+
+
+def texto_pedido_temperadora(
+    orcamento: Orcamento, resultado: ResultadoOrcamento, empresa: Empresa
+) -> str:
+    """Lista de peças agrupadas por cor e espessura, com as medidas de corte."""
+    referencia = f"{empresa.nome}"
+    if orcamento.numero:
+        referencia += f" – ref. orçamento nº {orcamento.numero}"
+    if orcamento.cliente.nome:
+        referencia += f" ({orcamento.cliente.nome})"
+    linhas = ["*PEDIDO DE VIDRO TEMPERADO*", referencia]
+
+    grupos: dict[tuple[str, int], list[str]] = {}
+    total_pecas = 0
+    for item in resultado.itens:
+        chave = (item.item.cor, item.item.espessura)
+        for peca in item.pecas:
+            descricao = item.modelo.nome
+            if len(item.pecas) > 1:
+                descricao += f", {peca.nome.lower()}"
+            if item.item.ambiente:
+                descricao += f" ({item.item.ambiente})"
+            linha = f"• {peca.quantidade} pç {peca.largura_mm} × {peca.altura_mm} mm – {descricao}"
+            if peca.furacao:
+                linha += f" – {peca.furacao}"
+            grupos.setdefault(chave, []).append(linha)
+            total_pecas += peca.quantidade
+
+    for (cor, espessura), pecas in grupos.items():
+        linhas += ["", f"*{cor} {espessura} mm*", *pecas]
+
+    linhas += [
+        "",
+        f"Total: {total_pecas} peça{'s' if total_pecas != 1 else ''} · "
+        f"{formatar_area(resultado.area_cobrada_m2)} (área cobrada estimada)",
+        "Medidas em milímetros: largura × altura.",
+    ]
+    return "\n".join(linhas)
+
+
+def texto_balanco(orcamento: Orcamento, resultado: ResultadoOrcamento, tabela: TabelaPrecos) -> str:
+    """Resumo interno: quanto custa, quanto entra e quanto sobra."""
+    custo_vidro = sum((i.custo_vidro for i in resultado.itens), ZERO)
+    custo_aluminio = sum((i.custo_aluminio for i in resultado.itens), ZERO)
+    custo_ferragens = sum((i.custo_ferragens for i in resultado.itens), ZERO)
+    titulo = "*Balanço*"
+    if orcamento.numero:
+        titulo = f"*Balanço – orçamento nº {orcamento.numero}*"
+    linhas = [
+        titulo,
+        f"Vidro: {formatar_reais(custo_vidro)}",
+        f"Alumínio: {formatar_reais(custo_aluminio)}",
+        f"Ferragens: {formatar_reais(custo_ferragens)}",
+        f"Custo dos materiais: {formatar_reais(resultado.custo_materiais)}",
+        f"Margem ({formatar_percentual(tabela.margem_pct)}): {formatar_reais(resultado.margem)}",
+        f"Instalação: {formatar_reais(resultado.mao_de_obra)}",
+        f"Subtotal: {formatar_reais(resultado.subtotal)}",
+    ]
+    if resultado.desconto:
+        linhas.append(f"Desconto: -{formatar_reais(resultado.desconto)}")
+    if resultado.deslocamento:
+        linhas.append(f"Deslocamento: {formatar_reais(resultado.deslocamento)}")
+    linhas += [
+        f"*Total: {formatar_reais(resultado.total)}*",
+        f"Lucro bruto estimado: {formatar_reais(resultado.lucro_bruto)} "
+        f"({formatar_percentual(resultado.lucro_bruto_pct)} do total)",
+        "(inclui a instalação; antes de impostos, comissões e despesas fixas)",
+    ]
+    return "\n".join(linhas)

@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+
+{% macro icone(categoria) -%}
+<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {%- if categoria == "Janelas" -%}
+  <rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v16M3 12h18"/>
+  {%- elif categoria == "Box para banheiro" -%}
+  <path d="M5 21V5a2 2 0 0 1 2-2h1"/><path d="M5 6h4"/><path d="M11 9v12M19 9v12M11 9h8"/><path d="M14 5.5v1M16 5v1M15 7v1"/>
+  {%- elif categoria == "Portas" -%}
+  <rect x="5" y="2.5" width="14" height="19" rx="1"/><path d="M15 11v2"/>
+  {%- elif categoria == "Fixos e guarda-corpos" -%}
+  <path d="M3 8h18M3 20h18"/><rect x="4" y="10" width="7" height="8" rx=".5"/><rect x="13" y="10" width="7" height="8" rx=".5"/>
+  {%- else -%}
+  <path d="M3 17 17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>
+  {%- endif -%}
+</svg>
+{%- endmacro %}
+
+{% block conteudo %}
+<section class="destaque">
+  <div class="conteiner destaque__grade">
+    <div>
+      <p class="selo">Vidro temperado · sob medida · com instalação</p>
+      <h1>Seu projeto em vidro temperado, do jeito certo.</h1>
+      <p class="destaque__texto">
+        Janelas, box para banheiro, portas, guarda-corpos e vidros fixos.
+        A gente mede, fabrica na medida e instala para você.
+      </p>
+      <div class="botoes">
+        <a class="botao botao--principal" href="#orcamento">Pedir orçamento</a>
+        {% if whatsapp %}
+        <a class="botao botao--whats" href="{{ whatsapp }}" target="_blank" rel="noopener">Chamar no WhatsApp</a>
+        {% endif %}
+      </div>
+    </div>
+    <div class="vitrine" aria-hidden="true">
+      <div class="vitrine__folha vitrine__folha--1"></div>
+      <div class="vitrine__folha vitrine__folha--2"></div>
+      <div class="vitrine__trilho"></div>
+    </div>
+  </div>
+</section>
+
+<section id="servicos" class="secao">
+  <div class="conteiner">
+    <h2>O que a gente faz</h2>
+    <p class="secao__intro">Tudo em vidro temperado, feito na medida do seu espaço.</p>
+    <div class="grade-cartoes">
+      {% for grupo in servicos %}
+      <article class="cartao">
+        <div class="cartao__icone">{{ icone(grupo.categoria) }}</div>
+        <h3>{{ grupo.categoria }}</h3>
+        <ul class="lista-produtos">
+          {% for modelo in grupo.modelos %}
+          <li><strong>{{ modelo.nome }}</strong><span>{{ modelo.descricao }}</span></li>
+          {% endfor %}
+        </ul>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section id="vantagens" class="secao secao--clara">
+  <div class="conteiner">
+    <h2>Por que vidro temperado?</h2>
+    <div class="grade-vantagens">
+      {% for titulo, texto in vantagens %}
+      <div class="vantagem">
+        <h3>{{ titulo }}</h3>
+        <p>{{ texto }}</p>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section id="como-funciona" class="secao">
+  <div class="conteiner">
+    <h2>Como funciona</h2>
+    <ol class="passos">
+      {% for titulo, texto in passos %}
+      <li class="passo">
+        <span class="passo__numero">{{ loop.index }}</span>
+        <h3>{{ titulo }}</h3>
+        <p>{{ texto }}</p>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+</section>
+
+<section id="orcamento" class="secao secao--azul">
+  <div class="conteiner orcamento">
+    <div class="orcamento__texto">
+      <h2>Peça seu orçamento</h2>
+      <p>Preencha os dados e toque em enviar: o WhatsApp abre com a mensagem pronta para você mandar para a gente.</p>
+      <p>Não sabe as medidas? Sem problema, a gente mede no local.</p>
+    </div>
+    <form class="formulario" method="post" action="/orcamento#orcamento" novalidate>
+      {% if erros %}
+      <p class="formulario__alerta" role="alert">Confira os campos marcados abaixo.</p>
+      {% endif %}
+
+      <label for="nome">Seu nome *</label>
+      <input id="nome" name="nome" autocomplete="name" maxlength="100" required value="{{ valores.nome or '' }}"
+             {% if erros.nome %}aria-invalid="true" aria-describedby="erro-nome"{% endif %}>
+      {% if erros.nome %}<p class="erro" id="erro-nome">{{ erros.nome }}</p>{% endif %}
+
+      <label for="telefone">Telefone / WhatsApp *</label>
+      <input id="telefone" name="telefone" type="tel" inputmode="tel" autocomplete="tel" maxlength="30"
+             placeholder="(62) 90000-0000" required value="{{ valores.telefone or '' }}"
+             {% if erros.telefone %}aria-invalid="true" aria-describedby="erro-telefone"{% endif %}>
+      {% if erros.telefone %}<p class="erro" id="erro-telefone">{{ erros.telefone }}</p>{% endif %}
+
+      <label for="local">Bairro e cidade</label>
+      <input id="local" name="local" maxlength="100" value="{{ valores.local or '' }}">
+
+      <label for="produto">O que você precisa? *</label>
+      <select id="produto" name="produto" required
+              {% if erros.produto %}aria-invalid="true" aria-describedby="erro-produto"{% endif %}>
+        <option value="">Escolha uma opção</option>
+        {% for produto in produtos %}
+        <option {% if valores.produto == produto %}selected{% endif %}>{{ produto }}</option>
+        {% endfor %}
+      </select>
+      {% if erros.produto %}<p class="erro" id="erro-produto">{{ erros.produto }}</p>{% endif %}
+
+      <label for="medidas">Medidas aproximadas</label>
+      <input id="medidas" name="medidas" maxlength="200" placeholder="Ex.: 1,20 m de largura por 1,00 m de altura" value="{{ valores.medidas or '' }}">
+
+      <label for="mensagem">Mensagem</label>
+      <textarea id="mensagem" name="mensagem" rows="3" maxlength="1000" placeholder="Cor do vidro, cor do alumínio, prazo...">{{ valores.mensagem or '' }}</textarea>
+
+      <button class="botao botao--whats botao--largo" type="submit">Enviar pelo WhatsApp</button>
+    </form>
+  </div>
+</section>
+
+<section id="contato" class="secao">
+  <div class="conteiner">
+    <h2>Fale com a gente</h2>
+    <div class="contatos">
+      {% if whatsapp %}
+      <a class="contato" href="{{ whatsapp }}" target="_blank" rel="noopener"><span>WhatsApp</span><strong>{{ empresa.whatsapp or empresa.telefone }}</strong></a>
+      {% endif %}
+      {% if empresa.telefone %}
+      <a class="contato" href="{{ telefone_link }}"><span>Telefone</span><strong>{{ empresa.telefone }}</strong></a>
+      {% endif %}
+      {% if empresa.endereco or empresa.cidade %}
+      <div class="contato"><span>Endereço</span><strong>{{ empresa.endereco }}{% if empresa.endereco and empresa.cidade %} – {% endif %}{{ empresa.cidade }}</strong></div>
+      {% endif %}
+      {% if instagram %}
+      <a class="contato" href="{{ instagram }}" target="_blank" rel="noopener"><span>Instagram</span><strong>@{{ empresa.instagram.lstrip('@') }}</strong></a>
+      {% endif %}
+      {% if not (whatsapp or empresa.telefone or empresa.endereco or empresa.cidade or instagram) %}
+      <p>Use o formulário acima para falar com a gente.</p>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}
