@@ -31,6 +31,7 @@ src/
   motor/               motor de cálculo (sem dependências)
   aplicativo/          telas do aplicativo (Flet)
   assets/icon.png      ícone do aplicativo
+instalador/           instalador do Windows (Inno Setup)
 site_clientes/         site (FastAPI + HTML/CSS)
 tests/                 testes automáticos (pytest)
 docs/                  documentação das regras de cálculo
@@ -90,7 +91,21 @@ flet build apk
 
 Na primeira vez o comando baixa sozinho o Flutter, o Java e o Android SDK (demora e ocupa alguns GB). O APK fica em `build/apk`. Passe para o celular e instale.
 
-Os dados (preços, ajustes e orçamentos) ficam salvos no próprio celular. No computador, ficam em `~/.goiano_vidros` (ou na pasta da variável `GOIANO_DADOS`).
+### Instalador para Windows (.exe)
+
+O GitHub gera o instalador sozinho, numa máquina Windows, a cada envio que mexe no aplicativo (workflow **Instalador Windows**, na aba **Actions**). Para baixar:
+
+1. Na aba **Actions** do repositório, clique na execução mais recente de **Instalador Windows** que terminou com sucesso.
+2. No fim da página, em **Artifacts**, baixe `GoianoVidros-Instalador-<versão>`. Vem um .zip com o instalador dentro.
+3. Abra o `GoianoVidros-Instalador-<versão>.exe`. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo** (o instalador ainda não tem assinatura digital).
+
+Para ter um link direto de download, publique uma versão em **Releases** (**Draft a new release**, com a tag `v` + a versão do `pyproject.toml`, por exemplo `v0.1.0`): o instalador é anexado sozinho em uns 20 minutos.
+
+O instalador não pede senha de administrador, cria o atalho no menu Iniciar e, se a pessoa quiser, na área de trabalho. Para atualizar, é só instalar a versão nova por cima. Os arquivos do instalador ficam na pasta `instalador/`.
+
+### Onde ficam os dados
+
+Os preços, ajustes e orçamentos ficam salvos no próprio aparelho: no celular, dentro do aplicativo; no Windows, na pasta de dados do usuário (AppData), separada do programa, então atualizar não apaga nada. Rodando com `flet run`, ficam em `~/.goiano_vidros` (ou na pasta da variável `GOIANO_DADOS`).
 
 ## Rodar o site
 

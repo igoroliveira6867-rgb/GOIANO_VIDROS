@@ -84,6 +84,15 @@ jobs:
           $exes = @(Get-ChildItem build\windows -Filter *.exe)
           if ($exes.Count -ne 1) { throw "Esperava 1 arquivo .exe em build\windows e achei $($exes.Count)." }
 
+          # Todo programa Flutter precisa do Visual C++ 2015-2022. O build não traz
+          # essas DLLs, e um PC sem o Visual C++ instalado não abriria o aplicativo.
+          foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+            if (-not (Test-Path "build\windows\$dll")) {
+              Copy-Item "$env:SystemRoot\System32\$dll" build\windows\
+              Write-Host "Incluída: $dll"
+            }
+          }
+
           $procurar = {
             Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
               Select-Object -First 1
@@ -129,6 +138,11 @@ jobs:
           $desenho = [System.Drawing.Graphics]::FromImage($imagem)
           $desenho.CopyFromScreen($tela.Left, $tela.Top, 0, 0, $imagem.Size)
           $imagem.Save((Join-Path $PWD "teste-windows.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+
+          # Pastas de dados do aplicativo e o que o Python escreveu (console.log)
+          $pastasDados = Get-ChildItem "$env:APPDATA\Goiano*", "$env:LOCALAPPDATA\Goiano*" -Recurse -ErrorAction SilentlyContinue
+          $pastasDados | ForEach-Object { Write-Host $_.FullName }
+          $pastasDados | Where-Object Name -eq "console.log" | ForEach-Object { Get-Content $_.FullName -Tail 40 }
 
           if ($processo.HasExited) { throw "O aplicativo fechou sozinho (código $($processo.ExitCode))." }
           Write-Host "Janela aberta: '$((Get-Process -Id $processo.Id).MainWindowTitle)'"

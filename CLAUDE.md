@@ -10,6 +10,7 @@ Quote app (Flet, for the company's staff) and customer website (FastAPI) for a B
   - `calculo.py`: `calcular_item` / `calcular_orcamento`. `textos.py`: WhatsApp texts (client quote, glass order, internal balance).
 - `src/aplicativo/`: Flet UI. `app.py` (`AppGoiano`) owns state, tabs and the view stack; `formulario_item.py` is the live calculator form; `armazenamento.py` stores JSON files in the folder from `GOIANO_DADOS`, `FLET_APP_STORAGE_DATA` or `~/.goiano_vidros`.
 - `src/main.py`: app entry point (`ft.run(main)`). `flet build` packages `src/` (see `[tool.flet]` in `pyproject.toml`).
+- `instalador/` + `.github/workflows/instalador-windows.yml`: Windows installer. A `windows-latest` runner runs `flet build windows` (the exe is `GoianoVidros.exe`, from `[tool.flet.windows] artifact`), compiles `goiano_vidros.iss` with Inno Setup (per-user install, no admin), installs it silently, starts the app and screenshots it (artifact `teste-windows`). Runs on pushes touching the app (installer in the run's artifacts) and on published releases, where it attaches the installer; the release tag must be `v` + `[project].version`.
 - `site_clientes/`: FastAPI + Jinja2 site. Company data comes from `GOIANO_*` env vars. The quote form redirects to `wa.me` with a prefilled message.
 - `docs/regras-de-calculo.md`: the calculation rules in plain Portuguese. Update it when formulas or defaults change.
 
