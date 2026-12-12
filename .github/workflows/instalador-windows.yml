@@ -2,22 +2,33 @@ name: Instalador Windows
 
 # Gera o instalador do aplicativo para Windows: GoianoVidros-Instalador-<versão>.exe
 #
-# Duas formas de rodar:
-# - No site do GitHub: Actions > Instalador Windows > Run workflow.
-#   O instalador fica em "Artifacts", no fim da página da execução.
-# - Enviando uma tag com a versão do pyproject.toml (ex.: v0.1.0). Aí o
-#   instalador também é publicado em Releases, com link direto para baixar.
+# Roda sozinho a cada envio (push) que mexe no aplicativo, e também pelo botão
+# Actions > Instalador Windows > Run workflow. O instalador fica em "Artifacts",
+# no fim da página da execução.
 #
-# Para lançar uma versão nova: mude "version" no pyproject.toml, faça o commit
-# e envie a tag:  git tag v0.2.0  e depois  git push origin v0.2.0
+# Para publicar uma versão com link direto de download: mude "version" no
+# pyproject.toml, envie para o GitHub e crie a versão em Releases > Draft a new
+# release, com a tag v + versão (ex.: v0.2.0). O instalador é anexado sozinho.
 
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
+    branches: ["**"]
+    paths:
+      - "src/**"
+      - "pyproject.toml"
+      - "instalador/**"
+      - ".github/workflows/instalador-windows.yml"
+  release:
+    types: [published]
 
 permissions:
   contents: write
+
+# Um envio novo cancela o build anterior do mesmo branch, que ficou velho.
+concurrency:
+  group: instalador-windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   windows:
@@ -133,19 +144,18 @@ jobs:
             instalacao.log
           if-no-files-found: ignore
 
-      - name: Publicar em Releases
-        if: github.ref_type == 'tag'
+      - name: Anexar o instalador à versão em Releases
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-          VERSAO: ${{ steps.versoes.outputs.versao }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
           $instalador = (Get-ChildItem dist\*.exe)[0].FullName
-          gh release view $env:TAG *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:TAG $instalador --clobber
-          } else {
-            gh release create $env:TAG $instalador --title "Goiano Vidros $env:VERSAO" --notes-file instalador/notas-da-versao.md
+          gh release upload $env:TAG $instalador --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Não consegui anexar o instalador à versão $env:TAG." }
+          # Se a versão foi criada sem texto, coloca as instruções de instalação.
+          $texto = gh release view $env:TAG --json body --jq .body
+          if (-not "$texto".Trim()) {
+            gh release edit $env:TAG --notes-file instalador/notas-da-versao.md
           }
-          if ($LASTEXITCODE -ne 0) { throw "Não consegui publicar o instalador em Releases." }
