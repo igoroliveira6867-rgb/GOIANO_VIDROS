@@ -106,6 +106,11 @@ Para instalar no celular: baixe o `GoianoVidros-<versão>.apk` no próprio celul
 
 Sem esses segredos, o APK sai com o nome terminando em `-TESTE`. Ele serve para experimentar, mas as versões seguintes não instalam por cima dele: é preciso desinstalar antes, e os dados do celular se perdem. Guarde uma cópia da chave e da senha num lugar seguro, fora do GitHub (o repositório é público). Sem elas, não dá mais para atualizar o aplicativo nos celulares.
 
+**Verificação de desenvolvedor do Android:** desde 30 de setembro de 2026, no Brasil, o Google exige que os aplicativos de celulares Android certificados sejam registrados por um desenvolvedor verificado. Pelas páginas do Google, a exigência começou pelos apps baixados de lojas (Play Store, Galaxy Store...) e ainda não vale para APK instalado direto, mas isso deve mudar ([perguntas frequentes](https://developer.android.com/developer-verification/guides/faq)). Se o celular disser que o app é de um "desenvolvedor não verificado", há dois caminhos:
+
+- no celular: ligar o "fluxo avançado" (opções do desenvolvedor, reiniciar e esperar 24 horas, uma vez só). Se ele for desligado, as atualizações do app falham;
+- de uma vez para todos os celulares: registrar a empresa no [Android Developer Console](https://developer.android.com/developer-verification/guides/android-developer-console) (taxa de US$ 25, número D-U-N-S gratuito que pode levar até 28 dias, site verificado e documentos da empresa) e registrar o pacote `br.com.goianovidros.goiano_vidros` com a impressão digital SHA-256 da chave de assinatura (está no `LEIA-ME.txt` da chave).
+
 ### Instalador para Windows (.exe)
 
 O GitHub gera o instalador sozinho, numa máquina Windows, a cada envio que mexe no aplicativo (workflow **Instalador Windows**, na aba **Actions**). Para baixar:
