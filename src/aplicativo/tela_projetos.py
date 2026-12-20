@@ -8,7 +8,7 @@ a cozinha...), escolhidas nas abas em cima do desenho. O editor abre por cima
   arraste para o vão, ou clique para pôr no fim; e os alumínios: arraste até a
   beirada de uma peça ou da bandeira (em cima, embaixo ou dos lados);
 * no meio, o desenho do vão com os vidros, os parafusos (pontos vermelhos), os
-  alumínios arrastados (laranja, A1, A2...), o tubo 5 × 5 e as ferragens da
+  alumínios arrastados (roxo, A1, A2...), o tubo 5 × 5 e as ferragens da
   bandeira. Clique numa peça do desenho para escolher; solte outra na metade
   esquerda ou direita de uma peça para pôr antes ou depois; arraste uma peça do
   desenho para mudar de lugar;
@@ -2241,7 +2241,7 @@ class EditorProjeto:
         return ft.Container(arrastavel, left=left, top=top, width=largura, height=altura)
 
     def _perfil_no_desenho(self, perfil: PerfilColocado, px, py, k: float) -> list[ft.Control]:
-        """Alumínio arrastado: barra laranja por dentro da beirada, com a etiqueta (A1...)."""
+        """Alumínio arrastado: barra roxa por dentro da beirada, com a etiqueta (A1...)."""
         grossura = 6
         if perfil.vertical:
             largura, altura = grossura, max(perfil.tamanho * k, 4)
@@ -2277,7 +2277,7 @@ class EditorProjeto:
 
         A beirada sai da faixa que está embaixo do dedo (o Flutter acha o alvo pela
         posição do ponteiro), então não importa onde a pessoa pegou o alumínio.
-        Mostra uma barra laranja na beirada enquanto o alumínio passa por cima.
+        Mostra uma barra roxa na beirada enquanto o alumínio passa por cima.
         """
         controles: list[ft.Control] = []
         marcas: dict[str, ft.Container] = {}
