@@ -262,6 +262,7 @@ def test_plano_de_corte_e_do_projeto_todo():
     assert cortes == pedacos
     texto = _texto_do_pdf(gerar_prancha(resultado))
     assert "TODAS AS ESTRUTURAS JUNTAS" in texto
+    assert "× perfil U" in texto  # só a primeira letra fica minúscula
 
 
 # ---------------------------------------------------------------------------

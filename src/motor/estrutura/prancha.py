@@ -923,7 +923,9 @@ class _Prancha:
         barra = planos[0].comprimento_barra
         todas = " (todas as estruturas juntas)" if self.varias else ""
         fluxo.titulo(f"Plano de corte – barras de {numero(barra / 1000, 2)} m{todas}")
-        compra = ", ".join(f"{len(pl.barras)} × {pl.nome.lower()}" for pl in planos if pl.barras)
+        compra = ", ".join(
+            f"{len(pl.barras)} × {_minuscula(pl.nome)}" for pl in planos if pl.barras
+        )
         fluxo.paragrafo(f"Comprar: {compra}.", 7, negrito=True)
         fluxo.paragrafo(
             f"Os pedaços maiores primeiro, cada um na barra em que sobra menos. Cada corte "
@@ -1023,6 +1025,13 @@ class _Prancha:
             "vidros: vidro temperado não pode ser cortado nem furado depois de pronto.",
             7.5,
         )
+
+
+def _minuscula(nome: str) -> str:
+    """Nome no meio da frase: "Perfil U" vira "perfil U"; siglas ("LH superior") ficam."""
+    if len(nome) > 1 and nome[1].isupper():
+        return nome
+    return nome[:1].lower() + nome[1:]
 
 
 def gerar_prancha(
