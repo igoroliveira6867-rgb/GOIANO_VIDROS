@@ -31,12 +31,27 @@ class Substrato:
     carga_kgf: float  # carga de trabalho recomendada por parafuso
     aguenta_peso: bool = True  # False: só serve para guia (forro)
     observacao: str = ""
+    curto: str = ""  # nome curto para tabelas e desenho
+
+    @property
+    def nome_curto(self) -> str:
+        return self.curto or self.nome.split(" (")[0]
 
 
 _SUBSTRATOS = (
-    Substrato("concreto", "Concreto (laje, viga, verga)", "bucha 8 + parafuso 4,8 × 50", 80),
     Substrato(
-        "tijolo_macico", "Tijolo maciço ou bloco de concreto", "bucha 8 + parafuso 4,8 × 50", 50
+        "concreto",
+        "Concreto (laje, viga, verga)",
+        "bucha 8 + parafuso 4,8 × 50",
+        80,
+        curto="Concreto",
+    ),
+    Substrato(
+        "tijolo_macico",
+        "Tijolo maciço ou bloco de concreto",
+        "bucha 8 + parafuso 4,8 × 50",
+        50,
+        curto="Tijolo maciço",
     ),
     Substrato(
         "tijolo_furado",
@@ -44,9 +59,16 @@ _SUBSTRATOS = (
         "bucha 8 longa + parafuso 4,8 × 60",
         20,
         observacao="Para segurar peso, prefira bucha química ou chumbador.",
+        curto="Tijolo furado",
     ),
-    Substrato("madeira", "Madeira maciça", "parafuso para madeira 4,8 × 50", 40),
-    Substrato("metalon", "Metalon ou estrutura de aço", "parafuso autobrocante 4,8 × 19", 40),
+    Substrato("madeira", "Madeira maciça", "parafuso para madeira 4,8 × 50", 40, curto="Madeira"),
+    Substrato(
+        "metalon",
+        "Metalon ou estrutura de aço",
+        "parafuso autobrocante 4,8 × 19",
+        40,
+        curto="Metalon",
+    ),
     Substrato(
         "forro",
         "Forro de gesso, drywall ou PVC",
@@ -54,6 +76,7 @@ _SUBSTRATOS = (
         8,
         aguenta_peso=False,
         observacao="Forro não segura peso: só guia. Prenda na estrutura do forro.",
+        curto="Forro",
     ),
 )
 SUBSTRATOS: dict[str, Substrato] = {s.chave: s for s in _SUBSTRATOS}

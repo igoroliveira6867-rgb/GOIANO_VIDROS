@@ -42,7 +42,7 @@ from motor.estrutura.tipos import (
     valores_bandeira,
 )
 from motor.modelos import CATALOGO, largura_folha_correr
-from motor.precos import nome_ferragem, nome_perfil
+from motor.precos import nome_ferragem
 
 OK = "ok"
 ATENCAO = "atencao"
@@ -624,8 +624,7 @@ class _Calculo:
             )
         self.folhas_moveis[indice] = folhas
         for trecho in composicao.perfis:
-            self._perfil(f"{nome_perfil(trecho.perfil)}: {trecho.descricao.lower()}",
-                         trecho.comprimento_mm, trecho.quantidade)  # fmt: skip
+            self._perfil(trecho.descricao, trecho.comprimento_mm, trecho.quantidade)
         for uso in composicao.ferragens:
             self._ferragem(nome_ferragem(uso.ferragem), uso.quantidade)
 
