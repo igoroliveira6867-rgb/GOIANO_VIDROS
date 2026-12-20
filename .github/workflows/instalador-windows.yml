@@ -120,8 +120,8 @@ jobs:
           if-no-files-found: error
 
       # Faz o que o usuário faria: instala, abre o aplicativo (e tira um print),
-      # tenta atualizar com ele aberto e desinstala. Se algo falhar, o instalador
-      # não é anexado em Releases.
+      # tenta atualizar com ele aberto, atualiza pelo botão do aplicativo e
+      # desinstala. Se algo falhar, o instalador não é anexado em Releases.
       - name: Testar o instalador e o aplicativo
         run: |
           $instalador = (Get-ChildItem dist\*.exe)[0].FullName
@@ -142,8 +142,13 @@ jobs:
           if (-not (Test-Path $atalho)) { throw "O instalador não criou o atalho no menu Iniciar ($atalho)." }
           Write-Host "Instalado em $($exe.FullName)"
 
-          # 2. Abrir o aplicativo e tirar um print da tela
+          # 2. Abrir o aplicativo e tirar um print da tela. O aplicativo também
+          #    procura atualização no GitHub e grava a resposta (teste da internet
+          #    e dos certificados dentro do aplicativo instalado).
+          $busca = Join-Path $env:RUNNER_TEMP "busca-atualizacao.json"
+          $env:GOIANO_TESTE_PROCURAR = $busca
           $processo = Start-Process -FilePath $exe.FullName -PassThru
+          Remove-Item Env:GOIANO_TESTE_PROCURAR
           Start-Sleep -Seconds 60
 
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -161,6 +166,14 @@ jobs:
           if ($processo.HasExited) { throw "O aplicativo fechou sozinho (código $($processo.ExitCode))." }
           Write-Host "Janela aberta: '$((Get-Process -Id $processo.Id).MainWindowTitle)'"
 
+          if (-not (Test-Path $busca)) { throw "O aplicativo não gravou a procura por atualização." }
+          $resposta = Get-Content $busca -Raw | ConvertFrom-Json
+          Write-Host "Procura por atualização: $(Get-Content $busca -Raw)"
+          if ($resposta.erro) {
+            if ($resposta.limite) { Write-Host "::warning::O GitHub limitou as consultas: $($resposta.erro)" }
+            else { throw "O aplicativo não conseguiu procurar atualização: $($resposta.erro) $($resposta.causa)" }
+          }
+
           # 3. Atualizar com o aplicativo aberto: o instalador tem que se recusar
           $atualizacao = Start-Process -FilePath $instalador -ArgumentList "/S" -Wait -PassThru
           if ($atualizacao.ExitCode -eq 0) { throw "O instalador não percebeu que o aplicativo estava aberto." }
@@ -168,7 +181,28 @@ jobs:
           Stop-Process -Id $processo.Id -Force
           Start-Sleep -Seconds 3
 
-          # 4. Desinstalar: o programa sai, os dados do usuário ficam
+          # 4. Atualizar pelo botão do aplicativo: ele abre o instalador (/S /ATUALIZAR)
+          #    e fecha; o instalador espera, instala e abre o aplicativo de novo.
+          $env:GOIANO_TESTE_ATUALIZAR_COM = $instalador
+          $antes = Start-Process -FilePath $exe.FullName -PassThru
+          Remove-Item Env:GOIANO_TESTE_ATUALIZAR_COM
+          if (-not $antes.WaitForExit(120000)) { throw "O aplicativo não fechou para se atualizar." }
+          Write-Host "O aplicativo fechou para se atualizar (código $($antes.ExitCode))."
+          $depois = $null
+          for ($i = 0; $i -lt 60 -and -not $depois; $i++) {
+            Start-Sleep -Seconds 3
+            $depois = Get-Process -Name $exe.BaseName -ErrorAction SilentlyContinue |
+              Where-Object Id -ne $antes.Id | Select-Object -First 1
+          }
+          if (-not $depois) { throw "Depois de atualizar, o aplicativo não abriu de novo." }
+          Start-Sleep -Seconds 20
+          if ($depois.HasExited) { throw "O aplicativo reaberto fechou sozinho." }
+          if (-not (Test-Path $chavePrograma)) { throw "Depois de atualizar, o aplicativo sumiu da lista de programas." }
+          Write-Host "Atualização pelo aplicativo ok: fechou, instalou e abriu de novo (processo $($depois.Id))."
+          Stop-Process -Id $depois.Id -Force
+          Start-Sleep -Seconds 3
+
+          # 5. Desinstalar: o programa sai, os dados do usuário ficam
           if (-not (Test-Path $dados)) { throw "Não achei a pasta de dados $dados." }
           Set-Content (Join-Path $dados "teste-desinstalar.txt") "os dados devem continuar aqui"
           Start-Process -FilePath $desinstalador -ArgumentList "/S _?=$pasta" -Wait

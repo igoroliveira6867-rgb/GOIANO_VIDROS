@@ -121,7 +121,19 @@ O GitHub gera o instalador sozinho, numa máquina Windows, a cada envio que mexe
 
 Para ter um link direto de download, publique uma versão em **Releases** (**Draft a new release**, com a tag `v` + a versão do `pyproject.toml`, por exemplo `v0.1.0`): o instalador é anexado sozinho em uns 20 minutos.
 
-O instalador não pede senha de administrador, cria o atalho no menu Iniciar e, se a pessoa quiser, na área de trabalho. Para atualizar, é só instalar a versão nova por cima. Os arquivos do instalador ficam na pasta `instalador/`.
+O instalador não pede senha de administrador, cria o atalho no menu Iniciar e, se a pessoa quiser, na área de trabalho. Os arquivos do instalador ficam na pasta `instalador/`.
+
+### Atualizar o aplicativo (botão no próprio aplicativo)
+
+Em **Ajustes > Atualização do aplicativo > Procurar atualização**, o aplicativo pergunta ao GitHub qual é a última versão publicada em **Releases**. No Windows, se houver uma mais nova, ele baixa o instalador, fecha, instala e abre de novo sozinho; os orçamentos e preços continuam. No celular, o botão abre a página para baixar o APK novo. Ao abrir, o aplicativo do Windows também procura sozinho e mostra um aviso (e um ícone amarelo na barra de cima) quando há versão nova.
+
+Para soltar uma versão nova para todo mundo:
+
+1. Mudar a versão em dois lugares iguais: `version` no `pyproject.toml` e `VERSAO` em `src/aplicativo/versao.py` (um teste confere), e juntar no `main`.
+2. Em **Releases > Draft a new release**, criar a tag `v` + a versão (ex.: `v0.2.0`) no `main` e clicar em **Publish release**.
+3. Uns 20 minutos depois o instalador (e o APK, se a chave estiver nos segredos) aparece anexado, e o botão de atualização passa a encontrar a versão nova.
+
+Também dá para instalar a versão nova por cima da antiga, baixando o instalador pela página.
 
 ### Onde ficam os dados
 

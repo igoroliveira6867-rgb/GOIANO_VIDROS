@@ -11,6 +11,13 @@
 ; Os orçamentos e preços não ficam na pasta do programa, e sim na pasta de
 ; dados do usuário (AppData\Roaming\Goiano Vidros). Atualizar ou desinstalar
 ; não apaga nada.
+;
+; Opções de linha de comando:
+;   /S          instala sem perguntar nada (se o aplicativo estiver aberto, desiste
+;               com o código 2);
+;   /ATUALIZAR  usada pelo botão "Procurar atualização" do aplicativo, junto com /S:
+;               espera até 90 segundos o aplicativo fechar, instala e abre o
+;               aplicativo de novo.
 
 Unicode true
 ManifestDPIAware true
@@ -72,11 +79,32 @@ VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "LegalCopyright" "${EMPRESA}"
 
 ; Se o aplicativo estiver aberto, os arquivos dele ficam presos e não dá para
 ; atualizar nem desinstalar. Pede para fechar antes.
+;
+; Aberto = tem a janela dele, ou o .exe ainda está preso (o programa está
+; terminando de fechar). Deixa em $0 "1" se estiver aberto e "0" se não.
+!macro FUNCAO_APLICATIVO_ABERTO PREFIXO
+  Function ${PREFIXO}AplicativoAberto
+    StrCpy $0 "1"
+    FindWindow $1 "${CLASSE_JANELA}" "${NOME_APP}"
+    IntCmp $1 0 0 fim fim
+    IfFileExists "$INSTDIR\${NOME_EXE}" 0 livre
+    ClearErrors
+    FileOpen $1 "$INSTDIR\${NOME_EXE}" a
+    IfErrors fim
+    FileClose $1
+    livre:
+      StrCpy $0 "0"
+    fim:
+  FunctionEnd
+!macroend
+!insertmacro FUNCAO_APLICATIVO_ABERTO ""
+!insertmacro FUNCAO_APLICATIVO_ABERTO "un."
+
 !macro FUNCAO_APLICATIVO_FECHADO PREFIXO
   Function ${PREFIXO}EsperarAplicativoFechado
     verificar:
-      FindWindow $0 "${CLASSE_JANELA}" "${NOME_APP}"
-      IntCmp $0 0 fechado
+      Call ${PREFIXO}AplicativoAberto
+      StrCmp $0 "0" fechado
       IfSilent cancelar
       MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION \
         "O ${NOME_APP} está aberto. Feche o aplicativo e clique em Repetir." \
@@ -89,8 +117,39 @@ VIAddVersionKey /LANG=${LANG_PORTUGUESEBR} "LegalCopyright" "${EMPRESA}"
 !insertmacro FUNCAO_APLICATIVO_FECHADO ""
 !insertmacro FUNCAO_APLICATIVO_FECHADO "un."
 
+; "1" quando quem abriu o instalador foi o botão de atualização do aplicativo
+Var ATUALIZANDO
+
+; Na atualização pelo aplicativo, ele abre o instalador e fecha em seguida:
+; espera até 90 segundos (180 x meio segundo) ele terminar de fechar.
+Function EsperarAplicativoSair
+  StrCpy $2 0
+  repetir:
+    Call AplicativoAberto
+    StrCmp $0 "0" pronto
+    IntOp $2 $2 + 1
+    IntCmp $2 180 pronto
+    Sleep 500
+    Goto repetir
+  pronto:
+FunctionEnd
+
 Function .onInit
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/ATUALIZAR" $R1
+  IfErrors verificar
+    StrCpy $ATUALIZANDO "1"
+    Call EsperarAplicativoSair
+  verificar:
   Call EsperarAplicativoFechado
+FunctionEnd
+
+; Depois de atualizar pelo aplicativo, abre o aplicativo de novo
+Function .onInstSuccess
+  StrCmp $ATUALIZANDO "1" 0 fim
+    Exec '"$INSTDIR\${NOME_EXE}"'
+  fim:
 FunctionEnd
 
 Function un.onInit

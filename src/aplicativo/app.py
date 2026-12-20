@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
+from pathlib import Path
 
 import flet as ft
 
+from aplicativo import atualizacao
 from aplicativo.armazenamento import Armazenamento
 from aplicativo.estilo import COR_ERRO, COR_PRINCIPAL
 from aplicativo.tela_ajustes import TelaAjustes
+from aplicativo.tela_atualizacao import Atualizador, gravar_busca_para_teste
 from aplicativo.tela_calcular import TelaCalcular
 from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
 from aplicativo.tela_precos import TelaPrecos
@@ -33,6 +37,7 @@ class AppGoiano:
         self.servico_compartilhar = ft.Share()
         self.servico_links = ft.UrlLauncher()
         self.servico_copiar = ft.Clipboard()
+        self.atualizador = Atualizador(self)
 
         self.telas = [TelaCalcular(self), TelaOrcamentos(self), TelaPrecos(self), TelaAjustes(self)]
         self.aba_atual = 0
@@ -82,6 +87,23 @@ class AppGoiano:
         self.mostrar_aba(0)
         if self.dados.precos_sao_de_exemplo():
             self.avisar("Os preços são de EXEMPLO. Cadastre os valores reais na aba Preços.")
+        if atualizacao.pode_instalar_sozinho():
+            page.run_task(self.atualizador.procurar_ao_abrir)
+        self._testes_automaticos()
+
+    def _testes_automaticos(self) -> None:
+        """Ganchos do teste automático do instalador (workflow "Instalador Windows").
+
+        ``GOIANO_TESTE_PROCURAR``: grava num JSON o resultado da procura no GitHub.
+        ``GOIANO_TESTE_ATUALIZAR_COM``: atualiza com o instalador indicado, como o
+        botão faria (o aplicativo fecha, o instalador instala e abre de novo).
+        """
+        arquivo = os.environ.pop("GOIANO_TESTE_PROCURAR", "")
+        if arquivo:
+            self.page.run_thread(gravar_busca_para_teste, Path(arquivo))
+        instalador = os.environ.pop("GOIANO_TESTE_ATUALIZAR_COM", "")
+        if instalador:
+            self.page.run_task(self.atualizador.instalar_e_fechar, Path(instalador))
 
     def ajustar_janela(self) -> None:
         """No computador (Windows, Mac, Linux), abre numa janela do jeito do celular.
@@ -105,12 +127,19 @@ class AppGoiano:
         self.page.appbar.title = ft.Text(
             "Goiano Vidros" if indice == 0 else f"Goiano Vidros · {tela.titulo}"
         )
-        self.page.appbar.actions = tela.acoes() if hasattr(tela, "acoes") else []
+        self.atualizar_barra()
         self.page.floating_action_button = (
             tela.botao_flutuante() if hasattr(tela, "botao_flutuante") else None
         )
         self.conteudo.content = tela.construir()
         self.page.update()
+
+    def atualizar_barra(self) -> None:
+        """Botões da barra de cima: os da aba atual e o aviso de versão nova."""
+        tela = self.telas[self.aba_atual]
+        acoes = tela.acoes() if hasattr(tela, "acoes") else []
+        aviso = self.atualizador.acao_da_barra()
+        self.page.appbar.actions = [aviso, *acoes] if aviso else acoes
 
     def abrir_view(self, view: ft.View, ao_fechar: Callable[[], None] | None = None) -> None:
         """Abre uma tela por cima (com seta de voltar)."""

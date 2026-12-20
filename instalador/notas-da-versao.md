@@ -17,4 +17,4 @@ O aplicativo fica no menu Iniciar com o nome **Goiano Vidros**.
 
 ### Atualizar
 
-Instale a versão nova por cima da anterior, no Windows e no celular. Os orçamentos, os preços e os ajustes continuam salvos.
+No Windows, abra o aplicativo e toque em **Ajustes > Procurar atualização**: ele baixa a versão nova, fecha, instala e abre de novo sozinho. No celular (ou se preferir), instale a versão nova por cima da anterior. Os orçamentos, os preços e os ajustes continuam salvos.

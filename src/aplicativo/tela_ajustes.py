@@ -8,12 +8,11 @@ from typing import TYPE_CHECKING
 import flet as ft
 
 from aplicativo.estilo import campo_decimal, campo_inteiro, cartao, numero_para_campo, texto_ajuda
+from aplicativo.versao import VERSAO
 from motor import CATALOGO, Empresa, Regras, ler_numero
 
 if TYPE_CHECKING:
     from aplicativo.app import AppGoiano
-
-VERSAO = "0.1.0"
 
 
 def _ler_inteiro(campo: ft.TextField, minimo: int = 0) -> int | None:
@@ -114,6 +113,7 @@ class TelaAjustes:
             )
 
         conteudo: list[ft.Control] = [
+            self.app.atualizador.cartao(),
             cartao(*self.campos_empresa.values(), titulo="Dados da empresa"),
             cartao(
                 self.arredondamento,
