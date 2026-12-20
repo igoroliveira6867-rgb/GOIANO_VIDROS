@@ -32,6 +32,11 @@ PERFIS: dict[str, str] = {
     "mao_amiga": "Mão amiga",
     "transpasse": "Perfil de transpasse",
     "corrimao": "Corrimão",
+    "tubo_50x50": "Tubo 5 × 5 cm",
+    # Light Holder: o trilho tem uma via por folha; o preço é o metro de cada via.
+    "lh_superior": "Trilho superior Light Holder (por via)",
+    "lh_inferior": "Trilho inferior Light Holder (por via)",
+    "lh_leito": "Leito Light Holder",
 }
 
 # Ferragens e acessórios usados pelos modelos (chave -> nome).
@@ -44,6 +49,9 @@ FERRAGENS: dict[str, str] = {
     "kit_pivo": "Kit pivô (superior e inferior)",
     "fechadura_vidro": "Fechadura para porta de vidro",
     "dobradica": "Dobradiça para vidro",
+    "rodizio_lh": "Rodízio Light Holder",
+    "guia_lh": "Guia superior Light Holder (holder)",
+    "conector_bandeira": "Conector de vidro (vidro fixo com bandeira)",
 }
 
 
@@ -229,6 +237,10 @@ def tabela_exemplo() -> TabelaPrecos:
             "mao_amiga": _cores(18, 22, 20, 21),
             "transpasse": _cores(20, 24, 22, 23),
             "corrimao": _cores(70, 82, 76, 78),
+            "tubo_50x50": _cores(30, 36, 33, 34),
+            "lh_superior": _cores(32, 38, 35, 36),
+            "lh_inferior": _cores(30, 36, 33, 34),
+            "lh_leito": _cores(26, 31, 29, 30),
         },
         ferragens={
             "roldana": _d(18),
@@ -239,6 +251,9 @@ def tabela_exemplo() -> TabelaPrecos:
             "kit_pivo": _d(120),
             "fechadura_vidro": _d(90),
             "dobradica": _d(55),
+            "rodizio_lh": _d(35),
+            "guia_lh": _d(22),
+            "conector_bandeira": _d(28),
         },
         mao_de_obra_m2=_d(60),
         mao_de_obra_minima=_d(80),

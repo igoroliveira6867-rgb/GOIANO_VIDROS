@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 
 from aplicativo.armazenamento import Armazenamento
@@ -55,12 +56,21 @@ def test_arquivo_estragado_nao_derruba_o_app(tmp_path):
 
 
 def test_salva_lista_e_exclui_projetos(tmp_path):
-    from motor.estrutura import Bandeira, Estrutura, Modulo
+    from motor.estrutura import Bandeira, Estrutura, Modulo, Projeto
 
     dados = Armazenamento(tmp_path)
     assert dados.listar_projetos() == []
-    porta = Estrutura(nome="Porta", modulos=[Modulo("correr_2f", largura=1500)])
-    loja = Estrutura(nome="Loja", bandeira=Bandeira(400), modulos=[Modulo("fixo")])
+    porta = Projeto(
+        nome="Porta", estruturas=[Estrutura(modulos=[Modulo("correr_2f", largura=1500)])]
+    )
+    loja = Projeto(
+        nome="Loja",
+        cliente="Maria",
+        estruturas=[
+            Estrutura(nome="Fachada", bandeira=Bandeira(400), modulos=[Modulo("fixo")]),
+            Estrutura(nome="Box", modulos=[Modulo("correr_2f")]),
+        ],
+    )
     dados.salvar_projeto(porta)
     dados.salvar_projeto(loja)
     assert {p.nome for p in dados.listar_projetos()} == {"Porta", "Loja"}
@@ -70,11 +80,45 @@ def test_salva_lista_e_exclui_projetos(tmp_path):
     projetos = dados.listar_projetos()
     assert len(projetos) == 2
     assert projetos[0].nome == "Porta da sala"  # o último salvo vem primeiro
-    assert projetos[0].modulos[0].largura == 1500
+    assert projetos[0].estruturas[0].modulos[0].largura == 1500
 
     dados.excluir_projeto(porta.id)
-    assert [p.nome for p in dados.listar_projetos()] == ["Loja"]
-    assert Armazenamento(tmp_path).listar_projetos()[0].bandeira.altura == 400
+    lidos = Armazenamento(tmp_path).listar_projetos()
+    assert [p.nome for p in lidos] == ["Loja"]
+    assert [e.nome for e in lidos[0].estruturas] == ["Fachada", "Box"]
+    assert lidos[0].estruturas[0].bandeira.altura == 400 and lidos[0].cliente == "Maria"
+
+
+def test_projeto_antigo_de_uma_estrutura_abre(tmp_path):
+    """Os projetos salvos antes (uma estrutura só, sem "estruturas") continuam abrindo."""
+    antigo = {
+        "id": "abc",
+        "nome": "Loja Centro",
+        "cliente": "Maria",
+        "local": "Centro",
+        "observacoes": "Entregar sexta",
+        "largura": 4400,
+        "altura": 2700,
+        "bandeira": {"altura": 500, "divisoes": 0},
+        "modulos": [{"tipo": "fixo"}, {"tipo": "correr_4f"}, {"tipo": "fixo"}],
+        "corte_aluminio": "barras",
+        "barra_mm": 5000,
+        "alterado_em": "2026-12-01T10:00:00",
+    }
+    (tmp_path / "projetos.json").write_text(json.dumps([antigo]), encoding="utf-8")
+    [projeto] = Armazenamento(tmp_path).listar_projetos()
+    assert (projeto.id, projeto.nome, projeto.cliente, projeto.local) == (
+        "abc",
+        "Loja Centro",
+        "Maria",
+        "Centro",
+    )
+    assert projeto.observacoes == "Entregar sexta"
+    assert projeto.corte_aluminio == "barras" and projeto.barra_mm == 5000
+    [estrutura] = projeto.estruturas
+    assert estrutura.nome == "Estrutura 1" and estrutura.largura == 4400
+    assert [m.tipo for m in estrutura.modulos] == ["fixo", "correr_4f", "fixo"]
+    assert estrutura.bandeira.altura == 500 and estrutura.bandeira.juncao == "perfil_u"
 
 
 def test_pasta_das_pranchas(tmp_path, monkeypatch):

@@ -12,9 +12,11 @@ Python puro, sem dependências (como o resto do motor). Exemplo::
     for verificacao in resultado.verificacoes:
         print(verificacao.titulo, verificacao.resumo)
 
+Um ``Projeto`` junta várias estruturas da mesma obra (``calcular_projeto``).
+
 Peças: ``motor.estrutura.tipos`` (tipos de módulo, paredes, perfis e parâmetros),
-``projeto`` (o que se salva), ``calculo`` (vidros, parafusos, verificações) e
-``prancha`` (o PDF).
+``projeto`` (o que se salva), ``calculo`` (vidros, parafusos, verificações),
+``prancha`` (o PDF) e ``orcamento`` (o orçamento a partir do projeto).
 """
 
 from motor.estrutura.calculo import (
@@ -26,22 +28,31 @@ from motor.estrutura.calculo import (
     ItemLista,
     Painel,
     Peca,
+    PerfilColocado,
     ResultadoEstrutura,
+    ResultadoProjeto,
     Verificacao,
     calcular_estrutura,
+    calcular_projeto,
     distribuir_larguras,
     distribuir_parafusos,
     numero,
 )
+from motor.estrutura.orcamento import descrever_estrutura, itens_do_projeto, orcamento_do_projeto
 from motor.estrutura.projeto import (
     ABERTURAS_LIGHT_HOLDER,
     APOIOS,
     ESPESSURAS,
+    JUNCOES_BANDEIRA,
     LADOS,
+    LADOS_PERFIL,
+    MODOS_ALUMINIO,
     PESOS,
     Bandeira,
     Estrutura,
     Modulo,
+    PerfilManual,
+    Projeto,
 )
 from motor.estrutura.tipos import (
     PERFIS_TRILHO,
@@ -59,7 +70,10 @@ __all__ = [
     "APOIOS",
     "ATENCAO",
     "ESPESSURAS",
+    "JUNCOES_BANDEIRA",
     "LADOS",
+    "LADOS_PERFIL",
+    "MODOS_ALUMINIO",
     "NAO_PASSA",
     "OK",
     "PERFIS_TRILHO",
@@ -76,13 +90,21 @@ __all__ = [
     "Painel",
     "Parametros",
     "Peca",
+    "PerfilColocado",
+    "PerfilManual",
     "PerfilTrilho",
+    "Projeto",
     "ResultadoEstrutura",
+    "ResultadoProjeto",
     "Substrato",
     "TipoModulo",
     "Verificacao",
     "calcular_estrutura",
+    "calcular_projeto",
+    "descrever_estrutura",
     "distribuir_larguras",
     "distribuir_parafusos",
+    "itens_do_projeto",
     "numero",
+    "orcamento_do_projeto",
 ]

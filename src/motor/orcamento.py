@@ -8,8 +8,19 @@ from decimal import Decimal
 from typing import Any
 
 from motor.dinheiro import ZERO, para_decimal
+from motor.modelos import Peca, TrechoPerfil, UsoFerragem
 
 SITUACOES = ("Em aberto", "Aprovado", "Recusado", "Concluído")
+# Alumínio de um item que veio de projeto: "kit" (os metros dos pedaços) ou "barra"
+# (as barras inteiras do plano de corte, divididas entre as estruturas).
+ALUMINIO_ORCAMENTO = ("kit", "barra")
+
+
+def _inteiro(valor: Any, padrao: int = 0) -> int:
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return padrao
 
 
 @dataclass
@@ -30,9 +41,109 @@ class Cliente:
         )
 
 
+@dataclass(frozen=True)
+class MateriaisProjeto:
+    """O que uma estrutura da aba Projetos leva, guardado quando o orçamento foi gerado.
+
+    As medidas ficam como estavam naquela hora (mudar o projeto depois não muda
+    o orçamento já mandado); os preços vêm da tabela, como nos outros itens.
+    """
+
+    nome: str  # o que é, ex.: "Vidro fixo (×2) + Porta de correr 2 folhas + bandeira"
+    pecas: tuple[Peca, ...] = ()  # vidros, com a medida de corte
+    perfis: tuple[TrechoPerfil, ...] = ()  # pedaços de alumínio (medida de corte)
+    ferragens: tuple[UsoFerragem, ...] = ()
+    aluminio: str = "kit"  # "kit" ou "barra"
+    aluminio_mm: tuple[tuple[str, int], ...] = ()  # (perfil, mm cobrados), já com as vias
+    projeto_id: str = ""
+    estrutura_id: str = ""
+
+    def para_dict(self) -> dict[str, Any]:
+        return {
+            "nome": self.nome,
+            "pecas": [
+                {
+                    "nome": p.nome,
+                    "largura_mm": p.largura_mm,
+                    "altura_mm": p.altura_mm,
+                    "quantidade": p.quantidade,
+                    "furacao": p.furacao,
+                    "movel": p.movel,
+                }
+                for p in self.pecas
+            ],
+            "perfis": [
+                {
+                    "perfil": t.perfil,
+                    "descricao": t.descricao,
+                    "comprimento_mm": t.comprimento_mm,
+                    "quantidade": t.quantidade,
+                }
+                for t in self.perfis
+            ],
+            "ferragens": [
+                {"ferragem": u.ferragem, "quantidade": u.quantidade} for u in self.ferragens
+            ],
+            "aluminio": self.aluminio,
+            "aluminio_mm": [[perfil, mm] for perfil, mm in self.aluminio_mm],
+            "projeto_id": self.projeto_id,
+            "estrutura_id": self.estrutura_id,
+        }
+
+    @classmethod
+    def de_dict(cls, dados: dict[str, Any]) -> MateriaisProjeto:
+        pecas = tuple(
+            Peca(
+                str(p.get("nome", "Vidro")),
+                _inteiro(p.get("largura_mm")),
+                _inteiro(p.get("altura_mm")),
+                max(1, _inteiro(p.get("quantidade"), 1)),
+                str(p.get("furacao", "")),
+                bool(p.get("movel", False)),
+            )
+            for p in dados.get("pecas") or []
+            if isinstance(p, dict)
+        )
+        perfis = tuple(
+            TrechoPerfil(
+                str(t.get("perfil", "")),
+                str(t.get("descricao", "")),
+                _inteiro(t.get("comprimento_mm")),
+                max(0, _inteiro(t.get("quantidade"), 1)),
+            )
+            for t in dados.get("perfis") or []
+            if isinstance(t, dict)
+        )
+        ferragens = tuple(
+            UsoFerragem(str(u.get("ferragem", "")), max(0, _inteiro(u.get("quantidade"), 1)))
+            for u in dados.get("ferragens") or []
+            if isinstance(u, dict) and u.get("ferragem")
+        )
+        aluminio_mm = tuple(
+            (str(par[0]), max(0, _inteiro(par[1])))
+            for par in dados.get("aluminio_mm") or []
+            if isinstance(par, (list, tuple)) and len(par) == 2 and par[0]
+        )
+        aluminio = dados.get("aluminio")
+        return cls(
+            nome=str(dados.get("nome") or "Projeto"),
+            pecas=pecas,
+            perfis=perfis,
+            ferragens=ferragens,
+            aluminio=aluminio if aluminio in ALUMINIO_ORCAMENTO else "kit",
+            aluminio_mm=aluminio_mm,
+            projeto_id=str(dados.get("projeto_id", "")),
+            estrutura_id=str(dados.get("estrutura_id", "")),
+        )
+
+
 @dataclass
 class ItemOrcamento:
-    """Um produto do orçamento: modelo, medidas do vão e materiais escolhidos."""
+    """Um produto do orçamento: modelo, medidas do vão e materiais escolhidos.
+
+    Item que veio de um projeto (aba Projetos) tem ``modelo == "projeto"`` e os
+    materiais em ``projeto``.
+    """
 
     modelo: str  # chave em motor.modelos.CATALOGO
     medidas: dict[str, int]  # em mm, ex.: {"largura": 1200, "altura": 1000}
@@ -42,9 +153,10 @@ class ItemOrcamento:
     quantidade: int = 1
     ambiente: str = ""  # ex.: "Banheiro da suíte"
     com_instalacao: bool = True
+    projeto: MateriaisProjeto | None = None  # item gerado a partir de um projeto
 
     def para_dict(self) -> dict[str, Any]:
-        return {
+        dados = {
             "modelo": self.modelo,
             "medidas": dict(self.medidas),
             "cor": self.cor,
@@ -54,9 +166,13 @@ class ItemOrcamento:
             "ambiente": self.ambiente,
             "com_instalacao": self.com_instalacao,
         }
+        if self.projeto is not None:
+            dados["projeto"] = self.projeto.para_dict()
+        return dados
 
     @classmethod
     def de_dict(cls, dados: dict[str, Any]) -> ItemOrcamento:
+        projeto = dados.get("projeto")
         return cls(
             modelo=str(dados["modelo"]),
             medidas={chave: int(valor) for chave, valor in dados.get("medidas", {}).items()},
@@ -66,6 +182,7 @@ class ItemOrcamento:
             quantidade=int(dados.get("quantidade", 1)),
             ambiente=str(dados.get("ambiente", "")),
             com_instalacao=bool(dados.get("com_instalacao", True)),
+            projeto=MateriaisProjeto.de_dict(projeto) if isinstance(projeto, dict) else None,
         )
 
 

@@ -9,7 +9,7 @@ import pytest
 from motor import CATALOGO, ErroDeCalculo, Regras, tabela_exemplo
 from motor.composicao import ComposicaoModelo, LinhaFerragem, LinhaPerfil
 from motor.corte import otimizar_corte
-from motor.estrutura import Estrutura, Modulo, calcular_estrutura
+from motor.estrutura import Estrutura, Modulo, Projeto, calcular_estrutura, calcular_projeto
 from motor.estrutura.prancha import gerar_prancha
 from motor.modelos import aplicar_composicao
 from motor.precos import PERFIS, TabelaPrecos, chave_nova
@@ -192,15 +192,10 @@ def test_transpasse_vai_e_volta_e_valor_doido_e_erro():
 
 
 def test_projeto_com_corte_em_barras_tem_plano_e_sai_na_prancha():
-    projeto = Estrutura(
-        largura=3000,
-        altura=2400,
-        modulos=[Modulo("correr_2f"), Modulo("fixo")],
-        corte_aluminio="barras",
-        barra_mm=6000,
-    )
-    assert Estrutura.de_dict(projeto.para_dict()).corte_aluminio == "barras"
-    resultado = calcular_estrutura(projeto, tabela=tabela_exemplo())
+    estrutura = Estrutura(largura=3000, altura=2400, modulos=[Modulo("correr_2f"), Modulo("fixo")])
+    projeto = Projeto(estruturas=[estrutura], corte_aluminio="barras", barra_mm=6000)
+    assert Projeto.de_dict(projeto.para_dict()).corte_aluminio == "barras"
+    resultado = calcular_projeto(projeto, tabela=tabela_exemplo())
     assert resultado.planos_de_corte
     pedidos = sorted(i.comprimento for i in resultado.perfis for _ in range(i.quantidade))
     cortados = sorted(
@@ -216,7 +211,25 @@ def test_projeto_com_corte_em_barras_tem_plano_e_sai_na_prancha():
     assert "PLANO DE CORTE" in "\n".join(textos)
 
     projeto.corte_aluminio = "medidas"
-    assert calcular_estrutura(projeto).planos_de_corte == []
+    assert calcular_projeto(projeto).planos_de_corte == []
+
+
+def test_plano_de_corte_junta_todas_as_estruturas_do_projeto():
+    """As sobras de uma estrutura servem para a outra: o plano é do projeto todo."""
+    sala = Estrutura(nome="Sala", largura=3000, altura=2400, modulos=[Modulo("fixo")])
+    quarto = Estrutura(nome="Quarto", largura=2500, altura=2400, modulos=[Modulo("fixo")])
+    projeto = Projeto(estruturas=[sala, quarto], corte_aluminio="barras", barra_mm=6000)
+    juntos = calcular_projeto(projeto)
+    separados = [
+        calcular_projeto(Projeto(estruturas=[e], corte_aluminio="barras", barra_mm=6000))
+        for e in (sala, quarto)
+    ]
+    barras = sum(len(plano.barras) for plano in juntos.planos_de_corte)
+    barras_separadas = sum(len(pl.barras) for r in separados for pl in r.planos_de_corte)
+    assert barras < barras_separadas
+    pedidos = sorted(i.comprimento for i in juntos.perfis for _ in range(i.quantidade))
+    cortados = sorted(c for plano in juntos.planos_de_corte for b in plano.barras for c in b.cortes)
+    assert cortados == pedidos  # todos os pedaços das duas estruturas
 
 
 def test_composicao_da_empresa_entra_no_projeto():

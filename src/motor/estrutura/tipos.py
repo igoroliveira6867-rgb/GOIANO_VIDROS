@@ -98,16 +98,21 @@ class PerfilTrilho:
     inercia_cm4: float  # momento de inércia (flexão para baixo)
     modulo_cm3: float  # módulo resistente
     peso_kg_m: float
+    altura_mm: int = 0  # altura do perfil (o tubo da bandeira ocupa essa altura)
 
 
 _PERFIS = (
     PerfilTrilho("kit", "Trilho superior de kit (aproximado)", 9.0, 3.5, 1.25),
     PerfilTrilho("light_holder", "Trilho Light Holder (aproximado)", 10.0, 4.0, 1.2),
-    PerfilTrilho("tubo_50x30", "Tubo de alumínio 50 × 30 × 1,5 mm", 7.9, 3.2, 0.62),
-    PerfilTrilho("tubo_76x38", "Tubo de alumínio 76 × 38 × 1,6 mm", 27.1, 7.1, 0.96),
-    PerfilTrilho("tubo_100x50", "Tubo de alumínio 100 × 50 × 2 mm", 77.5, 15.5, 1.58),
+    PerfilTrilho("tubo_50x30", "Tubo de alumínio 50 × 30 × 1,5 mm", 7.9, 3.2, 0.62, 50),
+    PerfilTrilho("tubo_50x50", "Tubo de alumínio 50 × 50 × 1,5 mm", 11.4, 4.57, 0.79, 50),
+    PerfilTrilho("tubo_76x38", "Tubo de alumínio 76 × 38 × 1,6 mm", 27.1, 7.1, 0.96, 76),
+    PerfilTrilho("tubo_100x50", "Tubo de alumínio 100 × 50 × 2 mm", 77.5, 15.5, 1.58, 100),
 )
 PERFIS_TRILHO: dict[str, PerfilTrilho] = {p.chave: p for p in _PERFIS}
+
+# Tubo entre a bandeira e as peças de baixo (junção "tubo"): o de 5 × 5 cm.
+TUBO_BANDEIRA = PERFIS_TRILHO["tubo_50x50"]
 
 
 def obter_perfil(chave: str) -> PerfilTrilho:

@@ -1,19 +1,23 @@
 """Aba Projetos: montar estruturas de vidro arrastando peças para o vão.
 
-A aba lista os projetos salvos. O editor abre por cima (no computador, com a
-janela maximizada):
+A aba lista os projetos salvos. Um projeto tem uma ou mais estruturas (a sala,
+a cozinha...), escolhidas nas abas em cima do desenho. O editor abre por cima
+(no computador, com a janela maximizada):
 
 * à esquerda, as peças (Light Holder, portas, janelas, vidro fixo, bandeira):
-  arraste para o vão, ou clique para pôr no fim;
-* no meio, o desenho do vão com os vidros e os parafusos (pontos vermelhos).
-  Clique numa peça do desenho para escolher; solte outra na metade esquerda ou
-  direita de uma peça para pôr antes ou depois; arraste uma peça do desenho para
-  mudar de lugar;
-* à direita, a peça escolhida, o resultado (parafusos e verificações), o vão,
-  as paredes e os dados do projeto.
+  arraste para o vão, ou clique para pôr no fim; e os alumínios: arraste até a
+  beirada de uma peça ou da bandeira (em cima, embaixo ou dos lados);
+* no meio, o desenho do vão com os vidros, os parafusos (pontos vermelhos), os
+  alumínios arrastados (laranja, A1, A2...), o tubo 5 × 5 e as ferragens da
+  bandeira. Clique numa peça do desenho para escolher; solte outra na metade
+  esquerda ou direita de uma peça para pôr antes ou depois; arraste uma peça do
+  desenho para mudar de lugar;
+* à direita, a peça escolhida, o resultado (parafusos e verificações), a
+  estrutura (vão, vidro e paredes), o alumínio e os dados do projeto.
 
 Tudo é salvo sozinho a cada mudança. "Prancha (PDF)" gera a prancha com o
-desenho, as medidas de corte e a memória de cálculo.
+desenho, as medidas de corte e a memória de cálculo; "Orçamento" gera um
+orçamento com uma linha para cada estrutura (alumínio em kit ou em barra).
 """
 
 from __future__ import annotations
@@ -35,7 +39,7 @@ from aplicativo.estilo import (
     texto_ajuda,
     titulo_secao,
 )
-from motor import ErroDeCalculo, ler_numero
+from motor import ErroDeCalculo, calcular_orcamento, formatar_reais, ler_numero
 from motor.estrutura import (
     ATENCAO,
     ESPESSURAS,
@@ -50,13 +54,20 @@ from motor.estrutura import (
     Modulo,
     Painel,
     Parametros,
+    PerfilColocado,
+    PerfilManual,
+    Projeto,
     ResultadoEstrutura,
-    calcular_estrutura,
+    ResultadoProjeto,
+    calcular_projeto,
     distribuir_larguras,
     numero,
+    orcamento_do_projeto,
 )
-from motor.estrutura.calculo import centimetros
+from motor.estrutura.calculo import centimetros, quantos_conectores
 from motor.estrutura.prancha import gerar_prancha, nome_arquivo_prancha
+from motor.estrutura.tipos import TUBO_BANDEIRA
+from motor.precos import FERRAGENS, PERFIS
 
 if TYPE_CHECKING:
     from aplicativo.app import AppGoiano
@@ -68,6 +79,9 @@ PAREDE = "#BDBDBD"
 PARAFUSO = "#D32F2F"
 SELECAO = "#FF8F00"
 FUNDO_ERRO = "#FDECEA"
+ARRASTADO = "#8E24AA"  # alumínio arrastado (A1, A2...), roxo: o laranja é a peça escolhida
+TUBO = "#90A4AE"  # tubo 5 × 5 da bandeira
+CONECTOR = "#37474F"  # ferragem entre o vidro fixo e a bandeira
 
 COR_SITUACAO = {OK: "#2E7D32", ATENCAO: "#E65100", NAO_PASSA: "#C62828"}
 TEXTO_SITUACAO = {OK: "OK", ATENCAO: "ATENÇÃO", NAO_PASSA: "NÃO PASSA"}
@@ -79,6 +93,8 @@ ICONE_SITUACAO = {
 
 GRUPO_MODULO = "modulo"
 GRUPO_BANDEIRA = "bandeira"
+GRUPO_ALUMINIO = "aluminio"
+FAIXAS_ALUMINIO = 3  # faixas (alvos) por beirada, para saber a beirada mais perto do dedo
 
 # Peças da paleta: chave, nome curto e explicação.
 PALETA = (
@@ -96,8 +112,30 @@ NOMES_APOIO = {
     "auto": "Automático",
     "teto": "Preso no teto/verga",
     "bandeira": "Preso no vidro da bandeira",
+    "tubo": "Preso no tubo 5 × 5",
     "pontas": "Só nas pontas (vão livre)",
 }
+NOMES_JUNCAO = {
+    "perfil_u": "Perfil U (como sempre)",
+    "ferragens": "Ferragens (conectores)",
+    "tubo": "Tubo 5 × 5 em cima das peças",
+}
+NOMES_LADO_ALUMINIO = {
+    "cima": "Em cima",
+    "baixo": "Embaixo",
+    "esquerda": "Na esquerda",
+    "direita": "Na direita",
+}
+NOMES_MODO_ALUMINIO = {
+    "auto": "Automático + os que eu arrastar",
+    "manual": "Só os que eu arrastar",
+}
+NOMES_CORTE = {
+    "medidas": "Lista de medidas (kit ou já cortado)",
+    "barras": "Otimizar o corte em barras",
+}
+# Os mais usados primeiro na lista de alumínios para arrastar.
+PRIMEIROS_PERFIS = ("tubo_50x50", "perfil_u")
 NOMES_LADO = {"esquerda": "Esquerda", "direita": "Direita"}
 NOMES_ABERTURA = {"esquerda": "Esquerda", "direita": "Direita", "centro": "Centro (abre no meio)"}
 
@@ -105,6 +143,16 @@ NOMES_ABERTURA = {"esquerda": "Esquerda", "direita": "Direita", "centro": "Centr
 def _inteiro(texto: str | None) -> int | None:
     limpo = "".join(c for c in (texto or "") if c.isdigit())
     return int(limpo) if limpo else None
+
+
+def _inteiro_com_sinal(texto: str | None) -> int | None:
+    """ "-10" -> -10 (o ajuste do alumínio pode ser para menos)."""
+    limpo = (texto or "").strip()
+    negativo = limpo.startswith("-")
+    numero_lido = _inteiro(limpo)
+    if numero_lido is None:
+        return None
+    return -numero_lido if negativo else numero_lido
 
 
 def _opcoes(itens: dict[str, str]) -> list[ft.DropdownOption]:
@@ -121,14 +169,47 @@ def largura_toda(campo: ft.Control) -> ft.Row:
     return ft.Row([campo])
 
 
-def resumo_projeto(projeto: Estrutura) -> str:
+def _opcoes_dict_com_atual(itens: dict[str, str], atual: str) -> list[ft.DropdownOption]:
+    """Opções (chave -> nome), com a chave atual mesmo que tenha sido apagada."""
+    opcoes = dict(itens)
+    if atual and atual not in opcoes:
+        opcoes[atual] = atual
+    return _opcoes(opcoes)
+
+
+def _opcoes_lista(itens: list[str], atual: str) -> list[ft.DropdownOption]:
+    """Opções de uma lista, com o valor atual mesmo que não esteja nela."""
+    nomes = list(dict.fromkeys([*itens, atual] if atual else itens))
+    return [ft.DropdownOption(key=nome, text=nome) for nome in nomes]
+
+
+def resumo_estrutura(estrutura: Estrutura) -> str:
     """ "2000 × 2100 mm · Porta 2 folhas + bandeira"."""
     nomes = {chave: nome for chave, nome, _ in PALETA}
-    pecas = [nomes.get(m.tipo, m.tipo) for m in projeto.modulos]
-    if projeto.bandeira:
+    pecas = [nomes.get(m.tipo, m.tipo) for m in estrutura.modulos]
+    if estrutura.bandeira:
         pecas.append("bandeira")
-    texto = f"{projeto.largura} × {projeto.altura} mm"
+    texto = f"{estrutura.largura} × {estrutura.altura} mm"
     return texto + (" · " + " + ".join(pecas) if pecas else " · vazio")
+
+
+def resumo_projeto(projeto: Projeto) -> str:
+    """Uma estrutura: as medidas e as peças; várias: quantas e os nomes."""
+    if len(projeto.estruturas) == 1:
+        return resumo_estrutura(projeto.estruturas[0])
+    nomes = ", ".join(e.nome for e in projeto.estruturas)
+    return f"{len(projeto.estruturas)} estruturas: {nomes}"
+
+
+def miniatura_aluminio(nome: str, largura: float = 34) -> ft.Control:
+    """Um pedaço de alumínio (para a lista de arrastar)."""
+    return ft.Container(
+        width=largura,
+        height=8,
+        bgcolor=ARRASTADO,
+        border_radius=ft.BorderRadius.all(2),
+        tooltip=nome,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -259,7 +340,7 @@ class TelaProjetos:
 
     def novo(self) -> None:
         quantidade = len(self.app.dados.listar_projetos())
-        projeto = Estrutura(nome=f"Projeto {quantidade + 1}")
+        projeto = Projeto(nome=f"Projeto {quantidade + 1}")
         self.app.dados.salvar_projeto(projeto)
         self.app.abrir_projeto(projeto)
 
@@ -292,15 +373,18 @@ class TelaProjetos:
             return
         self.lista.controls = [self._cartao(p) for p in projetos]
 
-    def _cartao(self, projeto: Estrutura) -> ft.Control:
+    def _cartao(self, projeto: Projeto) -> ft.Control:
         try:
             alterado = datetime.fromisoformat(projeto.alterado_em).strftime("%d/%m/%Y")
         except ValueError:
             alterado = ""
         cliente = f"{projeto.cliente} · " if projeto.cliente else ""
+        if projeto.orcamento:
+            alterado += f" · orçamento nº {projeto.orcamento}"
+        primeira = next((e for e in projeto.estruturas if e.modulos), None)
         return ft.Card(
             content=ft.ListTile(
-                leading=miniatura(projeto.modulos[0].tipo if projeto.modulos else "fixo", 40, 32),
+                leading=miniatura(primeira.modulos[0].tipo if primeira else "fixo", 40, 32),
                 title=ft.Text(projeto.nome, weight=ft.FontWeight.W_600),
                 subtitle=ft.Text(f"{cliente}{resumo_projeto(projeto)}\n{alterado}", size=12),
                 is_three_line=True,
@@ -327,12 +411,12 @@ class TelaProjetos:
             )
         )
 
-    def _duplicar(self, projeto: Estrutura) -> None:
+    def _duplicar(self, projeto: Projeto) -> None:
         self.app.dados.salvar_projeto(projeto.copiar())
         self._preencher()
         self.app.avisar("Projeto duplicado.")
 
-    def _confirmar_exclusao(self, projeto: Estrutura) -> None:
+    def _confirmar_exclusao(self, projeto: Projeto) -> None:
         def excluir(e) -> None:
             self.app.page.pop_dialog()
             self.app.dados.excluir_projeto(projeto.id)
@@ -363,25 +447,32 @@ class EditorProjeto:
     LARGURA_PAINEL = 380
     LARGURA_MINIMA_LADO_A_LADO = 1100
 
-    def __init__(self, app: AppGoiano, projeto: Estrutura) -> None:
+    def __init__(self, app: AppGoiano, projeto: Projeto) -> None:
         self.app = app
         self.page = app.page
-        self.e = projeto
+        self.projeto = projeto
+        self.indice = 0  # a estrutura escolhida (aba em cima do desenho)
         self.selecionado: int | None = None  # índice do módulo; -1 = bandeira
+        self.resultado_projeto: ResultadoProjeto | None = None
         self.resultado: ResultadoEstrutura | None = None
         self.erro = ""
         self.larguras: list[int] = []
-        self.historico: list[dict[str, Any]] = []
+        self.historico: list[tuple[dict[str, Any], int]] = []
         self.indicadores: dict[int, dict[str, ft.Container]] = {}
         self._indicador_ativo: tuple[int, str] | None = None
+        self.beiradas: dict[int, dict[str, ft.Container]] = {}  # -1 = bandeira
+        self._beirada_ativa: tuple[int, str] | None = None
         self._antigo_ao_redimensionar = None
         self._largo = self._tela_larga()
 
-        self.titulo = ft.Text(self.e.nome)
+        self.titulo = ft.Text(self.projeto.nome)
         self.botao_desfazer = ft.IconButton(
             ft.Icons.UNDO, tooltip="Desfazer", on_click=self._desfazer, disabled=True
         )
         self.situacao = ft.Container()
+        self.barra_estruturas = ft.Row(
+            spacing=6, scroll=ft.ScrollMode.AUTO, vertical_alignment=ft.CrossAxisAlignment.CENTER
+        )
         self.area_desenho = ft.Container(alignment=ft.Alignment.CENTER)
         self.secao_peca = ft.Column(spacing=10)
         self.secao_resultado = ft.Column(spacing=8)
@@ -389,30 +480,58 @@ class EditorProjeto:
         self._criar_campos()
         self._calcular()
         self._preencher_peca()
+        self._preencher_estruturas()
+
+    @property
+    def e(self) -> Estrutura:
+        """A estrutura escolhida."""
+        return self.projeto.estruturas[self.indice]
 
     # ---- abrir e fechar ------------------------------------------------------------
     def view(self) -> ft.View:
         self._montar_corpo()
         return ft.View(
-            route=f"/projeto/{self.e.id}",
+            route=f"/projeto/{self.projeto.id}",
             appbar=ft.AppBar(
                 title=self.titulo,
-                actions=[
-                    self.botao_desfazer,
-                    ft.Container(
-                        ft.FilledButton(
-                            "Prancha (PDF)",
-                            icon=ft.Icons.PICTURE_AS_PDF,
-                            on_click=self._gerar_pdf,
-                            tooltip="Gerar a prancha com o desenho, as medidas e os parafusos",
-                        ),
-                        padding=ft.Padding.only(right=12),
-                    ),
-                ],
+                actions=[self.botao_desfazer, *self._botoes_de_cima()],
             ),
             padding=0,
             controls=[self.corpo],
         )
+
+    def _botoes_de_cima(self) -> list[ft.Control]:
+        """Orçamento e prancha: com texto na tela larga, só o ícone no celular."""
+        dica_orcamento = "Gerar um orçamento com as estruturas do projeto"
+        dica_prancha = "Gerar a prancha com o desenho, as medidas e os parafusos"
+        if not self._largo:
+            return [
+                ft.IconButton(
+                    ft.Icons.REQUEST_QUOTE,
+                    tooltip=dica_orcamento,
+                    on_click=self._abrir_dialogo_orcamento,
+                ),
+                ft.IconButton(
+                    ft.Icons.PICTURE_AS_PDF, tooltip=dica_prancha, on_click=self._gerar_pdf
+                ),
+            ]
+        return [
+            ft.OutlinedButton(
+                "Orçamento",
+                icon=ft.Icons.REQUEST_QUOTE,
+                on_click=self._abrir_dialogo_orcamento,
+                tooltip=dica_orcamento,
+            ),
+            ft.Container(
+                ft.FilledButton(
+                    "Prancha (PDF)",
+                    icon=ft.Icons.PICTURE_AS_PDF,
+                    on_click=self._gerar_pdf,
+                    tooltip=dica_prancha,
+                ),
+                padding=ft.Padding.only(left=8, right=12),
+            ),
+        ]
 
     def depois_de_abrir(self) -> None:
         self._antigo_ao_redimensionar = self.page.on_resize
@@ -423,7 +542,7 @@ class EditorProjeto:
 
     def ao_fechar(self) -> None:
         self.page.on_resize = self._antigo_ao_redimensionar
-        self.app.dados.salvar_projeto(self.e)
+        self.app.dados.salvar_projeto(self.projeto)
         if self._no_computador():
             self.page.window.maximized = False
 
@@ -450,17 +569,20 @@ class EditorProjeto:
         painel = [
             self._cartao(self.secao_peca),
             self._cartao(self.secao_resultado),
-            self._cartao(self.secao_vao, titulo="Vão, vidro e paredes"),
+            self._cartao(self.secao_vao, titulo="Estrutura: vão, vidro e paredes"),
             self._cartao(self.secao_aluminio, titulo="Alumínio"),
             self._cartao(self.secao_projeto, titulo="Projeto"),
         ]
+        estruturas = ft.Container(
+            self.barra_estruturas, padding=ft.Padding.only(left=12, right=12, top=8)
+        )
         if self._largo:
             self.corpo.content = ft.Row(
                 [
                     ft.Container(paleta, width=self.LARGURA_PALETA, padding=ft.Padding.all(12)),
                     ft.VerticalDivider(width=1),
                     ft.Column(
-                        [barra, self.area_desenho],
+                        [estruturas, barra, self.area_desenho],
                         expand=True,
                         spacing=8,
                         horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
@@ -477,7 +599,14 @@ class EditorProjeto:
             )
         else:
             self.corpo.content = ft.ListView(
-                [paleta, barra, self.area_desenho, *painel, ft.Container(height=40)],
+                [
+                    paleta,
+                    self.barra_estruturas,
+                    barra,
+                    self.area_desenho,
+                    *painel,
+                    ft.Container(height=40),
+                ],  # fmt: skip
                 spacing=10,
                 padding=ft.Padding.all(12),
             )
@@ -496,11 +625,18 @@ class EditorProjeto:
 
     def _paleta(self) -> ft.Control:
         pecas = [self._peca_da_paleta(chave, nome, descricao) for chave, nome, descricao in PALETA]
+        aluminios = [
+            self._aluminio_da_paleta(chave, nome) for chave, nome in self._perfis().items()
+        ]
         if not self._largo:
             return ft.Column(
                 [
                     texto_ajuda("Arraste uma peça para o desenho, ou toque para pôr no fim."),
                     ft.Row(pecas, scroll=ft.ScrollMode.AUTO, spacing=8),
+                    texto_ajuda(
+                        "Alumínio: arraste até a beirada de uma peça, ou escolha a peça e toque."
+                    ),
+                    ft.Row(aluminios, scroll=ft.ScrollMode.AUTO, spacing=8),
                 ],
                 spacing=6,
             )
@@ -513,9 +649,64 @@ class EditorProjeto:
                     "Porta 4 folhas que correm todas: use o Light Holder com 4 folhas.",
                     italic=True,
                 ),
+                ft.Divider(height=12),
+                titulo_secao("Alumínio"),
+                texto_ajuda(
+                    "Arraste até a beirada de uma peça ou da bandeira (em cima, embaixo ou "
+                    "dos lados) para mostrar onde vai. Os automáticos continuam (mude em "
+                    "Alumínio, à direita)."
+                ),
+                *aluminios,
             ],
             spacing=8,
             scroll=ft.ScrollMode.AUTO,
+        )
+
+    def _perfis(self) -> dict[str, str]:
+        """Os alumínios que dá para arrastar: os cadastrados e os criados pela empresa."""
+        tabela = self.app.tabela
+        chaves = [*PERFIS, *tabela.aluminio, *tabela.nomes_perfis]
+        primeiros = [chave for chave in PRIMEIROS_PERFIS if chave in chaves]
+        return {chave: tabela.nome_perfil(chave) for chave in dict.fromkeys(primeiros + chaves)}
+
+    def _aluminio_da_paleta(self, chave: str, nome: str) -> ft.Control:
+        largo = self._largo
+        cartao = ft.Container(
+            ft.Row(
+                [
+                    miniatura_aluminio(nome),
+                    ft.Text(
+                        nome,
+                        size=12,
+                        expand=largo,
+                        max_lines=2,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                    ),
+                ],
+                spacing=8,
+                tight=not largo,
+            ),
+            padding=ft.Padding.symmetric(horizontal=8, vertical=7),
+            border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
+            border_radius=ft.BorderRadius.all(8),
+            bgcolor=ft.Colors.SURFACE,
+            ink=True,
+            tooltip=f"Arraste até a beirada de uma peça: {nome}",
+            on_click=lambda e, c=chave: self._clicar_aluminio(c),
+            width=None if largo else 200,
+        )
+        return ft.Draggable(
+            group=GRUPO_ALUMINIO,
+            content=cartao,
+            content_feedback=ft.Container(
+                ft.Text(nome, size=12, color=ft.Colors.WHITE, weight=ft.FontWeight.W_600),
+                bgcolor=ARRASTADO,
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                border_radius=ft.BorderRadius.all(6),
+                opacity=0.9,
+            ),
+            data=f"perfil:{chave}",
+            affinity=ft.Axis.HORIZONTAL if largo else ft.Axis.VERTICAL,
         )
 
     def _peca_da_paleta(self, chave: str, nome: str, descricao: str) -> ft.Control:
@@ -576,6 +767,7 @@ class EditorProjeto:
     # ---- campos (criados uma vez, para não perder o foco) ---------------------------
     def _criar_campos(self) -> None:
         e = self.e
+        tabela = self.app.tabela
         self.campo_largura = self._campo_mm(
             "Largura do vão", e.largura, lambda v: self._mudar_vao(largura=v), largura=150
         )
@@ -586,20 +778,22 @@ class EditorProjeto:
             label="Vidro",
             value=str(e.espessura),
             options=[ft.DropdownOption(key=str(x), text=f"{x} mm") for x in ESPESSURAS],
-            on_select=lambda ev: self._mudar(
-                lambda: setattr(self.e, "espessura", int(ev.control.value))
-            ),
+            on_select=lambda ev: self._mudar_estrutura(espessura=int(ev.control.value)),
             width=130,
             dense=True,
+        )
+        self.campo_nome_estrutura = self._campo_texto(
+            "Nome da estrutura (ex.: Sala, Box do banheiro)",
+            e.nome,
+            lambda valor: self._mudar_estrutura(nome=valor.strip() or self.e.nome),
+            ao_sair=True,
         )
         substratos = {s.chave: s.nome for s in SUBSTRATOS.values()}
         self.campo_cima = ft.Dropdown(
             label="Em cima, os parafusos entram em",
             value=e.fixacao_cima,
             options=_opcoes(substratos),
-            on_select=lambda ev: self._mudar(
-                lambda: setattr(self.e, "fixacao_cima", ev.control.value)
-            ),
+            on_select=lambda ev: self._mudar_estrutura(fixacao_cima=ev.control.value),
             dense=True,
             text_size=14,  # os nomes são compridos
         )
@@ -607,9 +801,7 @@ class EditorProjeto:
             label="Nas laterais, os parafusos entram em",
             value=e.fixacao_lateral,
             options=_opcoes({k: v for k, v in substratos.items() if k != "forro"}),
-            on_select=lambda ev: self._mudar(
-                lambda: setattr(self.e, "fixacao_lateral", ev.control.value)
-            ),
+            on_select=lambda ev: self._mudar_estrutura(fixacao_lateral=ev.control.value),
             dense=True,
             text_size=14,  # os nomes são compridos
         )
@@ -617,14 +809,27 @@ class EditorProjeto:
             label="Perfil do trilho no vão livre",
             value=e.perfil_trilho,
             options=_opcoes({p.chave: p.nome for p in PERFIS_TRILHO.values()}),
-            on_select=lambda ev: self._mudar(
-                lambda: setattr(self.e, "perfil_trilho", ev.control.value)
-            ),
+            on_select=lambda ev: self._mudar_estrutura(perfil_trilho=ev.control.value),
             dense=True,
             text_size=14,  # os nomes são compridos
         )
-        self.campo_cor_vidro = self._campo_texto("Cor do vidro", e.cor_vidro, "cor_vidro")
-        self.campo_cor_perfis = self._campo_texto("Cor dos perfis", e.cor_perfis, "cor_perfis")
+        # As cores vêm da tabela de preços (o orçamento procura o preço por elas).
+        self.campo_cor_vidro = ft.Dropdown(
+            label="Cor do vidro",
+            value=e.cor_vidro,
+            options=_opcoes_lista(tabela.cores(), e.cor_vidro),
+            on_select=lambda ev: self._mudar_estrutura(cor_vidro=ev.control.value),
+            dense=True,
+            expand=True,
+        )
+        self.campo_cor_perfis = ft.Dropdown(
+            label="Cor dos perfis",
+            value=e.cor_perfis,
+            options=_opcoes_lista(tabela.acabamentos(), e.cor_perfis),
+            on_select=lambda ev: self._mudar_estrutura(cor_perfis=ev.control.value),
+            dense=True,
+            expand=True,
+        )
         self.campos_parametros: dict[str, ft.TextField] = {}
         padroes = Parametros()
         for chave, (rotulo, unidade) in ROTULOS_PARAMETROS.items():
@@ -648,6 +853,7 @@ class EditorProjeto:
         )
         self.secao_vao = ft.Column(
             [
+                self.campo_nome_estrutura,
                 largura_toda(self.campo_cima),
                 largura_toda(self.campo_lateral),
                 ft.Row([self.campo_cor_vidro, self.campo_cor_perfis], spacing=10),
@@ -661,28 +867,32 @@ class EditorProjeto:
             ],
             spacing=10,
         )
+        projeto = self.projeto
+        self.campo_modo_aluminio = ft.Dropdown(
+            label="Perfis desta estrutura",
+            value=e.aluminio,
+            options=_opcoes(NOMES_MODO_ALUMINIO),
+            on_select=lambda ev: self._mudar_estrutura(aluminio=ev.control.value),
+            dense=True,
+            text_size=14,
+        )
         self.campo_corte = ft.Dropdown(
-            label="Alumínio na prancha",
-            value=e.corte_aluminio,
-            options=_opcoes(
-                {
-                    "medidas": "Lista de medidas (kit ou já cortado)",
-                    "barras": "Otimizar o corte em barras",
-                }
-            ),
+            label="Alumínio na prancha (projeto todo)",
+            value=projeto.corte_aluminio,
+            options=_opcoes(NOMES_CORTE),
             on_select=lambda ev: self._mudar_projeto(corte_aluminio=ev.control.value),
             dense=True,
             text_size=14,
         )
         self.campo_barra = self._campo_mm(
             "Barra de",
-            e.barra_mm,
+            projeto.barra_mm,
             lambda v: self._mudar_projeto(barra_mm=v or 6000),
             dica="6000",
         )
         self.campo_serra = self._campo_mm(
             "Corte da serra",
-            e.serra_mm,
+            projeto.serra_mm,
             lambda v: self._mudar_projeto(serra_mm=4 if v is None else v),
             dica="4",
         )
@@ -690,25 +900,42 @@ class EditorProjeto:
         self.linha_barra = ft.Row(
             [self.campo_barra, self.campo_serra],
             spacing=10,
-            visible=e.corte_aluminio == "barras",
+            visible=projeto.corte_aluminio == "barras",
         )
         self.secao_aluminio = ft.Column(
             [
+                largura_toda(self.campo_modo_aluminio),
+                texto_ajuda(
+                    "Automático: o aplicativo põe os perfis de cada peça (trilhos, perfil U, "
+                    "capa...) e soma os que você arrastar. Só os que eu arrastar: a lista de "
+                    "alumínio fica só com os arrastados (A1, A2...)."
+                ),
                 largura_toda(self.campo_corte),
                 self.linha_barra,
                 texto_ajuda(
                     "Lista de medidas: cada perfil com o tamanho certo (para comprar em kit "
                     "ou cortado). Otimizar: diz quantas barras comprar e como cortar cada uma "
-                    "para sobrar menos."
+                    "para sobrar menos, juntando os pedaços de todas as estruturas."
                 ),
             ],
             spacing=10,
         )
-        self.campo_nome = self._campo_texto("Nome do projeto", e.nome, "nome")
-        self.campo_cliente = self._campo_texto("Cliente", e.cliente, "cliente")
-        self.campo_local = self._campo_texto("Local (obra, cômodo)", e.local, "local")
+        self.campo_nome = self._campo_texto(
+            "Nome do projeto", projeto.nome, lambda valor: self._mudar_dado_projeto("nome", valor)
+        )
+        self.campo_cliente = self._campo_texto(
+            "Cliente", projeto.cliente, lambda valor: self._mudar_dado_projeto("cliente", valor)
+        )
+        self.campo_local = self._campo_texto(
+            "Local (obra, endereço)",
+            projeto.local,
+            lambda valor: self._mudar_dado_projeto("local", valor),
+        )
         self.campo_observacoes = self._campo_texto(
-            "Observações (saem na prancha)", e.observacoes, "observacoes", linhas=3
+            "Observações (saem na prancha)",
+            projeto.observacoes,
+            lambda valor: self._mudar_dado_projeto("observacoes", valor),
+            linhas=3,
         )
         self.secao_projeto = ft.Column(
             [self.campo_nome, self.campo_cliente, self.campo_local, self.campo_observacoes],
@@ -737,43 +964,63 @@ class EditorProjeto:
         campo.on_submit = aplicar
         return campo
 
-    def _campo_texto(self, rotulo: str, valor: str, atributo: str, linhas: int = 1):
-        def mudou(ev) -> None:
-            setattr(self.e, atributo, ev.control.value or "")
-            if atributo == "nome":
-                self.titulo.value = self.e.nome or "Projeto"
-            self.app.dados.salvar_projeto(self.e)
+    def _campo_texto(
+        self,
+        rotulo: str,
+        valor: str,
+        ao_mudar: Callable[[str], None],
+        linhas: int = 1,
+        ao_sair: bool = False,
+    ) -> ft.TextField:
+        """Campo de texto. ``ao_sair``: aplica ao sair do campo (e não a cada letra)."""
 
-        return ft.TextField(
+        def mudou(ev) -> None:
+            ao_mudar(ev.control.value or "")
+
+        campo = ft.TextField(
             label=rotulo,
             value=valor,
-            on_change=mudou,
             dense=True,
-            expand=atributo.startswith("cor"),
             multiline=linhas > 1,
             min_lines=linhas,
             max_lines=max(linhas, 1) + 2 if linhas > 1 else 1,
         )
+        if ao_sair:
+            campo.on_blur = campo.on_submit = mudou
+        else:
+            campo.on_change = mudou
+        return campo
+
+    def _mudar_dado_projeto(self, atributo: str, valor: str) -> None:
+        """Nome, cliente, local e observações: salva sem recalcular."""
+        setattr(self.projeto, atributo, valor)
+        if atributo == "nome":
+            self.titulo.value = valor or "Projeto"
+        self.app.dados.salvar_projeto(self.projeto)
 
     def _atualizar_campos(self) -> None:
-        """Depois de desfazer: os campos mostram o projeto de novo."""
-        e = self.e
+        """Depois de desfazer ou de trocar de estrutura: os campos mostram a estrutura."""
+        e, projeto, tabela = self.e, self.projeto, self.app.tabela
         self.campo_largura.value = str(e.largura)
         self.campo_altura.value = str(e.altura)
         self.campo_espessura.value = str(e.espessura)
+        self.campo_nome_estrutura.value = e.nome
         self.campo_cima.value = e.fixacao_cima
         self.campo_lateral.value = e.fixacao_lateral
         self.campo_perfil.value = e.perfil_trilho
+        self.campo_cor_vidro.options = _opcoes_lista(tabela.cores(), e.cor_vidro)
         self.campo_cor_vidro.value = e.cor_vidro
+        self.campo_cor_perfis.options = _opcoes_lista(tabela.acabamentos(), e.cor_perfis)
         self.campo_cor_perfis.value = e.cor_perfis
-        self.campo_nome.value = e.nome
-        self.campo_cliente.value = e.cliente
-        self.campo_local.value = e.local
-        self.campo_observacoes.value = e.observacoes
-        self.campo_corte.value = e.corte_aluminio
-        self.campo_barra.value = str(e.barra_mm)
-        self.campo_serra.value = str(e.serra_mm)
-        self.titulo.value = e.nome
+        self.campo_modo_aluminio.value = e.aluminio
+        self.campo_nome.value = projeto.nome
+        self.campo_cliente.value = projeto.cliente
+        self.campo_local.value = projeto.local
+        self.campo_observacoes.value = projeto.observacoes
+        self.campo_corte.value = projeto.corte_aluminio
+        self.campo_barra.value = str(projeto.barra_mm)
+        self.campo_serra.value = str(projeto.serra_mm)
+        self.titulo.value = projeto.nome
         padroes = Parametros()
         for chave, campo in self.campos_parametros.items():
             valor = e.parametros.get(chave, getattr(padroes, chave))
@@ -782,7 +1029,7 @@ class EditorProjeto:
     # ---- mudanças -----------------------------------------------------------------
     def _mudar(self, acao: Callable[[], None], selecionar: int | None | str = "manter") -> None:
         """Guarda para desfazer, aplica, recalcula, redesenha e salva."""
-        self.historico.append(self.e.para_dict())
+        self.historico.append((self.projeto.para_dict(), self.indice))
         del self.historico[:-60]
         acao()
         if selecionar != "manter":
@@ -791,23 +1038,192 @@ class EditorProjeto:
 
     def _depois_de_mudar(self, peca: bool = True) -> None:
         self.botao_desfazer.disabled = not self.historico
-        self.linha_barra.visible = self.e.corte_aluminio == "barras"
+        self.linha_barra.visible = self.projeto.corte_aluminio == "barras"
         self._calcular()
         if peca:
             self._preencher_peca()
+        self._preencher_estruturas()
         self._redesenhar()
-        self.app.dados.salvar_projeto(self.e)
+        self.app.dados.salvar_projeto(self.projeto)
 
     def _desfazer(self, e=None) -> None:
         if not self.historico:
             return
-        self.e = Estrutura.de_dict(self.historico.pop())
+        dados, indice = self.historico.pop()
+        self.projeto = Projeto.de_dict(dados)
+        self.indice = min(indice, len(self.projeto.estruturas) - 1)
         if self.selecionado is not None and self.selecionado >= len(self.e.modulos):
             self.selecionado = None
         if self.selecionado == -1 and not self.e.bandeira:
             self.selecionado = None
         self._atualizar_campos()
         self._depois_de_mudar()
+
+    # estruturas do projeto
+    def _preencher_estruturas(self) -> None:
+        abas: list[ft.Control] = []
+        for indice, estrutura in enumerate(self.projeto.estruturas):
+            escolhida = indice == self.indice
+            situacao = self._situacao_da_estrutura(indice)
+            cor_texto = ft.Colors.WHITE if escolhida else LINHA
+            partes: list[ft.Control] = []
+            if situacao:
+                partes.append(
+                    ft.Icon(
+                        ICONE_SITUACAO[situacao],
+                        size=16,
+                        color=ft.Colors.WHITE if escolhida else COR_SITUACAO[situacao],
+                    )
+                )
+            partes.append(
+                ft.Text(
+                    f"{indice + 1}. {estrutura.nome}",
+                    size=13,
+                    weight=ft.FontWeight.W_600,
+                    color=cor_texto,
+                    no_wrap=True,
+                )
+            )
+            abas.append(
+                ft.Container(
+                    ft.Row(partes, spacing=4, tight=True),
+                    padding=ft.Padding.symmetric(horizontal=12, vertical=7),
+                    border_radius=ft.BorderRadius.all(18),
+                    bgcolor=LINHA if escolhida else ft.Colors.SURFACE,
+                    border=ft.Border.all(1, LINHA),
+                    ink=True,
+                    on_click=lambda ev, i=indice: self._escolher_estrutura(i),
+                    tooltip=f"{estrutura.nome}: {resumo_estrutura(estrutura)}",
+                )
+            )
+        abas.append(
+            ft.TextButton(
+                "Nova estrutura",
+                icon=ft.Icons.ADD,
+                on_click=self._nova_estrutura,
+                tooltip="Outra estrutura no mesmo projeto (outro vão da obra)",
+            )
+        )
+        abas.append(
+            ft.PopupMenuButton(
+                icon=ft.Icons.MORE_VERT,
+                tooltip="Esta estrutura",
+                items=[
+                    ft.PopupMenuItem(
+                        content="Renomear", icon=ft.Icons.EDIT, on_click=self._renomear_estrutura
+                    ),
+                    ft.PopupMenuItem(
+                        content="Duplicar", icon=ft.Icons.COPY, on_click=self._duplicar_estrutura
+                    ),
+                    ft.PopupMenuItem(
+                        content="Excluir",
+                        icon=ft.Icons.DELETE_OUTLINE,
+                        on_click=self._confirmar_exclusao_estrutura,
+                    ),
+                ],
+            )
+        )
+        self.barra_estruturas.controls = abas
+
+    def _situacao_da_estrutura(self, indice: int) -> str | None:
+        """OK, atenção ou não passa (None: estrutura vazia)."""
+        rp = self.resultado_projeto
+        if rp is None or indice >= len(rp.resultados):
+            return None
+        resultado = rp.resultados[indice]
+        if resultado is None:
+            return NAO_PASSA
+        return resultado.situacao if resultado.paineis else None
+
+    def _escolher_estrutura(self, indice: int) -> None:
+        if indice == self.indice or not 0 <= indice < len(self.projeto.estruturas):
+            return
+        self.indice = indice
+        self.selecionado = None
+        self._usar_resultado()
+        self._atualizar_campos()
+        self._preencher_peca()
+        self._preencher_estruturas()
+        self._redesenhar()
+
+    def _nova_estrutura(self, e=None) -> None:
+        atual = self.e
+        nova = Estrutura(
+            nome=self.projeto.nome_nova_estrutura(),
+            espessura=atual.espessura,
+            cor_vidro=atual.cor_vidro,
+            cor_perfis=atual.cor_perfis,
+            fixacao_cima=atual.fixacao_cima,
+            fixacao_lateral=atual.fixacao_lateral,
+        )
+
+        def aplicar() -> None:
+            self.projeto.estruturas.append(nova)
+            self.indice = len(self.projeto.estruturas) - 1
+
+        self._mudar(aplicar, None)
+        self._atualizar_campos()
+
+    def _duplicar_estrutura(self, e=None) -> None:
+        copia = self.e.copiar()
+
+        def aplicar() -> None:
+            self.projeto.estruturas.insert(self.indice + 1, copia)
+            self.indice += 1
+
+        self._mudar(aplicar, None)
+        self._atualizar_campos()
+        self.app.avisar("Estrutura duplicada.")
+
+    def _renomear_estrutura(self, e=None) -> None:
+        campo = ft.TextField(label="Nome da estrutura", value=self.e.nome, autofocus=True)
+
+        def salvar(ev=None) -> None:
+            self.page.pop_dialog()
+            nome = (campo.value or "").strip()
+            if nome and nome != self.e.nome:
+                self._mudar_estrutura(nome=nome)
+
+        campo.on_submit = salvar
+        self.page.show_dialog(
+            ft.AlertDialog(
+                title="Renomear estrutura",
+                content=ft.Container(campo, width=360),
+                actions=[
+                    ft.TextButton("Cancelar", on_click=lambda ev: self.page.pop_dialog()),
+                    ft.TextButton("Salvar", on_click=salvar),
+                ],
+            )
+        )
+
+    def _confirmar_exclusao_estrutura(self, e=None) -> None:
+        if len(self.projeto.estruturas) == 1:
+            self.app.avisar("O projeto precisa de pelo menos uma estrutura.", erro=True)
+            return
+
+        def excluir(ev=None) -> None:
+            self.page.pop_dialog()
+
+            def aplicar() -> None:
+                del self.projeto.estruturas[self.indice]
+                self.indice = max(0, self.indice - 1)
+
+            self._mudar(aplicar, None)
+            self._atualizar_campos()
+            self.app.avisar("Estrutura excluída (dá para desfazer).")
+
+        self.page.show_dialog(
+            ft.AlertDialog(
+                title="Excluir estrutura?",
+                content=ft.Text(f"“{self.e.nome}” sai do projeto."),
+                actions=[
+                    ft.TextButton("Cancelar", on_click=lambda ev: self.page.pop_dialog()),
+                    ft.TextButton(
+                        "Excluir", on_click=excluir, style=ft.ButtonStyle(color=COR_ERRO)
+                    ),
+                ],
+            )
+        )
 
     def _mudar_vao(self, largura: int | None = None, altura: int | None = None) -> None:
         if largura is not None and largura != self.e.largura:
@@ -910,9 +1326,19 @@ class EditorProjeto:
         self._mudar(aplicar)
 
     def _mudar_projeto(self, **valores: Any) -> None:
-        if all(getattr(self.e, chave) == valor for chave, valor in valores.items()):
+        """O que vale para o projeto todo (alumínio em barras, barra, serra)."""
+        projeto = self.projeto
+        if all(getattr(projeto, chave) == valor for chave, valor in valores.items()):
             return
-        self._mudar(lambda: [setattr(self.e, k, v) for k, v in valores.items()])
+        self._mudar(lambda: [setattr(projeto, k, v) for k, v in valores.items()])
+
+    def _mudar_estrutura(self, **valores: Any) -> None:
+        estrutura = self.e
+        if all(getattr(estrutura, chave) == valor for chave, valor in valores.items()):
+            return
+        self._mudar(lambda: [setattr(estrutura, k, v) for k, v in valores.items()])
+        if "nome" in valores:
+            self.campo_nome_estrutura.value = estrutura.nome
 
     def _mudar_bandeira(self, **valores: Any) -> None:
         bandeira = self.e.bandeira
@@ -922,17 +1348,21 @@ class EditorProjeto:
 
     # ---- cálculo -------------------------------------------------------------------
     def _calcular(self) -> None:
+        """Calcula todas as estruturas (e o plano de corte do projeto todo)."""
+        self.resultado_projeto = calcular_projeto(
+            self.projeto,
+            self.app.regras.ajustes_modelos,
+            composicoes=self.app.regras.composicoes,
+            tabela=self.app.tabela,
+        )
+        self._usar_resultado()
+
+    def _usar_resultado(self) -> None:
+        """Pega o resultado da estrutura escolhida."""
         self.larguras, _ = distribuir_larguras(self.e.largura, self.e.modulos)
-        try:
-            self.resultado = calcular_estrutura(
-                self.e,
-                self.app.regras.ajustes_modelos,
-                composicoes=self.app.regras.composicoes,
-                tabela=self.app.tabela,
-            )
-            self.erro = ""
-        except ErroDeCalculo as erro:
-            self.resultado, self.erro = None, str(erro)
+        rp = self.resultado_projeto
+        self.resultado = rp.resultados[self.indice] if rp else None
+        self.erro = rp.erros[self.indice] if rp else ""
         self._preencher_resultado()
 
     # ---- painel: peça escolhida -------------------------------------------------------
@@ -1072,8 +1502,13 @@ class EditorProjeto:
             )
         if tipo.correr:
             apoios = dict(NOMES_APOIO)
-            if not self.e.bandeira:
+            juncao = self.e.bandeira.juncao if self.e.bandeira else ""
+            if juncao == "tubo":
                 apoios.pop("bandeira")
+            else:
+                apoios.pop("tubo")
+                if not self.e.bandeira:
+                    apoios.pop("bandeira")
             controles.append(
                 largura_toda(
                     ft.Dropdown(
@@ -1087,20 +1522,22 @@ class EditorProjeto:
             )
             controles.append(
                 texto_ajuda(
-                    "Automático: no vidro da bandeira se houver bandeira; senão, no teto. "
-                    "Vão livre: o trilho fica só preso nas paredes das pontas."
+                    "Automático: no tubo 5 × 5 se a bandeira tiver tubo; no vidro da bandeira "
+                    "se houver bandeira; senão, no teto. Vão livre: o trilho fica só preso "
+                    "nas paredes das pontas."
                 )
             )
         if self.resultado:
             for verificacao in self.resultado.verificacoes_do_modulo(indice):
                 controles.append(self._linha_verificacao(verificacao))
+        controles += self._secao_aluminio_da_peca(indice)
         return controles
 
     def _campos_bandeira(self) -> list[ft.Control]:
         bandeira = self.e.bandeira
         divisoes = {"0": "Um vidro em cima de cada peça"}
         divisoes.update({str(n): f"{n} vidro{'s' if n > 1 else ''} iguais" for n in range(1, 7)})
-        return [
+        controles: list[ft.Control] = [
             ft.Row(
                 [
                     ft.Text("Bandeira", size=16, weight=ft.FontWeight.BOLD, expand=True),
@@ -1114,12 +1551,14 @@ class EditorProjeto:
             ),
             texto_ajuda(
                 "Vidro fixo em cima das portas. O trilho das portas de correr pode ficar "
-                "preso nele (parafusos passantes) e o peso vai para as paredes."
+                "preso nele (parafusos passantes) ou no tubo 5 × 5, e o peso vai para as "
+                "paredes."
             ),
             self._campo_mm(
                 "Altura da bandeira",
                 bandeira.altura,
                 lambda v: self._mudar_bandeira(altura=v) if v else None,
+                ajuda="Do alto do vão até o vidro de baixo (com o tubo, se tiver).",
             ),
             largura_toda(
                 ft.Dropdown(
@@ -1130,7 +1569,226 @@ class EditorProjeto:
                     dense=True,
                 )
             ),
+            largura_toda(
+                ft.Dropdown(
+                    label="Junção com as peças de baixo",
+                    value=bandeira.juncao,
+                    options=_opcoes(NOMES_JUNCAO),
+                    on_select=lambda ev: self._mudar_bandeira(juncao=ev.control.value),
+                    dense=True,
+                )
+            ),
         ]
+        if bandeira.juncao == "perfil_u":
+            controles.append(
+                texto_ajuda(
+                    "Perfil U: o vidro fixo de baixo e a bandeira encaixam num perfil U "
+                    "(como sempre foi)."
+                )
+            )
+        elif bandeira.juncao == "tubo":
+            controles.append(
+                texto_ajuda(
+                    f"Tubo 5 × 5 ({TUBO_BANDEIRA.nome}) de parede a parede, entre a bandeira e "
+                    "as peças de baixo. A bandeira fica em cima dele; o trilho das portas e o "
+                    "perfil U dos vidros fixos são parafusados nele. O aplicativo confere se o "
+                    "tubo aguenta (flecha) e conta os parafusos das pontas."
+                )
+            )
+        else:
+            ferragens = self._ferragens()
+            quantos = {"0": "Automático (2 até 1 m, mais 1 a cada metro)"}
+            quantos.update({str(n): f"{n} por vidro" for n in range(1, 7)})
+            controles += [
+                texto_ajuda(
+                    "Ferragens: conectores de vidro prendem cada vidro fixo de baixo na "
+                    "bandeira (sem perfil entre eles). As portas de correr continuam com o "
+                    "trilho preso na bandeira."
+                ),
+                largura_toda(
+                    ft.Dropdown(
+                        label="Ferragem",
+                        value=bandeira.ferragem,
+                        options=_opcoes_dict_com_atual(ferragens, bandeira.ferragem),
+                        on_select=lambda ev: self._mudar_bandeira(ferragem=ev.control.value),
+                        dense=True,
+                        text_size=14,
+                    )
+                ),
+                largura_toda(
+                    ft.Dropdown(
+                        label="Quantas em cada vidro fixo",
+                        value=str(bandeira.ferragens_por_vidro),
+                        options=_opcoes(quantos),
+                        on_select=lambda ev: self._mudar_bandeira(
+                            ferragens_por_vidro=int(ev.control.value)
+                        ),
+                        dense=True,
+                    )
+                ),
+            ]
+            if self.resultado and self.resultado.conectores:
+                total = len(self.resultado.conectores)
+                controles.append(
+                    texto_ajuda(
+                        f"{total} ferrage{'ns' if total != 1 else 'm'} no desenho (quadradinhos "
+                        f"escuros). Ex.: vidro de 1,5 m leva {quantos_conectores(1500)} no "
+                        "automático."
+                    )
+                )
+        if self.resultado:
+            for verificacao in self.resultado.verificacoes_do_modulo(-1):
+                controles.append(self._linha_verificacao(verificacao))
+        controles += self._secao_aluminio_da_peca(-1)
+        return controles
+
+    def _ferragens(self) -> dict[str, str]:
+        tabela = self.app.tabela
+        chaves = dict.fromkeys(["conector_bandeira", *FERRAGENS, *tabela.ferragens,
+                                *tabela.nomes_ferragens])  # fmt: skip
+        return {chave: tabela.nome_ferragem(chave) for chave in chaves}
+
+    # alumínio arrastado (peça escolhida ou bandeira)
+    def _secao_aluminio_da_peca(self, alvo: int) -> list[ft.Control]:
+        lista = self._lista_perfis(alvo)
+        if lista is None:
+            return []
+        colocados: dict[int, PerfilColocado] = {}
+        if self.resultado:
+            colocados = {p.posicao: p for p in self.resultado.perfis_colocados if p.modulo == alvo}
+        onde = "da bandeira" if alvo == -1 else "desta peça"
+        controles: list[ft.Control] = [
+            ft.Divider(height=8),
+            ft.Text("Alumínio arrastado", weight=ft.FontWeight.W_600),
+        ]
+        if not lista:
+            controles.append(
+                texto_ajuda(
+                    f"Nenhum. Arraste um alumínio da lista até a beirada {onde}, ou escolha abaixo."
+                )
+            )
+        perfis = self._perfis()
+        for posicao, manual in enumerate(lista):
+            colocado = colocados.get(posicao)
+            etiqueta = colocado.etiqueta if colocado else "–"
+            medida = f"{colocado.comprimento} mm" if colocado else "sem medida (ajuste demais)"
+            controles.append(
+                ft.Row(
+                    [
+                        ft.Text(etiqueta, color=ARRASTADO, weight=ft.FontWeight.BOLD, width=28),
+                        ft.Column(
+                            [
+                                ft.Text(perfis.get(manual.perfil, manual.perfil), size=13),
+                                ft.Text(
+                                    f"{NOMES_LADO_ALUMINIO[manual.lado].lower()} · {medida}",
+                                    size=12,
+                                    color=COR_SECUNDARIA,
+                                ),
+                            ],
+                            spacing=0,
+                            expand=True,
+                        ),
+                        ft.IconButton(
+                            ft.Icons.DELETE_OUTLINE,
+                            tooltip="Tirar este alumínio",
+                            icon_color=COR_ERRO,
+                            on_click=lambda ev, p=posicao: self._remover_perfil(alvo, p),
+                        ),
+                    ],
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                )
+            )
+            lado = ft.Dropdown(
+                label="Lado",
+                value=manual.lado,
+                options=_opcoes(NOMES_LADO_ALUMINIO),
+                on_select=lambda ev, p=posicao: self._mudar_perfil(alvo, p, lado=ev.control.value),
+                dense=True,
+                expand=True,
+            )
+            ajuste = ft.TextField(
+                label="Ajuste",
+                value=str(manual.ajuste_mm) if manual.ajuste_mm else "",
+                hint_text="0",
+                suffix="mm",
+                tooltip="Para mais ou para menos (ex.: -10) na medida da beirada",
+                input_filter=ft.InputFilter(
+                    regex_string=r"^-?[0-9]*$", allow=True, replacement_string=""
+                ),
+                dense=True,
+                width=110,
+            )
+
+            def ajustar(ev, p=posicao) -> None:
+                self._mudar_perfil(alvo, p, ajuste_mm=_inteiro_com_sinal(ev.control.value) or 0)
+
+            ajuste.on_blur = ajuste.on_submit = ajustar
+            controles.append(ft.Row([lado, ajuste], spacing=8))
+        novo_perfil = ft.Dropdown(
+            label="Alumínio",
+            value=next(iter(perfis)),
+            options=_opcoes(perfis),
+            dense=True,
+            expand=True,
+            text_size=14,
+        )
+        novo_lado = ft.Dropdown(
+            label="Lado",
+            value="baixo" if alvo == -1 else "cima",
+            options=_opcoes(NOMES_LADO_ALUMINIO),
+            dense=True,
+            width=140,
+        )
+        controles += [
+            ft.Row([novo_perfil, novo_lado], spacing=8),
+            ft.TextButton(
+                "Pôr este alumínio",
+                icon=ft.Icons.ADD,
+                on_click=lambda ev: self._adicionar_perfil(
+                    alvo, novo_perfil.value, novo_lado.value
+                ),
+            ),
+        ]
+        return controles
+
+    def _lista_perfis(self, alvo: int) -> list[PerfilManual] | None:
+        if alvo == -1:
+            return self.e.bandeira.perfis if self.e.bandeira else None
+        if 0 <= alvo < len(self.e.modulos):
+            return self.e.modulos[alvo].perfis
+        return None
+
+    def _adicionar_perfil(self, alvo: int, perfil: str | None, lado: str | None) -> None:
+        lista = self._lista_perfis(alvo)
+        if lista is None or not perfil or not lado:
+            return
+        self._mudar(lambda: lista.append(PerfilManual(perfil, lado)), alvo)
+
+    def _remover_perfil(self, alvo: int, posicao: int) -> None:
+        lista = self._lista_perfis(alvo)
+        if lista is None or not 0 <= posicao < len(lista):
+            return
+        self._mudar(lambda: lista.pop(posicao), alvo)
+
+    def _mudar_perfil(self, alvo: int, posicao: int, **valores: Any) -> None:
+        lista = self._lista_perfis(alvo)
+        if lista is None or not 0 <= posicao < len(lista):
+            return
+        manual = lista[posicao]
+        if all(getattr(manual, chave) == valor for chave, valor in valores.items()):
+            return
+        self._mudar(lambda: [setattr(manual, k, v) for k, v in valores.items()], alvo)
+
+    def _clicar_aluminio(self, perfil: str) -> None:
+        """Clique (ou toque) num alumínio da lista: vai para a peça escolhida."""
+        alvo = self.selecionado
+        if alvo is None or self._lista_perfis(alvo) is None:
+            self.app.avisar(
+                "Arraste o alumínio até a beirada de uma peça, ou escolha a peça no desenho "
+                "(clique nela) e toque no alumínio."
+            )
+            return
+        self._adicionar_perfil(alvo, perfil, "baixo" if alvo == -1 else "cima")
 
     # ---- painel: resultado -----------------------------------------------------------
     def _preencher_resultado(self) -> None:
@@ -1192,16 +1850,34 @@ class EditorProjeto:
             cores = {"erro": COR_ERRO, "atencao": "#E65100", "info": COR_SECUNDARIA}
             for aviso in r.avisos:
                 controles.append(ft.Text(f"• {aviso.texto}", size=12, color=cores[aviso.nivel]))
-        if r.planos_de_corte:
-            barras = sum(len(plano.barras) for plano in r.planos_de_corte)
-            metros = numero(self.e.barra_mm / 1000, 2).rstrip("0").rstrip(",")
+        if r.perfis:
+            controles.append(ft.Text("Alumínio desta estrutura", weight=ft.FontWeight.W_600))
+            for perfil in r.perfis:
+                controles.append(
+                    ft.Text(
+                        f"{perfil.descricao}: {perfil.quantidade}× {perfil.comprimento} mm",
+                        size=12,
+                        color=ARRASTADO if perfil.manual else None,
+                    )
+                )
+        elif self.e.aluminio == "manual" and r.paineis:
+            controles.append(
+                texto_ajuda("Alumínio: só os arrastados, e nenhum foi arrastado ainda.")
+            )
+        rp = self.resultado_projeto
+        if rp and rp.erro_aluminio:
+            controles.append(ft.Text(rp.erro_aluminio, color=COR_ERRO, size=12))
+        elif rp and rp.planos_de_corte:
+            barras = sum(len(plano.barras) for plano in rp.planos_de_corte)
+            metros = numero(self.projeto.barra_mm / 1000, 2).rstrip("0").rstrip(",")
+            todas = " (todas as estruturas)" if len(self.projeto.estruturas) > 1 else ""
             controles.append(
                 ft.Text(
-                    f"Alumínio: {barras} barra{'s' if barras != 1 else ''} de {metros} m",
+                    f"Barras: {barras} de {metros} m{todas}",
                     weight=ft.FontWeight.W_600,
                 )
             )
-            for plano in r.planos_de_corte:
+            for plano in rp.planos_de_corte:
                 controles.append(
                     ft.Text(
                         f"{plano.nome}: {len(plano.barras)} "
@@ -1290,7 +1966,7 @@ class EditorProjeto:
         altura_tela = self.page.height or 800
         if self._largo:
             largura = largura_tela - self.LARGURA_PALETA - self.LARGURA_PAINEL - 40
-            altura = altura_tela - 56 - 80 - 16
+            altura = altura_tela - 56 - 80 - 16 - 46  # barra de cima, medidas, abas
         else:
             largura = largura_tela - 28
             altura = min(max(340, altura_tela * 0.6), largura * 1.2)
@@ -1346,6 +2022,8 @@ class EditorProjeto:
         ]
         # módulos
         self.indicadores = {}
+        self.beiradas = {}
+        self._beirada_ativa = None
         situacoes = self._situacao_por_modulo()
         x_mm = 0
         if not e.modulos:
@@ -1392,6 +2070,23 @@ class EditorProjeto:
                             top=y - 3.5,
                         )
                     )
+        if self.resultado:
+            for x, y in self.resultado.conectores:
+                controles.append(
+                    ft.TransparentPointer(
+                        ft.Container(
+                            width=9,
+                            height=9,
+                            bgcolor=CONECTOR,
+                            border=ft.Border.all(1, ft.Colors.WHITE),
+                            tooltip="Ferragem (conector de vidro)",
+                        ),
+                        left=px(x) - 4.5,
+                        top=py(y) - 4.5,
+                    )
+                )
+            for perfil in self.resultado.perfis_colocados:
+                controles += self._perfil_no_desenho(perfil, px, py, k)
         controles += self._cotas(px, py, k, largura_px, altura_px, altura_modulos)
         pilha = ft.Stack(controles, width=largura_area, height=altura_area)
         self.area_desenho.content = ft.DragTarget(
@@ -1520,6 +2215,7 @@ class EditorProjeto:
         )
         filhos += [indicador_esquerda, indicador_direita]
         self.indicadores[indice] = {"esquerda": indicador_esquerda, "direita": indicador_direita}
+        filhos += self._alvos_aluminio(indice, largura, altura)
 
         selecionado = self.selecionado == indice
         caixa = ft.Container(
@@ -1548,6 +2244,125 @@ class EditorProjeto:
             on_leave=lambda ev: self._esconder_indicador(),
         )
         return ft.Container(alvo, left=left, top=top, width=largura, height=altura)
+
+    def _perfil_no_desenho(self, perfil: PerfilColocado, px, py, k: float) -> list[ft.Control]:
+        """Alumínio arrastado: barra laranja por dentro da beirada, com a etiqueta (A1...)."""
+        grossura = 6
+        if perfil.vertical:
+            largura, altura = grossura, max(perfil.tamanho * k, 4)
+            left = px(perfil.x) - (grossura if perfil.lado == "direita" else 0)
+            top = py(perfil.y + perfil.tamanho)
+        else:
+            largura, altura = max(perfil.tamanho * k, 4), grossura
+            left = px(perfil.x)
+            top = py(perfil.y) - (grossura if perfil.lado == "baixo" else 0)
+        barra = ft.Container(
+            width=largura,
+            height=altura,
+            bgcolor=ARRASTADO,
+            tooltip=f"{perfil.etiqueta}: {perfil.descricao} ({perfil.comprimento} mm)",
+        )
+        etiqueta = ft.Container(
+            ft.Text(perfil.etiqueta, size=10, weight=ft.FontWeight.BOLD, color=ARRASTADO),
+            width=26,
+            height=16,
+            bgcolor=ft.Colors.WHITE,
+            border=ft.Border.all(1.2, ARRASTADO),
+            border_radius=ft.BorderRadius.all(4),
+            alignment=ft.Alignment.CENTER,
+        )
+        meio_x, meio_y = left + largura / 2, top + altura / 2
+        return [
+            ft.TransparentPointer(barra, left=left, top=top),
+            ft.TransparentPointer(etiqueta, left=meio_x - 13, top=meio_y - 8),
+        ]
+
+    def _alvos_aluminio(self, alvo: int, largura: float, altura: float) -> list[ft.Control]:
+        """Onde soltar o alumínio: faixas invisíveis junto de cada beirada.
+
+        A beirada sai da faixa que está embaixo do dedo (o Flutter acha o alvo pela
+        posição do ponteiro), então não importa onde a pessoa pegou o alumínio.
+        Mostra uma barra laranja na beirada enquanto o alumínio passa por cima.
+        """
+        controles: list[ft.Control] = []
+        marcas: dict[str, ft.Container] = {}
+        grossura = 6
+        for lado in ("cima", "baixo", "esquerda", "direita"):
+            marca = ft.Container(bgcolor=ARRASTADO, visible=False)
+            if lado in ("cima", "baixo"):
+                marca.left, marca.width, marca.height = 0, largura, grossura
+                marca.top = 0 if lado == "cima" else altura - grossura
+            else:
+                marca.top, marca.height, marca.width = 0, altura, grossura
+                marca.left = 0 if lado == "esquerda" else largura - grossura
+            marcas[lado] = marca
+            controles.append(marca)
+        self.beiradas[alvo] = marcas
+        fundo = min(largura, altura) / 2
+        passo = fundo / FAIXAS_ALUMINIO
+        if passo < 1:
+            return controles
+        for faixa in range(FAIXAS_ALUMINIO):
+            perto, longe = faixa * passo, (faixa + 1) * passo
+            for lado in ("cima", "baixo", "esquerda", "direita"):
+                if lado in ("cima", "baixo"):
+                    w, h = largura - 2 * perto, passo
+                    left = perto
+                    top = perto if lado == "cima" else altura - longe
+                else:
+                    w, h = passo, altura - 2 * perto
+                    top = perto
+                    left = perto if lado == "esquerda" else largura - longe
+                if w <= 0 or h <= 0:
+                    continue
+                controles.append(
+                    ft.TransparentPointer(
+                        ft.DragTarget(
+                            group=GRUPO_ALUMINIO,
+                            content=ft.Container(width=w, height=h),
+                            on_will_accept=lambda ev, a=alvo, b=lado: self._passando_aluminio(
+                                ev, a, b
+                            ),
+                            on_leave=lambda ev: self._esconder_beirada(),
+                            on_accept=lambda ev, a=alvo, b=lado: self._soltar_aluminio(ev, a, b),
+                        ),
+                        left=left,
+                        top=top,
+                    )
+                )
+        return controles
+
+    @staticmethod
+    def _perfil_arrastado(evento) -> str | None:
+        dados = getattr(getattr(evento, "src", None), "data", None)
+        if isinstance(dados, str) and dados.startswith("perfil:"):
+            return dados.split(":", 1)[1]
+        return None
+
+    def _passando_aluminio(self, evento, alvo: int, lado: str) -> None:
+        if getattr(evento, "accept", True) is False or self._perfil_arrastado(evento) is None:
+            return
+        if self._beirada_ativa == (alvo, lado):
+            return
+        self._esconder_beirada()
+        marca = self.beiradas.get(alvo, {}).get(lado)
+        if marca:
+            marca.visible = True
+            self._beirada_ativa = (alvo, lado)
+
+    def _esconder_beirada(self) -> None:
+        if self._beirada_ativa:
+            alvo, lado = self._beirada_ativa
+            marca = self.beiradas.get(alvo, {}).get(lado)
+            if marca:
+                marca.visible = False
+        self._beirada_ativa = None
+
+    def _soltar_aluminio(self, evento, alvo: int, lado: str) -> None:
+        self._esconder_beirada()
+        perfil = self._perfil_arrastado(evento)
+        if perfil:
+            self._adicionar_perfil(alvo, perfil, lado)
 
     def _lado(self, evento, largura: float) -> str:
         posicao = getattr(evento, "local_position", None)
@@ -1616,6 +2431,29 @@ class EditorProjeto:
     ) -> ft.Control:
         filhos: list[ft.Control] = []
         topo_bandeira = self.e.altura
+        bandeira = self.e.bandeira
+        if bandeira and bandeira.juncao == "tubo":
+            altura_tubo = TUBO_BANDEIRA.altura_mm * k
+            filhos.append(
+                ft.Container(
+                    ft.Text(
+                        "Tubo 5 × 5",
+                        size=min(10, max(7, altura_tubo * 0.7)),
+                        color=ft.Colors.WHITE,
+                        weight=ft.FontWeight.W_600,
+                    )
+                    if altura_tubo >= 9
+                    else None,
+                    left=0,
+                    top=altura - altura_tubo,
+                    width=largura,
+                    height=altura_tubo,
+                    bgcolor=TUBO,
+                    border=ft.Border.all(1, ft.Colors.BLUE_GREY_700),
+                    alignment=ft.Alignment.CENTER,
+                    tooltip="Tubo 5 × 5 entre a bandeira e as peças de baixo",
+                )
+            )
         if self.resultado:
             for painel in self.resultado.paineis:
                 if painel.papel == "bandeira":
@@ -1624,6 +2462,7 @@ class EditorProjeto:
                             painel, painel.x * k, (topo_bandeira - painel.y - painel.altura) * k, k
                         )
                     )
+        filhos += self._alvos_aluminio(-1, largura, altura)
         selecionado = self.selecionado == -1
         caixa = ft.Container(
             ft.Stack(filhos, width=largura, height=altura),
@@ -1738,15 +2577,30 @@ class EditorProjeto:
         return controles
 
     # ---- prancha ---------------------------------------------------------------
+    def _conferir_projeto(self) -> bool:
+        """Avisa (e devolve False) se alguma estrutura tem medida errada ou está tudo vazio."""
+        rp = self.resultado_projeto
+        if rp is None:
+            return False
+        try:
+            rp.conferir()
+        except ErroDeCalculo as erro:
+            self.app.avisar(str(erro), erro=True)
+            return False
+        if not any(r.paineis for _, r in rp.validos):
+            self.app.avisar("O projeto está vazio: arraste uma peça para o vão antes.", erro=True)
+            return False
+        return True
+
     async def _gerar_pdf(self, e=None) -> None:
-        if self.resultado is None:
-            self.app.avisar(self.erro or "Arrume as medidas antes de gerar a prancha.", erro=True)
+        if not self._conferir_projeto():
             return
-        if not self.resultado.paineis:
-            self.app.avisar("O vão está vazio: arraste uma peça antes.", erro=True)
+        try:
+            dados = gerar_prancha(self.resultado_projeto, self.app.empresa)
+        except ErroDeCalculo as erro:
+            self.app.avisar(str(erro), erro=True)
             return
-        dados = gerar_prancha(self.resultado, self.app.empresa)
-        nome = nome_arquivo_prancha(self.e.nome)
+        nome = nome_arquivo_prancha(self.projeto.nome)
         page = self.page
         try:
             if page.web:
@@ -1776,6 +2630,113 @@ class EditorProjeto:
                 duration=8000,
             )
         )
+
+    # ---- orçamento ----------------------------------------------------------------
+    def _abrir_dialogo_orcamento(self, e=None) -> None:
+        """Escolher alumínio em kit ou em barra e gerar o orçamento do projeto."""
+        if not self._conferir_projeto():
+            return
+        projeto = self.projeto
+        metros = numero(projeto.barra_mm / 1000, 2).rstrip("0").rstrip(",")
+        escolha = ft.RadioGroup(
+            value="barra" if projeto.corte_aluminio == "barras" else "kit",
+            content=ft.Column(
+                [
+                    ft.Radio(value="kit", label="Kit: cobra os metros de cada pedaço"),
+                    ft.Radio(
+                        value="barra",
+                        label=f"Barra: cobra as barras inteiras de {metros} m (com a sobra)",
+                    ),
+                ],
+                spacing=2,
+                tight=True,
+            ),
+        )
+        instalacao = ft.Switch(label="Com instalação", value=True)
+        vazias = [
+            estrutura.nome
+            for estrutura, resultado in zip(
+                projeto.estruturas, self.resultado_projeto.resultados, strict=True
+            )
+            if resultado is not None and not resultado.paineis
+        ]
+        conteudo: list[ft.Control] = [
+            texto_ajuda(
+                "Um item para cada estrutura, com os vidros, o alumínio e as ferragens do "
+                "projeto. Os preços vêm da tabela de Preços. Depois dá para mudar o cliente, "
+                "o desconto e a forma de pagamento no orçamento."
+            ),
+            ft.Text("Alumínio", weight=ft.FontWeight.W_600),
+            escolha,
+            texto_ajuda(
+                "Na barra, o plano de corte junta os pedaços de todas as estruturas; o valor "
+                "das barras é dividido entre elas."
+            ),
+            instalacao,
+        ]
+        if vazias:
+            conteudo.append(texto_ajuda("Ficam de fora (vazias): " + ", ".join(vazias)))
+        existente = None
+        if projeto.orcamento:
+            existente = next(
+                (o for o in self.app.dados.listar_orcamentos() if o.numero == projeto.orcamento),
+                None,
+            )
+        acoes: list[ft.Control] = [
+            ft.TextButton("Cancelar", on_click=lambda ev: self.page.pop_dialog())
+        ]
+        if existente is not None:
+            conteudo.append(
+                texto_ajuda(
+                    f"Este projeto já gerou o orçamento nº {existente.numero}. Gerar de novo "
+                    "faz um orçamento novo (o antigo continua salvo)."
+                )
+            )
+            acoes.append(
+                ft.TextButton(
+                    f"Abrir o nº {existente.numero}",
+                    on_click=lambda ev: self._abrir_orcamento_existente(existente),
+                )
+            )
+        acoes.append(
+            ft.FilledButton(
+                "Gerar orçamento",
+                icon=ft.Icons.REQUEST_QUOTE,
+                on_click=lambda ev: self._gerar_orcamento(
+                    escolha.value or "kit", bool(instalacao.value)
+                ),
+            )  # fmt: skip
+        )
+        self.page.show_dialog(
+            ft.AlertDialog(
+                title="Orçamento do projeto",
+                content=ft.Column(conteudo, tight=True, spacing=8, width=460),
+                actions=acoes,
+            )
+        )
+
+    def _abrir_orcamento_existente(self, orcamento) -> None:
+        self.page.pop_dialog()
+        self.app.abrir_orcamento(orcamento)
+
+    def _gerar_orcamento(self, aluminio: str, com_instalacao: bool) -> None:
+        self.page.pop_dialog()
+        try:
+            orcamento = orcamento_do_projeto(self.resultado_projeto, aluminio, com_instalacao)
+        except ErroDeCalculo as erro:
+            self.app.avisar(str(erro), erro=True)
+            return
+        orcamento = self.app.dados.salvar_orcamento(orcamento)
+        self.projeto.orcamento = orcamento.numero
+        self.app.dados.salvar_projeto(self.projeto)
+        try:
+            total = calcular_orcamento(orcamento, self.app.tabela, self.app.regras).total
+            self.app.avisar(f"Orçamento nº {orcamento.numero} gerado: {formatar_reais(total)}.")
+        except ErroDeCalculo as erro:
+            self.app.avisar(
+                f"Orçamento nº {orcamento.numero} gerado, mas falta preço: {erro}", erro=True
+            )
+        self.app.abrir_orcamento(orcamento)
 
 
 def abrir_arquivo(caminho) -> None:

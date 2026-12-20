@@ -6,7 +6,15 @@ import zlib
 import pytest
 
 from motor.empresa import Empresa
-from motor.estrutura import TIPOS_MODULO, Bandeira, Estrutura, Modulo, calcular_estrutura
+from motor.estrutura import (
+    TIPOS_MODULO,
+    Bandeira,
+    Estrutura,
+    Modulo,
+    Projeto,
+    calcular_estrutura,
+    calcular_projeto,
+)
 from motor.estrutura.prancha import gerar_prancha, nome_arquivo_prancha
 from motor.pdf import DocumentoPdf, largura_texto, normalizar, quebrar_linhas
 
@@ -54,17 +62,22 @@ def test_nome_do_arquivo_e_seguro():
 
 def test_prancha_tem_desenho_listas_e_memoria():
     estrutura = Estrutura(
-        nome="Porta da sala",
-        cliente="Dona Maria",
         largura=2000,
         altura=2700,
         espessura=10,
         bandeira=Bandeira(500),
         modulos=[Modulo("correr_2f")],
+    )
+    projeto = Projeto(
+        nome="Porta da sala",
+        cliente="Dona Maria",
         observacoes="Entregar na sexta.",
+        estruturas=[estrutura],
     )
     resultado = calcular_estrutura(estrutura)
-    paginas, texto = _abrir(gerar_prancha(resultado, Empresa(telefone="(62) 99999-0000")))
+    paginas, texto = _abrir(
+        gerar_prancha(calcular_projeto(projeto), Empresa(telefone="(62) 99999-0000"))
+    )
     assert paginas == 2
     for esperado in (
         "Porta da sala",

@@ -18,7 +18,7 @@ from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
 from aplicativo.tela_precos import TelaPrecos
 from aplicativo.tela_projetos import EditorProjeto, TelaProjetos
 from motor import Empresa, Orcamento, Regras, TabelaPrecos
-from motor.estrutura import Estrutura
+from motor.estrutura import Projeto
 
 PLATAFORMAS_DE_COMPUTADOR = (
     ft.PagePlatform.WINDOWS,
@@ -181,7 +181,7 @@ class AppGoiano:
 
         self.abrir_view(editor.view(), ao_fechar)
 
-    def abrir_projeto(self, projeto: Estrutura) -> None:
+    def abrir_projeto(self, projeto: Projeto) -> None:
         """Abre o editor de arrastar e montar (no computador, com a janela maximizada)."""
         editor = EditorProjeto(self, projeto)
 

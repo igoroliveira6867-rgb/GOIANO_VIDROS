@@ -97,6 +97,8 @@ Parcelado = total ÷ número de parcelas sem juros (padrão 10x)
 
 Como o app monta a estrutura e conta os parafusos (`src/motor/estrutura`).
 
+Um **projeto** é a obra (cliente, local, observações) e tem uma ou mais **estruturas**: cada vão da obra (a sala, a cozinha, o box...), escolhido nas abas em cima do desenho. Cada estrutura tem o vão, o vidro, as paredes e as peças dela; o plano de corte do alumínio e o orçamento são do projeto todo. Os projetos salvos antes desta versão (uma estrutura só) abrem como um projeto com a "Estrutura 1".
+
 > ⚠️ Os números desta seção são **valores de referência** para uma conferência rápida na vidraçaria, **não um cálculo de engenheiro**. Confira sempre o catálogo do kit, da bucha e do perfil. Todos podem ser trocados em cada projeto, em **Parâmetros do cálculo**.
 
 ### 6.1 Medidas e vidros
@@ -118,6 +120,13 @@ Como o app monta a estrutura e conta os parafusos (`src/motor/estrutura`).
 - **Transpasse por peça**: nas portas e janelas de correr e no Light Holder dá para digitar o transpasse de cada peça (0 a 500 mm). Em branco vale o do modelo (50 mm, ou o de **Ajustes > Modelos**).
 - **Light Holder**: folha = (largura + (folhas − 1) × transpasse) ÷ folhas, transpasse de 50 mm se a peça não disser outro; altura = altura − 70 mm. Todas as folhas correm, sem furos no vidro (vidro preso no leito, 8 mm).
 - **Bandeira**: 10 mm de folga na largura e na altura e 3 mm entre os vidros. Começa com um vidro em cima de cada peça; dá para escolher um número fixo de vidros iguais.
+- **Junção da bandeira com as peças de baixo** (no painel da bandeira):
+
+  | Junção | O que muda |
+  |---|---|
+  | **Perfil U** (como sempre) | O vidro fixo de baixo e a bandeira encaixam num perfil U de junção. |
+  | **Ferragens** | Conectores de vidro prendem cada vidro fixo de baixo na bandeira, sem perfil entre eles. Quantos: **2 até 1 m de vidro e mais 1 a cada metro** (arredondar para cima(largura ÷ 1000) + 1), ou o número escolhido por vidro. A ferragem é uma das cadastradas em Preços (começa com "Conector de vidro (vidro fixo com bandeira)"). |
+  | **Tubo 5 × 5** | Um tubo de alumínio 50 × 50 × 1,5 mm de parede a parede, entre a bandeira e as peças de baixo. A bandeira fica em cima dele (o vidro fica 50 mm mais baixo, com um perfil U de baixo em cima do tubo); o perfil U de cima dos vidros fixos e o trilho das portas são parafusados no tubo. Precisa de bandeira com pelo menos 200 mm. |
 - **Peso do vidro** = área (m²) × espessura (mm) × 2,5 kg. Vidro 8 mm = 20 kg/m².
 
 ### 6.2 Onde os parafusos entram
@@ -169,6 +178,7 @@ Se não passar, o app põe mais parafusos, um de cada vez, até passar, com no m
 | **Teto** (laje, viga) | Parafusos no teto, como em 6.3. É a escolha automática sem bandeira. |
 | **Vidro da bandeira** | O vidro da bandeira trabalha como viga e leva o peso para as paredes. Confere a flecha e a tensão no vidro (até 40 N/mm²). O trilho entra com parafusos passantes a cada 40 cm (furos na beirada de baixo da bandeira). É a escolha automática com bandeira. |
 | **Só nas pontas** (vão livre) | O próprio perfil do trilho vence o vão. Confere a flecha e a tensão no alumínio (até 70 N/mm²) com o perfil escolhido em **Vão e paredes** (trilho do kit ou tubos de 50 × 30 a 100 × 50). |
+| **Tubo 5 × 5** | Com a junção da bandeira em tubo, o trilho é parafusado no tubo (parafuso autobrocante 4,2 × 16, até 30 kgf cada), pelo espaçamento e pela carga como em 6.3. É a escolha automática quando a bandeira tem tubo. |
 
 - **Flecha** (quanto o trilho desce no meio) até o vão ÷ 500, e nunca mais que 4 mm. Acima de 80% disso fica **Atenção**.
 - **Pontas**: se a ponta encosta na parede, os parafusos dela seguram a reação (todas as folhas daquele lado): quantidade = arredondar para cima(1,5 × reação ÷ carga do parafuso), no mínimo 2. Mais de 6 numa ponta não passa: use cantoneira com chumbador. Com bandeira, essa carga vai para os parafusos das laterais da bandeira. Se a ponta fica em cima da peça vizinha, aparece **Atenção** para conferir a junção (perfil H, travessa ou coluna).
@@ -180,6 +190,7 @@ Se não passar, o app põe mais parafusos, um de cada vez, até passar, com no m
 - **Laterais** (perfil encostado nas paredes): espaçamento de 50 cm, e mais parafusos se o vento pedir. Cada parafuso segura o vento de metade da largura do vidro que encosta na parede.
 - **Bandeira**: perfil U de cima a cada 40 cm (só vento). O peso da bandeira que não está em cima de trilho vai metade para cada lateral, somado às pontas dos trilhos presos nela. Nas laterais da bandeira: espaçamento de 50 cm, ou mais se a carga pedir. Se ficarem a menos de 4 cm um do outro, não passa.
 - **Pivô**: o pivô de baixo segura o peso; o de cima segura uma força para o lado. A placa do pivô de cima leva arredondar para cima(1,5 × força ÷ carga do parafuso) parafusos, no mínimo 2. Com bandeira, o pivô de cima vai na travessa da bandeira.
+- **Tubo 5 × 5 da bandeira** (I = 11,4 cm⁴, W = 4,57 cm³, 0,79 kg/m): onde há vidro fixo embaixo, o tubo fica apoiado nele; nos trechos sem vidro fixo embaixo (em cima das portas) ele trabalha como viga entre os apoios. Em cada trecho o app soma o peso do próprio tubo, do trilho, da bandeira em cima e das folhas penduradas, e confere a flecha (até o vão ÷ 500 e no máximo 4 mm) e a tensão no alumínio (até 70 N/mm²), como em 6.4. As **pontas do tubo** vão presas nas paredes (cantoneira): quantidade = arredondar para cima(1,5 × reação ÷ carga do parafuso da parede), no mínimo 2. Com o tubo, o peso da bandeira vai para o tubo, e as laterais da bandeira só seguram o vento.
 
 ```
 força no pivô de cima = peso da porta × (largura ÷ 2 − 70 mm) ÷ altura
@@ -191,13 +202,29 @@ força no pivô de cima = peso da porta × (largura ÷ 2 − 70 mm) ÷ altura
 - **Laranja (atenção)**: confira antes de fazer. Light Holder com vidro diferente de 8 mm, pivotante com vidro abaixo de 10 mm ou mais larga que 1,20 m, trilho no limite da flecha, ponta de trilho em cima da peça vizinha.
 - **Verde (OK)**: passou em tudo com o fator de segurança.
 
-A **prancha (PDF)** traz o desenho em escala com as cotas, a lista de corte dos vidros, a tabela de parafusos (P1, P2...), estas verificações com a conta de cada uma e os parâmetros usados.
+A **prancha (PDF)** traz, para cada estrutura, o desenho em escala com as cotas (com o tubo, as ferragens da bandeira e o alumínio arrastado), a lista de corte dos vidros, a tabela de parafusos (P1, P2...), estas verificações com a conta de cada uma e os parâmetros usados. No fim vêm as coisas do projeto todo: o resumo das estruturas, o plano de corte, as ferragens somadas e as observações.
 
-### 6.7 Alumínio: lista de medidas ou otimizar em barras
+### 6.7 Alumínio: automático, arrastado, lista de medidas ou barras
 
-No cartão **Alumínio** do projeto:
+**Quais perfis.** Cada peça põe os perfis dela sozinha (trilhos, capa, perfil U, transpasse...: a composição do modelo, seção 1.1). Além disso, dá para **arrastar um alumínio** da lista (à esquerda do desenho) até a beirada de uma peça ou da bandeira (em cima, embaixo ou dos lados): ele entra na lista com a etiqueta **A1, A2...**, com o comprimento da beirada (mais ou menos o **ajuste** digitado), e aparece no desenho e na prancha. No cartão **Alumínio**, "Perfis desta estrutura":
+
+- **Automático + os que eu arrastar** (padrão): os automáticos e os arrastados;
+- **Só os que eu arrastar**: a lista de alumínio fica só com os arrastados. Os parafusos e as verificações não mudam.
+
+**Como comprar** (vale para o projeto todo):
 
 - **Lista de medidas (kit ou já cortado)**: a prancha lista cada perfil com o comprimento e a quantidade. Serve para quem compra em kit ou já cortado.
-- **Otimizar o corte em barras**: além da lista, a prancha traz o **plano de corte**: quantas barras comprar de cada perfil e como cortar cada uma. Barra padrão de **6 m** e **4 mm** de serra por corte (os dois mudam no projeto).
+- **Otimizar o corte em barras**: além da lista, a prancha traz o **plano de corte**: quantas barras comprar de cada perfil e como cortar cada uma. Barra padrão de **6 m** e **4 mm** de serra por corte (os dois mudam no projeto). O plano **junta os pedaços de todas as estruturas do projeto**: a sobra de uma barra cortada para a sala serve para a cozinha. No Light Holder o trilho tem uma via por folha: cada número de vias é um perfil diferente no plano.
 
 Como o plano é feito: os pedaços de cada perfil são ordenados do maior para o menor e cada um vai para a barra em que sobra menos depois do corte; se não cabe em nenhuma, abre uma barra nova. Pedaço maior que a barra aparece num aviso (precisa de emenda ou de barra maior). O **aproveitamento** é o total cortado ÷ (barras × comprimento da barra).
+
+### 6.8 Orçamento a partir do projeto
+
+O botão **Orçamento** do projeto gera um orçamento novo (na aba Orçamentos) com o cliente e o local do projeto e **um item para cada estrutura** que tem vidro. Cada item guarda o que a estrutura leva naquela hora (vidros com a medida de corte, pedaços de alumínio e ferragens): mudar o projeto depois não muda o orçamento já feito; para atualizar, gere de novo (vira outro número). Os preços vêm da tabela de Preços, como nos outros itens: vidro pela área cobrada (seção 2), ferragens por unidade, margem e instalação (seção 3).
+
+O alumínio pode ser cobrado de dois jeitos, escolhidos ao gerar:
+
+- **Kit**: os metros de cada pedaço (comprimento × quantidade × vias), como nos outros itens.
+- **Barra**: as **barras inteiras** do plano de corte de todas as estruturas juntas (seção 6.7), com a sobra. O valor das barras de cada perfil é dividido entre as estruturas pelo tamanho dos pedaços de cada uma. Pedaço maior que a barra entra pelo tamanho dele.
+
+Exemplo: um tubo 5 × 5 de 3000 mm na sala e um de 1680 mm na cozinha cabem numa barra de 6 m. No kit, a sala paga 3,00 m e a cozinha 1,68 m; na barra, os 6 m são divididos: a sala paga 3,85 m e a cozinha 2,15 m.

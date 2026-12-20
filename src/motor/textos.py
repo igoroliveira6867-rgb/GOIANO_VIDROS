@@ -28,7 +28,7 @@ def _cabecalho_cliente(orcamento: Orcamento) -> str:
 
 def descrever_item(resultado: ResultadoItem) -> list[str]:
     """Linhas que descrevem um item para o cliente."""
-    item, modelo = resultado.item, resultado.modelo
+    item = resultado.item
     materiais = f"Vidro temperado {item.cor.lower()} {item.espessura} mm"
     if resultado.perfis:
         materiais += f" · alumínio {item.acabamento.lower()}"
@@ -41,12 +41,12 @@ def descrever_item(resultado: ResultadoItem) -> list[str]:
         )
     else:
         preco = f"1 un. · {formatar_reais(resultado.total)}"
-    return [modelo.descrever_medidas(item.medidas), materiais, preco]
+    return [resultado.descricao_medidas, materiais, preco]
 
 
 def texto_item_rapido(resultado: ResultadoItem, empresa: Empresa) -> str:
     """Texto curto de um único item (cálculo rápido) para mandar ao cliente."""
-    titulo = f"*{resultado.modelo.nome}*"
+    titulo = f"*{resultado.nome}*"
     if resultado.item.ambiente:
         titulo += f" – {resultado.item.ambiente}"
     linhas = [f"*{empresa.nome.upper()}*", "", titulo, *descrever_item(resultado)]
@@ -65,7 +65,7 @@ def texto_orcamento_cliente(
         linhas.append(f"Cliente: {orcamento.cliente.nome}")
 
     for numero, item in enumerate(resultado.itens, start=1):
-        titulo = f"*{numero}) {item.modelo.nome}*"
+        titulo = f"*{numero}) {item.nome}*"
         if item.item.ambiente:
             titulo += f" – {item.item.ambiente}"
         linhas += ["", titulo, *descrever_item(item)]
@@ -123,11 +123,14 @@ def texto_pedido_temperadora(
     for item in resultado.itens:
         chave = (item.item.cor, item.item.espessura)
         for peca in item.pecas:
-            descricao = item.modelo.nome
-            if len(item.pecas) > 1:
-                descricao += f", {peca.nome.lower()}"
-            if item.item.ambiente:
-                descricao += f" ({item.item.ambiente})"
+            if item.item.projeto is not None:  # do projeto: o nome da estrutura e a peça
+                descricao = f"{item.item.ambiente or item.nome}, {peca.nome.lower()}"
+            else:
+                descricao = item.nome
+                if len(item.pecas) > 1:
+                    descricao += f", {peca.nome.lower()}"
+                if item.item.ambiente:
+                    descricao += f" ({item.item.ambiente})"
             linha = f"• {peca.quantidade} pç {peca.largura_mm} × {peca.altura_mm} mm – {descricao}"
             if peca.furacao:
                 linha += f" – {peca.furacao}"

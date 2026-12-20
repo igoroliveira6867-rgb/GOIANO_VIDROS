@@ -115,7 +115,6 @@ def test_larguras_automaticas_respeitam_o_minimo_de_cada_modulo():
 def test_projeto_vai_e_volta_do_json():
     estrutura = Estrutura(
         nome="Loja",
-        cliente="Maria",
         largura=3600,
         altura=2800,
         espessura=10,

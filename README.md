@@ -14,7 +14,7 @@ Cinco abas:
 
 - **Calcular**: escolhe o modelo (janela, box, porta...), digita as medidas do vão em mm e o preço aparece na hora, com as medidas de corte de cada folha e a composição do preço.
 - **Orçamentos**: orçamentos salvos com cliente, itens, desconto, deslocamento e situação (em aberto, aprovado...). Botões para **enviar ao cliente pelo WhatsApp**, **compartilhar** e gerar o **pedido de vidro para a temperadora**. O **balanço** mostra custo, margem e lucro estimado (uso interno).
-- **Projetos**: monta a estrutura arrastando as peças para o vão (Light Holder, porta de correr 2 e 4 folhas, porta pivotante, janela 2 e 4 folhas, vidro fixo e bandeira). Mostra na hora os vidros com a medida de corte, **quantos parafusos vão no trilho de cima, nas laterais e no piso**, e confere se aguenta (peso das folhas, vento/empurrão, parede ou teto, flecha do trilho). O botão **Prancha (PDF)** gera a prancha com o desenho em escala, cotas, lista de corte, parafusos e a memória de cálculo. Feito para o computador (a janela abre maximizada), mas funciona no celular.
+- **Projetos**: monta as estruturas da obra arrastando as peças para o vão (Light Holder, porta de correr 2 e 4 folhas, porta pivotante, janela 2 e 4 folhas, vidro fixo e bandeira). Um projeto pode ter **várias estruturas** (sala, cozinha, box...). Mostra na hora os vidros com a medida de corte, **quantos parafusos vão no trilho de cima, nas laterais e no piso**, e confere se aguenta (peso das folhas, vento/empurrão, parede ou teto, flecha do trilho e do tubo 5 × 5). A bandeira junta com as peças de baixo por **perfil U**, **ferragens** (conectores de vidro) ou **tubo 5 × 5**. Dá para **arrastar alumínios** até a beirada das peças para mostrar onde vão (além dos automáticos). O botão **Prancha (PDF)** gera a prancha com o desenho em escala, cotas, lista de corte, parafusos, a memória de cálculo e o plano de corte do projeto todo; o botão **Orçamento** gera o orçamento com um item por estrutura, com o alumínio em **kit** ou em **barra**. Feito para o computador (a janela abre maximizada), mas funciona no celular.
 - **Preços**: quanto a empresa paga no m² de cada vidro (cor × espessura), no metro de cada perfil de alumínio (por cor: trilho superior, trilho inferior, capa, perfil U, cadeirinha, mão amiga, perfil de transpasse, corrimão) e em cada ferragem. Mais a margem e o valor da instalação. Os botões **Novo perfil** e **Nova ferragem** criam itens novos (os criados dá para apagar).
 - **Ajustes**: dados da empresa, arredondamento da temperadora, área mínima, desconto à vista, parcelas, validade e, em **Modelos**, as folgas de cada modelo e o botão **Alumínio e ferragens**: que perfis (de que medida sai o comprimento, quanto somar, quantos) e que ferragens o modelo leva, com um exemplo na hora. Vale para os orçamentos e para os projetos.
 
@@ -28,10 +28,14 @@ Como cada conta é feita: [docs/regras-de-calculo.md](docs/regras-de-calculo.md)
 
 1. Aba **Projetos > Novo**. Em cima do desenho, digite a largura e a altura do vão e escolha a espessura do vidro.
 2. Arraste uma peça da lista da esquerda para dentro do vão (ou clique nela para pôr no fim). Soltando na metade esquerda ou direita de uma peça, a nova entra antes ou depois. Arraste uma peça do desenho para mudar de lugar.
-3. Clique numa peça do desenho para mudar a largura (vazio = divide sozinho), o número de folhas, o lado da folha que corre ou do pivô, o **transpasse** entre as folhas (portas e janelas de correr e Light Holder; vazio = o do modelo) e onde o trilho de cima fica preso (teto, vidro da bandeira ou só nas pontas).
-4. À direita, escolha onde os parafusos entram (concreto, tijolo maciço, tijolo furado, madeira, metalon ou forro) e veja o resultado: parafusos (P1, P2...) e verificações em verde, laranja ou vermelho. Clique numa verificação para ver a conta.
-5. No cartão **Alumínio**, escolha **Lista de medidas** (compra em kit ou já cortado) ou **Otimizar o corte em barras**: aí a prancha diz quantas barras comprar de cada perfil e como cortar cada uma (barra de 6 m e 4 mm de serra, dá para mudar).
-6. **Prancha (PDF)**: no computador salva em `Documentos/Goiano Vidros/Pranchas` e abre; no celular abre o compartilhar (WhatsApp, e-mail).
+3. Clique numa peça do desenho para mudar a largura (vazio = divide sozinho), o número de folhas, o lado da folha que corre ou do pivô, o **transpasse** entre as folhas (portas e janelas de correr e Light Holder; vazio = o do modelo) e onde o trilho de cima fica preso (teto, vidro da bandeira, tubo 5 × 5 ou só nas pontas).
+4. Clique na bandeira para escolher a **junção com as peças de baixo**: perfil U (como sempre), **ferragens** (conectores de vidro; escolha a ferragem e quantas por vidro, ou deixe no automático) ou **tubo 5 × 5** entre a bandeira e as peças.
+5. **Alumínio arrastado**: na lista da esquerda, embaixo das peças, arraste um alumínio (tubo 5 × 5, perfil U...) até a beirada de uma peça ou da bandeira. A beirada fica roxa antes de soltar; depois ele aparece no desenho como A1, A2... No painel da peça dá para mudar o lado, o ajuste (ex.: −10 mm) ou tirar. Os perfis automáticos continuam; no cartão **Alumínio** dá para escolher **Só os que eu arrastar**.
+6. À direita, escolha onde os parafusos entram (concreto, tijolo maciço, tijolo furado, madeira, metalon ou forro) e veja o resultado: parafusos (P1, P2...) e verificações em verde, laranja ou vermelho. Clique numa verificação para ver a conta.
+7. **Mais estruturas**: nas abas em cima do desenho, **Nova estrutura** põe outro vão no mesmo projeto (o menu ⋮ renomeia, duplica ou exclui a estrutura escolhida).
+8. No cartão **Alumínio**, escolha **Lista de medidas** (compra em kit ou já cortado) ou **Otimizar o corte em barras**: aí a prancha diz quantas barras comprar de cada perfil e como cortar cada uma, **juntando os pedaços de todas as estruturas** (barra de 6 m e 4 mm de serra, dá para mudar).
+9. **Prancha (PDF)**: no computador salva em `Documentos/Goiano Vidros/Pranchas` e abre; no celular abre o compartilhar (WhatsApp, e-mail).
+10. **Orçamento**: escolha o alumínio em **kit** (os metros de cada pedaço) ou em **barra** (as barras inteiras do plano de corte, divididas entre as estruturas) e se tem instalação. O orçamento abre pronto para mandar ao cliente.
 
 Tudo é salvo sozinho. O botão **Desfazer** (a seta curva lá em cima, ao lado de Prancha) volta a última mudança.
 
@@ -185,7 +189,7 @@ Os testes também rodam sozinhos no GitHub a cada envio (aba **Actions**).
 ## Próximos passos (ideias)
 
 - Orçamento em PDF com a logo (o gerador de PDF já existe, `src/motor/pdf.py`).
-- Projeto: transformar em orçamento com um clique; mais modelos (box, guarda-corpo, porta de abrir).
+- Projeto: mais modelos (box, guarda-corpo, porta de abrir).
 - Backup dos orçamentos e preços (exportar e importar), e uso em mais de um celular.
 - Fotos e medidas da obra dentro do orçamento.
 - Galeria de trabalhos no site e publicação do site num domínio próprio.

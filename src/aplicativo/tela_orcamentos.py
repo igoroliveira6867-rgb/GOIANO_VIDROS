@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import flet as ft
@@ -337,12 +338,17 @@ class EditorOrcamento:
             try:
                 resultado = calcular_item(item, self.app.tabela, self.app.regras)
                 valor = formatar_reais(resultado.total)
-                descricao = resultado.modelo.descrever_medidas(item.medidas)
-                titulo = resultado.modelo.nome
+                descricao = resultado.descricao_medidas
+                titulo = resultado.nome
                 cor_valor = None
             except ValueError as erro:
-                valor, descricao, titulo, cor_valor = "—", str(erro), item.modelo, COR_ERRO
+                titulo = item.projeto.nome if item.projeto else item.modelo
+                valor, descricao, cor_valor = "—", str(erro), COR_ERRO
             detalhes = [f"vidro {item.cor.lower()} {item.espessura} mm"]
+            if item.projeto is not None:
+                forma = "barras inteiras" if item.projeto.aluminio == "barra" else "kit"
+                detalhes.append(f"alumínio {item.acabamento.lower()} em {forma}")
+                detalhes.append("do projeto")
             if item.quantidade > 1:
                 detalhes.insert(0, f"{item.quantidade} un.")
             if item.ambiente:
@@ -399,11 +405,98 @@ class EditorOrcamento:
         self.app.abrir_view(EditorItem(self.app, None, ao_salvar).view())
 
     def _editar_item(self, indice: int) -> None:
+        if self.orc.itens[indice].projeto is not None:
+            self._editar_item_do_projeto(indice)
+            return
+
         def ao_salvar(item: ItemOrcamento) -> None:
             self.orc.itens[indice] = item
             self._depois_de_mudar_itens()
 
         self.app.abrir_view(EditorItem(self.app, self.orc.itens[indice], ao_salvar).view())
+
+    def _editar_item_do_projeto(self, indice: int) -> None:
+        """Item que veio da aba Projetos: muda o nome, a quantidade e a instalação.
+
+        As medidas e os materiais ficam como no projeto (para mudar, mude o projeto
+        e gere o orçamento de novo).
+        """
+        item = self.orc.itens[indice]
+        materiais = item.projeto
+        ambiente = ft.TextField(label="Ambiente (ex.: Sala)", value=item.ambiente, dense=True)
+        quantidade = ft.TextField(
+            label="Quantidade",
+            value=str(item.quantidade),
+            keyboard_type=ft.KeyboardType.NUMBER,
+            input_filter=ft.NumbersOnlyInputFilter(),
+            dense=True,
+            width=140,
+        )
+        instalacao = ft.Switch(label="Com instalação", value=item.com_instalacao)
+        linhas: list[ft.Control] = [ft.Text("Vidros", weight=ft.FontWeight.W_600)]
+        for peca in materiais.pecas:
+            linhas.append(
+                texto_ajuda(
+                    f"{peca.quantidade}× {peca.nome}: {peca.largura_mm} × {peca.altura_mm} mm"
+                )
+            )
+        if materiais.perfis:
+            linhas.append(ft.Text("Alumínio", weight=ft.FontWeight.W_600))
+            for trecho in materiais.perfis:
+                linhas.append(
+                    texto_ajuda(
+                        f"{trecho.quantidade}× {trecho.descricao}: {trecho.comprimento_mm} mm"
+                    )
+                )
+        if materiais.ferragens:
+            linhas.append(ft.Text("Ferragens", weight=ft.FontWeight.W_600))
+            for uso in materiais.ferragens:
+                nome = self.app.tabela.nome_ferragem(uso.ferragem)
+                linhas.append(texto_ajuda(f"{uso.quantidade}× {nome}"))
+
+        def salvar(e=None) -> None:
+            try:
+                numero = int(quantidade.value or "0")
+            except ValueError:
+                numero = 0
+            if numero < 1:
+                self.app.avisar("A quantidade precisa ser pelo menos 1.", erro=True)
+                return
+            self.app.page.pop_dialog()
+            self.orc.itens[indice] = replace(
+                item,
+                ambiente=(ambiente.value or "").strip(),
+                quantidade=numero,
+                com_instalacao=bool(instalacao.value),
+            )
+            self._depois_de_mudar_itens()
+
+        self.app.page.show_dialog(
+            ft.AlertDialog(
+                title=ft.Text(materiais.nome, size=16),
+                content=ft.Column(
+                    [
+                        texto_ajuda(
+                            "Item do projeto: as medidas e os materiais são os do projeto. "
+                            "Para mudar, mude o projeto e gere o orçamento de novo."
+                        ),
+                        ambiente,
+                        quantidade,
+                        instalacao,
+                        ft.Divider(height=8),
+                        *linhas,
+                    ],
+                    tight=True,
+                    spacing=6,
+                    width=460,
+                    scroll=ft.ScrollMode.AUTO,
+                ),
+                actions=[
+                    ft.TextButton("Cancelar", on_click=lambda e: self.app.page.pop_dialog()),
+                    ft.FilledButton("Salvar", on_click=salvar),
+                ],
+            )
+        )
 
     def _duplicar_item(self, indice: int) -> None:
         original = self.orc.itens[indice]

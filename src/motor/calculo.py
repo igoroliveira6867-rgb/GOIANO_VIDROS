@@ -12,6 +12,10 @@ Como o preço de um item é formado:
 6. Instalação = área cobrada × R$/m², com valor mínimo por unidade instalada.
 7. Preço do item = materiais + margem + instalação.
 
+Item que veio de um projeto (aba Projetos) já traz os vidros, os pedaços de
+alumínio e as ferragens (``ItemOrcamento.projeto``); o alumínio cobrado é o que
+foi guardado: os metros dos pedaços (kit) ou a parte das barras inteiras (barra).
+
 No orçamento: total = soma dos itens − desconto + deslocamento.
 """
 
@@ -23,7 +27,7 @@ from decimal import Decimal
 from motor.dinheiro import CEM, ZERO, dinheiro, porcentagem
 from motor.erros import ErroDeCalculo
 from motor.medidas import area_m2, arredondar_para_cima, metros
-from motor.modelos import Modelo, Peca, TrechoPerfil, obter_modelo
+from motor.modelos import Composicao, Modelo, Peca, TrechoPerfil, obter_modelo
 from motor.orcamento import ItemOrcamento, Orcamento
 from motor.precos import Regras, TabelaPrecos
 
@@ -58,7 +62,7 @@ class LinhaCusto:
 @dataclass(frozen=True)
 class ResultadoItem:
     item: ItemOrcamento
-    modelo: Modelo
+    modelo: Modelo | None  # None: item que veio de um projeto
     pecas: tuple[PecaCalculada, ...]
     perfis: tuple[TrechoPerfil, ...]  # quantidades já multiplicadas pela do item
     linhas: tuple[LinhaCusto, ...]
@@ -85,6 +89,21 @@ class ResultadoItem:
     @property
     def preco_unitario(self) -> Decimal:
         return dinheiro(self.total / self.item.quantidade)
+
+    @property
+    def nome(self) -> str:
+        """O que é: o nome do modelo, ou o que a estrutura do projeto leva."""
+        if self.item.projeto is not None:
+            return self.item.projeto.nome
+        return self.modelo.nome if self.modelo else self.item.modelo
+
+    @property
+    def descricao_medidas(self) -> str:
+        """Ex.: ``"Largura 1200 × Altura 1000 mm"`` ou ``"Vão 3000 × 2600 mm"``."""
+        if self.modelo is not None:
+            return self.modelo.descrever_medidas(self.item.medidas)
+        largura, altura = self.item.medidas.get("largura"), self.item.medidas.get("altura")
+        return f"Vão {largura} × {altura} mm" if largura and altura else "Projeto"
 
 
 @dataclass(frozen=True)
@@ -134,14 +153,26 @@ def _calcular_peca(peca: Peca, quantidade_item: int, regras: Regras) -> PecaCalc
 
 def calcular_item(item: ItemOrcamento, tabela: TabelaPrecos, regras: Regras) -> ResultadoItem:
     """Calcula peças, custos e preço de venda de um item."""
-    modelo = obter_modelo(item.modelo)
+    materiais = item.projeto
+    modelo = None if materiais is not None else obter_modelo(item.modelo)
     if item.quantidade < 1:
         raise ErroDeCalculo("A quantidade precisa ser pelo menos 1.")
-    composicao = modelo.compor(
-        item.medidas,
-        regras.ajustes_do_modelo(modelo.chave),
-        regras.composicao_do_modelo(modelo.chave),
-    )
+    if materiais is not None:
+        composicao = Composicao(materiais.pecas, materiais.perfis, materiais.ferragens)
+        aluminio_mm = dict(materiais.aluminio_mm)
+        sufixo = " (barras inteiras)" if materiais.aluminio == "barra" else ""
+    else:
+        composicao = modelo.compor(
+            item.medidas,
+            regras.ajustes_do_modelo(modelo.chave),
+            regras.composicao_do_modelo(modelo.chave),
+        )
+        aluminio_mm = {}
+        for trecho in composicao.perfis:
+            aluminio_mm[trecho.perfil] = (
+                aluminio_mm.get(trecho.perfil, 0) + trecho.comprimento_mm * trecho.quantidade
+            )
+        sufixo = ""
     quantidade = item.quantidade
 
     pecas = tuple(_calcular_peca(peca, quantidade, regras) for peca in composicao.pecas)
@@ -163,26 +194,23 @@ def calcular_item(item: ItemOrcamento, tabela: TabelaPrecos, regras: Regras) -> 
         )
     )
 
-    # 2) Alumínio, somando os trechos de cada perfil
+    # 2) Alumínio: os milímetros de cada perfil (de um item) vezes a quantidade
     perfis = tuple(
         TrechoPerfil(t.perfil, t.descricao, t.comprimento_mm, t.quantidade * quantidade)
         for t in composicao.perfis
     )
-    milimetros_por_perfil: dict[str, int] = {}
-    for trecho in perfis:
-        milimetros_por_perfil[trecho.perfil] = (
-            milimetros_por_perfil.get(trecho.perfil, 0) + trecho.comprimento_mm * trecho.quantidade
-        )
     custo_aluminio = ZERO
-    for perfil, total_mm in milimetros_por_perfil.items():
+    for perfil, total_mm in aluminio_mm.items():
+        if total_mm <= 0:
+            continue
         preco_metro = tabela.preco_aluminio(perfil, item.acabamento)
-        comprimento = metros(total_mm)
+        comprimento = metros(total_mm * quantidade)
         custo = dinheiro(comprimento * preco_metro)
         custo_aluminio += custo
         linhas.append(
             LinhaCusto(
                 "Alumínio",
-                f"{tabela.nome_perfil(perfil)} {item.acabamento.lower()}",
+                f"{tabela.nome_perfil(perfil)} {item.acabamento.lower()}{sufixo}",
                 comprimento,
                 "m",
                 preco_metro,

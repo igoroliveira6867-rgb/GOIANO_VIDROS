@@ -18,6 +18,14 @@ Trilho preso só nas pontas (bandeira em cima, sem laje para parafusar): o
 trilho vira uma viga entre as paredes. Confere a flecha (quanto ele desce no
 meio: até vão/500 e no máximo 4 mm), a tensão no alumínio e os parafusos das
 pontas, que seguram todo o peso.
+
+Bandeira com tubo 5 × 5 cm embaixo (junção "tubo"): o tubo vai de parede a
+parede, apoiado nas paredes e em cima dos vidros fixos. Em cada trecho sem
+vidro fixo embaixo (portas, janelas) ele é uma viga com o peso da bandeira, das
+folhas penduradas no trilho preso nele e o dele: mesma conta de flecha e tensão.
+
+``calcular_projeto`` calcula todas as estruturas do projeto e, se o alumínio é
+comprado em barra, faz um plano de corte só com os pedaços de todas elas.
 """
 
 from __future__ import annotations
@@ -30,11 +38,13 @@ from itertools import product
 from motor.composicao import ComposicaoModelo
 from motor.corte import PlanoDeCorte, otimizar_corte
 from motor.erros import ErroDeCalculo
-from motor.estrutura.projeto import Estrutura, Modulo
+from motor.estrutura.projeto import Estrutura, Modulo, PerfilManual, Projeto
 from motor.estrutura.tipos import (
     GRAVIDADE,
     MODULO_ELASTICIDADE_ALUMINIO,
+    PERFIS_TRILHO,
     PESO_VIDRO_KG_M2_POR_MM,
+    TUBO_BANDEIRA,
     Parametros,
     PerfilTrilho,
     Substrato,
@@ -55,7 +65,19 @@ PISO = Substrato("piso", "Piso", "bucha 6 + parafuso 4,2 × 40 (ou cola PU)", 50
 VIDRO_BANDEIRA = Substrato(
     "vidro", "Vidro da bandeira", "parafuso passante com bucha de nylon (furo no vidro)", 100
 )
+TUBO = Substrato(
+    "tubo", "Tubo 5 × 5 da bandeira", "parafuso autobrocante 4,2 × 16", 30, curto="Tubo 5 × 5"
+)
 TENSAO_VIDRO_TEMPERADO = 40  # N/mm², admissível para o vidro da bandeira como viga
+ALTURA_MINIMA_BANDEIRA_COM_TUBO = 200
+
+# Onde fica cada beirada (para os perfis arrastados).
+NOMES_LADO_PERFIL = {
+    "cima": "em cima",
+    "baixo": "embaixo",
+    "esquerda": "na lateral esquerda",
+    "direita": "na lateral direita",
+}
 
 LARGURA_MAXIMA_VAO = 20_000
 ALTURA_MAXIMA_VAO = 6_000
@@ -131,7 +153,32 @@ class ItemLista:
     descricao: str
     quantidade: int
     comprimento: int = 0  # mm (perfis)
-    perfil: str = ""  # chave do perfil (para juntar no plano de corte)
+    perfil: str = ""  # chave do perfil (preço e plano de corte)
+    ferragem: str = ""  # chave da ferragem (preço)
+    vias: int = 1  # trilho Light Holder: uma via por folha (o preço é por via)
+    manual: bool = False  # arrastado para o desenho
+
+    @property
+    def total_mm(self) -> int:
+        """Comprimento × quantidade × vias (o que se paga no kit)."""
+        return self.comprimento * self.quantidade * self.vias
+
+
+@dataclass(frozen=True)
+class PerfilColocado:
+    """Perfil arrastado para uma beirada: onde fica no desenho."""
+
+    etiqueta: str  # A1, A2...
+    perfil: str
+    descricao: str
+    modulo: int  # -1 = bandeira
+    lado: str
+    x: int
+    y: int
+    comprimento: int  # medida de corte (com o ajuste)
+    tamanho: int  # tamanho da beirada no desenho
+    vertical: bool
+    posicao: int = 0  # índice em ``Modulo.perfis`` (ou ``Bandeira.perfis``)
 
 
 @dataclass(frozen=True)
@@ -192,7 +239,8 @@ class ResultadoEstrutura:
     fixacoes: list[Fixacao] = field(default_factory=list)
     verificacoes: list[Verificacao] = field(default_factory=list)
     avisos: list[Aviso] = field(default_factory=list)
-    planos_de_corte: list[PlanoDeCorte] = field(default_factory=list)  # se otimizar em barras
+    perfis_colocados: list[PerfilColocado] = field(default_factory=list)  # arrastados
+    conectores: list[tuple[int, int]] = field(default_factory=list)  # ferragens da bandeira
 
     @property
     def area_total_m2(self) -> float:
@@ -452,12 +500,16 @@ class _Calculo:
         self.cima = obter_substrato(estrutura.fixacao_cima)
         self.lateral = obter_substrato(estrutura.fixacao_lateral)
         self.altura_bandeira = estrutura.bandeira.altura if estrutura.bandeira else 0
+        self.juncao = estrutura.bandeira.juncao if estrutura.bandeira else ""
+        # O tubo da junção ocupa a parte de baixo da bandeira.
+        self.altura_tubo = TUBO_BANDEIRA.altura_mm if self.juncao == "tubo" else 0
         self.r = ResultadoEstrutura(
             estrutura, self.p, altura_modulos=estrutura.altura - self.altura_bandeira
         )
         self.folhas_moveis: dict[int, list[FolhaMovel]] = {}
         self.perfis: list[ItemLista] = []
-        self.ferragens: dict[str, int] = {}
+        self.ferragens: dict[str, int] = {}  # chave da ferragem -> quantidade
+        self.larguras: list[int] = []
 
     # ---- entrada ------------------------------------------------------------
     def validar(self) -> None:
@@ -470,11 +522,6 @@ class _Calculo:
             raise ErroDeCalculo(f"Altura do vão: use de 300 a {ALTURA_MAXIMA_VAO} mm (ex.: 2100).")
         if e.espessura <= 0:
             raise ErroDeCalculo("Escolha a espessura do vidro.")
-        if e.corte_aluminio == "barras":
-            if e.barra_mm < 500:
-                raise ErroDeCalculo("A barra de alumínio precisa ter pelo menos 500 mm.")
-            if not 0 <= e.serra_mm <= 20:
-                raise ErroDeCalculo("O corte da serra vai de 0 a 20 mm.")
         for indice, modulo in enumerate(e.modulos):
             if modulo.transpasse is not None and not 0 <= modulo.transpasse <= 500:
                 raise ErroDeCalculo(f"Peça {indice + 1}: o transpasse vai de 0 a 500 mm.")
@@ -484,6 +531,12 @@ class _Calculo:
             if e.altura - e.bandeira.altura < 400:
                 raise ErroDeCalculo(
                     "A bandeira está alta demais: sobram menos de 400 mm para as portas."
+                )
+            if self.juncao == "tubo" and e.bandeira.altura < ALTURA_MINIMA_BANDEIRA_COM_TUBO:
+                raise ErroDeCalculo(
+                    f"Com o tubo 5 × 5, a bandeira precisa de pelo menos "
+                    f"{ALTURA_MINIMA_BANDEIRA_COM_TUBO} mm (o tubo ocupa "
+                    f"{TUBO_BANDEIRA.altura_mm} mm dela)."
                 )
 
     def ajustes_do(self, chave: str) -> dict[str, int]:
@@ -500,9 +553,7 @@ class _Calculo:
         return self.composicoes.get(chave) or CATALOGO[chave].composicao
 
     def nome_perfil(self, chave: str, descricao: str = "") -> str:
-        if self.tabela and (chave in PERFIS or chave in self.tabela.nomes_perfis):
-            return self.tabela.nome_perfil(chave)
-        return PERFIS.get(chave) or descricao or chave
+        return nome_do_perfil(chave, self.tabela, descricao)
 
     def nome_ferragem(self, chave: str) -> str:
         return self.tabela.nome_ferragem(chave) if self.tabela else nome_ferragem(chave)
@@ -511,6 +562,7 @@ class _Calculo:
     def calcular(self) -> ResultadoEstrutura:
         self.validar()
         larguras, aviso = distribuir_larguras(self.e.largura, self.e.modulos)
+        self.larguras = larguras
         if aviso:
             self.r.avisos.append(Aviso("erro", aviso))
         if not self.e.modulos:
@@ -533,6 +585,7 @@ class _Calculo:
             x += largura
         if self.e.bandeira:
             self._bandeira()
+        self._perfis_arrastados()
         self._agrupar_pecas()
         self._listas()
         self._fixacoes()
@@ -560,6 +613,8 @@ class _Calculo:
     def _apoio(self, modulo: Modulo) -> str:
         if not modulo.tipo_modulo.correr:
             return ""
+        if self.juncao == "tubo" and modulo.apoio in ("auto", "bandeira", "tubo"):
+            return "tubo"  # o tubo fica entre a bandeira e o trilho
         if modulo.apoio == "bandeira" and not self.e.bandeira:
             return "teto"
         if modulo.apoio in ("teto", "pontas", "bandeira"):
@@ -569,15 +624,27 @@ class _Calculo:
     def _painel(self, **dados) -> None:
         self.r.paineis.append(Painel(espessura=self.e.espessura, **dados))
 
-    def _ferragem(self, nome: str, quantidade: int) -> None:
+    def _ferragem(self, chave: str, quantidade: int) -> None:
         if quantidade > 0:
-            self.ferragens[nome] = self.ferragens.get(nome, 0) + quantidade
+            self.ferragens[chave] = self.ferragens.get(chave, 0) + quantidade
 
     def _perfil(
-        self, descricao: str, comprimento: int, quantidade: int = 1, perfil: str = ""
+        self,
+        descricao: str,
+        comprimento: int,
+        quantidade: int = 1,
+        perfil: str = "",
+        vias: int = 1,
+        manual: bool = False,
     ) -> None:
+        """Um perfil da lista. Os automáticos ficam de fora se a pessoa escolheu
+        "só os que eu arrastar"."""
+        if not manual and self.e.aluminio == "manual":
+            return
         if comprimento > 0 and quantidade > 0:
-            self.perfis.append(ItemLista(descricao, quantidade, comprimento, perfil))
+            self.perfis.append(
+                ItemLista(descricao, quantidade, comprimento, perfil, vias=vias, manual=manual)
+            )
 
     def _modulo(self, indice: int, modulo: Modulo, x: int, largura: int) -> None:
         tipo = modulo.tipo_modulo
@@ -610,8 +677,15 @@ class _Calculo:
                 papel="fixo",
             )
         self._perfil("Perfil U de piso (vidro fixo)", largura, perfil="perfil_u")
-        cima = "Perfil U de junção com a bandeira" if self.e.bandeira else "Perfil U de cima"
-        self._perfil(f"{cima} (vidro fixo)", largura, perfil="perfil_u")
+        if not self.e.bandeira:
+            self._perfil("Perfil U de cima (vidro fixo)", largura, perfil="perfil_u")
+        elif self.juncao == "tubo":
+            self._perfil("Perfil U de cima (vidro fixo, preso no tubo)", largura, perfil="perfil_u")
+        elif self.juncao == "perfil_u":
+            self._perfil(
+                "Perfil U de junção com a bandeira (vidro fixo)", largura, perfil="perfil_u"
+            )
+        # junção "ferragens": o vidro fixo prende na bandeira pelos conectores (_bandeira)
 
     def _correr_kit(self, indice: int, modulo: Modulo, x: int, largura: int, altura: int) -> None:
         tipo = modulo.tipo_modulo
@@ -673,7 +747,7 @@ class _Calculo:
             descricao = trecho.descricao or self.nome_perfil(trecho.perfil)
             self._perfil(descricao, trecho.comprimento_mm, trecho.quantidade, trecho.perfil)
         for uso in composicao.ferragens:
-            self._ferragem(self.nome_ferragem(uso.ferragem), uso.quantidade)
+            self._ferragem(uso.ferragem, uso.quantidade)
 
     def _light_holder(self, indice: int, modulo: Modulo, x: int, largura: int, altura: int):
         tipo = modulo.tipo_modulo
@@ -698,17 +772,19 @@ class _Calculo:
             )  # fmt: skip
             folhas.append(FolhaMovel(folha, peso, 0, largura - folha, x_fechada=posicao))
         self.folhas_moveis[indice] = folhas
-        self._perfil(f"Trilho superior Light Holder ({n} vias)", largura, perfil=f"lh_cima_{n}")
         self._perfil(
-            f"Trilho inferior Light Holder 7 mm ({n} vias)", largura, perfil=f"lh_baixo_{n}"
+            f"Trilho superior Light Holder ({n} vias)", largura, perfil="lh_superior", vias=n
+        )
+        self._perfil(
+            f"Trilho inferior Light Holder 7 mm ({n} vias)", largura, perfil="lh_inferior", vias=n
         )
         self._perfil(
             "Leito Light Holder para vidro (embaixo de cada folha)", folha, n, perfil="lh_leito"
         )
-        self._ferragem("Rodízio Light Holder", 2 * n)
-        self._ferragem("Guia superior (holder) da folha", 2 * n)
-        self._ferragem("Puxador", max(1, n // 2))
-        self._ferragem("Fechadura de porta de correr", 1)
+        self._ferragem("rodizio_lh", 2 * n)
+        self._ferragem("guia_lh", 2 * n)
+        self._ferragem("puxador", max(1, n // 2))
+        self._ferragem("fechadura_correr", 1)
 
     def _pivotante(self, indice: int, modulo: Modulo, x: int, largura: int, altura: int) -> None:
         tipo = modulo.tipo_modulo
@@ -733,8 +809,9 @@ class _Calculo:
         bandeira = self.e.bandeira
         p = valores_bandeira(self.ajustes_do("bandeira"))
         folga, junta = p["folga"], p["junta"]
-        base = self.r.altura_modulos
-        alto = bandeira.altura - folga
+        base = self.r.altura_modulos + self.altura_tubo  # com tubo, o vidro fica em cima dele
+        faixa = bandeira.altura - self.altura_tubo
+        alto = faixa - folga
         y = base + folga // 2
         trechos: list[tuple[int, int]] = []
         if bandeira.divisoes <= 0 and self.r.modulos:
@@ -762,7 +839,81 @@ class _Calculo:
                 furacao="furos na beirada de baixo para prender o trilho" if embaixo else "",
             )  # fmt: skip
         self._perfil("Perfil U de cima (bandeira)", self.e.largura, perfil="perfil_u")
-        self._perfil("Perfil U das laterais (bandeira)", bandeira.altura, 2, perfil="perfil_u")
+        self._perfil("Perfil U das laterais (bandeira)", faixa, 2, perfil="perfil_u")
+        if self.juncao == "tubo":
+            self._perfil(
+                "Tubo 5 × 5 cm entre a bandeira e as peças de baixo",
+                self.e.largura,
+                perfil="tubo_50x50",
+            )
+            self._perfil(
+                "Perfil U de baixo da bandeira (em cima do tubo)", self.e.largura, perfil="perfil_u"
+            )
+        elif self.juncao == "ferragens":
+            self._conectores()
+
+    def _conectores(self) -> None:
+        """Ferragens que prendem cada vidro fixo de baixo na bandeira."""
+        bandeira = self.e.bandeira
+        fixos = {m.indice for m in self.r.modulos if m.tipo.chave == "fixo"}
+        for painel in self.r.paineis:
+            if painel.modulo not in fixos:
+                continue
+            n = bandeira.ferragens_por_vidro or quantos_conectores(painel.largura)
+            borda = min(100, painel.largura // 5)
+            if n == 1:
+                posicoes = [painel.largura // 2]
+            else:
+                passo = (painel.largura - 2 * borda) / (n - 1)
+                posicoes = [round(borda + i * passo) for i in range(n)]
+            for posicao in posicoes:
+                self.r.conectores.append((painel.x + posicao, self.r.altura_modulos))
+            self._ferragem(bandeira.ferragem, n)
+
+    def _perfis_arrastados(self) -> None:
+        """Perfis que a pessoa arrastou para as beiradas das peças e da bandeira."""
+        e = self.e
+        altura = self.r.altura_modulos
+        beiradas: list[tuple[int, int, PerfilManual, tuple[int, int, int, bool], str]] = []
+        x = 0
+        for indice, (modulo, largura) in enumerate(zip(e.modulos, self.larguras, strict=True)):
+            for posicao, manual in enumerate(modulo.perfis):
+                beirada = _beirada(manual.lado, x, 0, largura, altura)
+                onde = f"{NOMES_LADO_PERFIL[manual.lado]} da peça {indice + 1}"
+                beiradas.append((indice, posicao, manual, beirada, onde))
+            x += largura
+        if e.bandeira:
+            base = altura + self.altura_tubo
+            for posicao, manual in enumerate(e.bandeira.perfis):
+                beirada = _beirada(manual.lado, 0, base, e.largura, e.altura - base)
+                onde = f"{NOMES_LADO_PERFIL[manual.lado]} da bandeira"
+                beiradas.append((-1, posicao, manual, beirada, onde))
+        numero_perfil = 0
+        for indice, posicao, manual, (x0, y0, tamanho, vertical), onde in beiradas:
+            comprimento = tamanho + manual.ajuste_mm
+            if comprimento <= 0:
+                continue
+            numero_perfil += 1
+            etiqueta = f"A{numero_perfil}"
+            descricao = f"{self.nome_perfil(manual.perfil)} {onde}"
+            self._perfil(
+                f"{etiqueta} · {descricao}", comprimento, perfil=manual.perfil, manual=True
+            )
+            self.r.perfis_colocados.append(
+                PerfilColocado(
+                    etiqueta,
+                    manual.perfil,
+                    descricao,
+                    indice,
+                    manual.lado,
+                    x0,
+                    y0,
+                    comprimento,
+                    tamanho,
+                    vertical,
+                    posicao,
+                )  # fmt: skip
+            )
 
     # ---- listas ---------------------------------------------------------------
     def _agrupar_pecas(self) -> None:
@@ -781,34 +932,17 @@ class _Calculo:
                 self.r.paineis[i] = Painel(**{**painel.__dict__, "codigo": codigo})
 
     def _listas(self) -> None:
-        juntos: dict[tuple[str, int, str], int] = {}
+        juntos: dict[tuple[str, int, str, int, bool], int] = {}
         for item in self.perfis:
-            chave = (item.descricao, item.comprimento, item.perfil)
+            chave = (item.descricao, item.comprimento, item.perfil, item.vias, item.manual)
             juntos[chave] = juntos.get(chave, 0) + item.quantidade
-        self.r.perfis = [ItemLista(d, q, c, p) for (d, c, p), q in juntos.items()]
-        self.r.ferragens = [ItemLista(nome, q) for nome, q in self.ferragens.items()]
-        if self.e.corte_aluminio == "barras":
-            self._planos_de_corte()
-
-    def _planos_de_corte(self) -> None:
-        """Junta os pedaços de cada perfil e calcula as barras (otimização do corte)."""
-        grupos: dict[str, tuple[str, list[int]]] = {}
-        for item in self.r.perfis:
-            chave = item.perfil or item.descricao
-            nome = self.nome_perfil(item.perfil, item.descricao) if item.perfil else item.descricao
-            grupos.setdefault(chave, (nome, []))[1].extend([item.comprimento] * item.quantidade)
-        for nome, pedacos in grupos.values():
-            plano = otimizar_corte(nome, pedacos, self.e.barra_mm, self.e.serra_mm)
-            self.r.planos_de_corte.append(plano)
-            if plano.maiores_que_a_barra:
-                maiores = ", ".join(f"{m} mm" for m in plano.maiores_que_a_barra)
-                self.r.avisos.append(
-                    Aviso(
-                        "atencao",
-                        f"{nome}: {maiores} passa da barra de {self.e.barra_mm} mm. "
-                        "Use barra maior ou emende.",
-                    )
-                )
+        self.r.perfis = [
+            ItemLista(d, q, c, p, vias=v, manual=m) for (d, c, p, v, m), q in juntos.items()
+        ]
+        self.r.ferragens = [
+            ItemLista(self.nome_ferragem(chave), q, ferragem=chave)
+            for chave, q in self.ferragens.items()
+        ]
 
     # ---- parafusos e verificações ----------------------------------------------
     def _fixacoes(self) -> None:
@@ -817,15 +951,21 @@ class _Calculo:
             if m.tipo.correr:
                 if m.apoio == "teto":
                     self._trilho_no_teto(m)
+                elif m.apoio == "tubo":
+                    self._trilho_no_teto(m, TUBO, "Trilho de cima (no tubo)", "no tubo")
                 else:
                     self._trilho_suspenso(m)
             elif m.tipo.chave == "pivotante":
                 self._pivo(m)
             elif not self.e.bandeira:
                 self._perfil_de_cima(m)
+            elif self.juncao == "tubo":
+                self._perfil_de_cima(m, TUBO, "Perfil U de cima (no tubo)")
             self._piso(m)
         self._laterais()
         if self.e.bandeira:
+            if self.juncao == "tubo":
+                self._tubo_da_bandeira()
             self._fixacao_bandeira()
 
     def _capacidade(self, substrato: Substrato) -> float:
@@ -842,10 +982,19 @@ class _Calculo:
             )
         if substrato.chave == "tijolo_furado":
             return "Use bucha química ou chumbador, ou prenda o trilho numa travessa/viga."
+        if substrato.chave == "tubo":
+            return "Use parafusos mais fortes (ou passantes) no tubo, ou prenda o trilho no teto."
         return "Use bucha 10 ou chumbador, ou prenda o trilho numa travessa/viga."
 
-    def _trilho_no_teto(self, m: ModuloCalculado) -> None:
-        p, substrato = self.p, self.cima
+    def _trilho_no_teto(
+        self,
+        m: ModuloCalculado,
+        substrato: Substrato | None = None,
+        local: str = "Trilho de cima",
+        onde: str = "",
+    ) -> None:
+        """Trilho parafusado em cima: no teto/verga ou no tubo da bandeira."""
+        p, substrato = self.p, substrato or self.cima
         capacidade = self._capacidade(substrato)
         folhas = self.folhas_moveis.get(m.indice, [])
         paineis = self.r.paineis_do_modulo(m.indice)
@@ -932,7 +1081,7 @@ class _Calculo:
             linhas.append(f"Entre os parafusos o trilho desce no máximo {numero(flecha, 2)} mm.")
         self.r.fixacoes.append(
             Fixacao(
-                "Trilho de cima",
+                local,
                 m.indice,
                 substrato,
                 n,
@@ -946,10 +1095,10 @@ class _Calculo:
                 motivo,
             )  # fmt: skip
         )
-        onde = substrato.nome.split(" (")[0].split(" ou ")[0].lower()
-        resumo = f"{n} parafusos a cada {centimetros(passo)} no {onde}"
+        onde = onde or f"no {substrato.nome.split(' (')[0].split(' ou ')[0].lower()}"
+        resumo = f"{n} parafusos a cada {centimetros(passo)} {onde}"
         if not passa:
-            resumo = f"NÃO PASSA no {onde}: troque a fixação"
+            resumo = f"NÃO PASSA {onde}: troque a fixação"
         self.r.verificacoes.append(
             Verificacao(
                 self._titulo(m, "Trilho de cima"), situacao, resumo, tuple(linhas), m.indice
@@ -1169,7 +1318,13 @@ class _Calculo:
             f"segura {numero(horizontal)} kgf para o lado (peso × {numero(braco, 0)} mm ÷ "
             f"{numero(porta.altura, 0)} mm).",
         ]
-        if self.e.bandeira:
+        if self.e.bandeira and self.juncao == "tubo":
+            linhas.append(
+                "A placa do pivô de cima vai presa no tubo 5 × 5 da bandeira: ele recebe "
+                "essa força para o lado."
+            )
+            n = 0
+        elif self.e.bandeira:
             linhas.append(
                 "Com bandeira, o pivô de cima vai numa travessa ou na ferragem da bandeira: "
                 "ela tem que aguentar essa força."
@@ -1212,13 +1367,18 @@ class _Calculo:
             Verificacao(self._titulo(m, "Pivô"), situacao, resumo, tuple(linhas), m.indice)
         )
 
-    def _perfil_de_cima(self, m: ModuloCalculado) -> None:
+    def _perfil_de_cima(
+        self,
+        m: ModuloCalculado,
+        substrato: Substrato | None = None,
+        local: str = "Perfil U de cima",
+    ) -> None:
         """Perfil U de cima do vidro fixo: só vento/empurrão (o peso fica no piso)."""
-        p, substrato = self.p, self.cima
+        p, substrato = self.p, substrato or self.cima
         n, passo, posicoes = distribuir_parafusos(m.largura, p.espacamento_cima, p.borda_trilho)
         self.r.fixacoes.append(
             Fixacao(
-                "Perfil U de cima",
+                local,
                 m.indice,
                 substrato,
                 n,
@@ -1322,10 +1482,194 @@ class _Calculo:
                 )
             )
 
+    def _apoio_no_fixo(self, x: int) -> str:
+        for m in self.r.modulos:
+            if m.tipo.chave == "fixo" and x in (m.x, m.x + m.largura):
+                return f"o vidro fixo da peça {m.indice + 1}"
+        return "o vidro fixo"
+
+    def _tubo_da_bandeira(self) -> None:
+        """Tubo 5 × 5 entre a bandeira e as peças de baixo: viga de parede a parede.
+
+        Apoia nas paredes e em cima dos vidros fixos (o peso desce pelo vidro até o
+        piso). Cada trecho sem vidro fixo embaixo é uma viga apoiada nas pontas, com
+        o peso da bandeira, das folhas penduradas no trilho preso nele e o dele.
+        """
+        p, tubo = self.p, TUBO_BANDEIRA
+        largura = self.e.largura
+        base = self.r.altura_modulos
+        ei = MODULO_ELASTICIDADE_ALUMINIO * tubo.inercia_cm4 * 1e4
+        modulo_resistente = tubo.modulo_cm3 * 1e3
+        q_tubo = tubo.peso_kg_m / 1000  # kgf por mm
+        q_trilho = PERFIS_TRILHO["kit"].peso_kg_m / 1000
+        sobre = (
+            f"{tubo.nome.lower()} (I = {numero(tubo.inercia_cm4)} cm⁴, "
+            f"W = {numero(tubo.modulo_cm3, 2)} cm³)"
+        )
+        # Trechos sem apoio embaixo: tudo o que não está em cima de vidro fixo.
+        trechos: list[tuple[int, int]] = []
+        x = 0
+        for m in sorted((m for m in self.r.modulos if m.tipo.chave == "fixo"), key=lambda m: m.x):
+            if m.x - x >= 50:
+                trechos.append((x, m.x))
+            x = max(x, m.x + m.largura)
+        if largura - x >= 50:
+            trechos.append((x, largura))
+        reacoes = {"esquerda": 0.0, "direita": 0.0}
+        if not trechos:
+            self.r.verificacoes.append(
+                Verificacao(
+                    "Tubo 5 × 5 da bandeira",
+                    OK,
+                    "Apoiado nos vidros fixos",
+                    (
+                        f"O {sobre} fica em cima dos vidros fixos: o peso da bandeira desce pelo "
+                        "vidro até o piso (use calço de apoio no perfil U).",
+                    ),
+                )
+            )
+        for inicio, fim in trechos:
+            vao = fim - inicio
+            dentro = [
+                m
+                for m in self.r.modulos
+                if m.tipo.chave != "fixo" and m.x < fim and m.x + m.largura > inicio
+            ]
+            peso_bandeira = self._peso_bandeira_sobre(inicio, vao)
+            com_trilho = sum(
+                min(fim, m.x + m.largura) - max(inicio, m.x) for m in dentro if m.apoio == "tubo"
+            )
+            q = q_tubo + q_trilho * com_trilho / vao + peso_bandeira / vao
+            por_modulo: list[list[list[tuple[float, float]]]] = []
+            penduradas: list[FolhaMovel] = []
+            for m in dentro:
+                folhas = self.folhas_moveis.get(m.indice, [])
+                if m.apoio == "tubo" and m.peso_em_cima and folhas:
+                    penduradas.extend(folhas)
+                    desloca = m.x - inicio
+                    por_modulo.append(
+                        [
+                            [(xc + desloca, carga) for xc, carga in cargas]
+                            for cargas in configuracoes_de_carga(folhas, p.distancia_roldana)
+                        ]
+                    )
+            configuracoes = _combinar(por_modulo)
+            flecha = max(flecha_viga_apoiada(vao, c, q, ei) for c in configuracoes)
+            momento = max(momento_maximo(vao, c, q) for c in configuracoes)
+            tensao = momento * GRAVIDADE / modulo_resistente
+            if inicio == 0:
+                reacoes["esquerda"] = (
+                    max(sum(c * (vao - xc) / vao for xc, c in cargas) for cargas in configuracoes)
+                    + q * vao / 2
+                )
+            if fim == largura:
+                reacoes["direita"] = (
+                    max(sum(c * xc / vao for xc, c in cargas) for cargas in configuracoes)
+                    + q * vao / 2
+                )
+            limite = min(vao / p.flecha_divisor, p.flecha_maxima)
+            onde_inicio = "a parede esquerda" if inicio == 0 else self._apoio_no_fixo(inicio)
+            onde_fim = "a parede direita" if fim == largura else self._apoio_no_fixo(fim)
+            linhas = [
+                f"Trecho de {numero(vao / 1000, 2)} m sem vidro fixo embaixo, entre "
+                f"{onde_inicio} e {onde_fim}: {sobre}.",
+                f"Bandeira em cima: {numero(peso_bandeira)} kg; o tubo pesa "
+                f"{numero(tubo.peso_kg_m, 2)} kg/m.",
+            ]
+            if penduradas:
+                linhas.append(
+                    f"Folhas penduradas no trilho preso no tubo: {len(penduradas)} × "
+                    f"{numero(penduradas[0].peso_kg)} kg (cada folha em 2 roldanas)."
+                )
+            linhas += [
+                f"Flecha (quanto desce no meio): {numero(flecha, 2 if flecha < 1 else 1)} mm; "
+                f"limite {numero(limite, 1)} mm (vão/{p.flecha_divisor}, no máximo "
+                f"{numero(p.flecha_maxima, 0)} mm).",
+                f"Tensão: {numero(tensao, 1)} N/mm²; limite {numero(p.tensao_aluminio, 0)} N/mm².",
+            ]
+            if inicio > 0 or fim < largura:
+                linhas.append(
+                    "Ponta em cima de vidro fixo: o peso desce pelo vidro até o piso (use calço "
+                    "de apoio no perfil U)."
+                )
+            situacao = OK
+            if flecha > limite or tensao > p.tensao_aluminio:
+                situacao = NAO_PASSA
+                fator = max(flecha / limite, tensao / p.tensao_aluminio)
+                linhas.append(
+                    f"Não passa: o tubo precisa ser uns {numero(fator, 1)}× mais forte (I de pelo "
+                    f"menos {numero(tubo.inercia_cm4 * fator, 0)} cm⁴). Ponha um vidro fixo ou "
+                    "uma coluna no meio, use um tubo maior ou prenda o trilho no teto."
+                )
+            elif flecha > 0.8 * limite:
+                situacao = ATENCAO
+                linhas.append("Passa no limite: confira o tubo no catálogo do fabricante.")
+            pecas = sorted(m.indice + 1 for m in dentro)
+            titulo = "Tubo 5 × 5 da bandeira"
+            if len(pecas) == 1:
+                titulo += f" – em cima da peça {pecas[0]}"
+            elif pecas:
+                titulo += f" – em cima das peças {pecas[0]} a {pecas[-1]}"
+            resumo = f"Desce {numero(flecha, 1)} mm (limite {numero(limite, 1)} mm)"
+            if situacao == NAO_PASSA:
+                resumo = f"NÃO PASSA: desce {numero(flecha, 1)} mm (limite {numero(limite, 1)} mm)"
+            self.r.verificacoes.append(Verificacao(titulo, situacao, resumo, tuple(linhas)))
+        # Pontas do tubo: presas nas paredes (cantoneira com parafusos na lateral)
+        capacidade = self._capacidade(self.lateral)
+        parede = self.lateral.nome.split(" (")[0].lower()
+        for lado, x in (("esquerda", 0), ("direita", largura)):
+            reacao = reacoes[lado]
+            n = max(2, math.ceil(p.fator_seguranca * reacao / capacidade - 1e-9))
+            situacao = OK if self.lateral.aguenta_peso and n <= 6 else NAO_PASSA
+            self.r.fixacoes.append(
+                Fixacao(
+                    f"Ponta {lado} do tubo",
+                    -1,
+                    self.lateral,
+                    n,
+                    30,
+                    15,
+                    x,
+                    base + 10 - 15 * (n - 1),
+                    30 * n,
+                    True,
+                    tuple(15 + 30 * i for i in range(n)),
+                    f"segura {numero(reacao)} kgf × {numero(p.fator_seguranca)}"
+                    if reacao
+                    else "prende o tubo na parede",
+                )  # fmt: skip
+            )
+            if reacao:
+                linhas_ponta = [
+                    f"Esta ponta segura até {numero(reacao)} kgf (peso do trecho junto da parede).",
+                    f"{n} parafusos × {numero(capacidade, 0)} kgf ≥ "
+                    f"{numero(p.fator_seguranca * reacao)} kgf (com o fator "
+                    f"{numero(p.fator_seguranca)}), numa cantoneira presa em {parede}.",
+                ]
+            else:
+                linhas_ponta = [
+                    "A ponta fica em cima de vidro fixo: na parede o tubo só precisa ficar preso "
+                    f"(cantoneira com {n} parafusos em {parede})."
+                ]
+            if situacao == NAO_PASSA:
+                linhas_ponta.append(
+                    "Muitos parafusos numa ponta só: use cantoneira com chumbador ou bucha "
+                    "química, ou ponha um apoio no meio."
+                )
+            self.r.verificacoes.append(
+                Verificacao(
+                    f"Ponta {lado} do tubo 5 × 5",
+                    situacao,
+                    f"{n} parafusos na parede ({parede})",
+                    tuple(linhas_ponta),
+                )
+            )
+
     def _fixacao_bandeira(self) -> None:
         p = self.p
         bandeira = self.e.bandeira
-        base = self.r.altura_modulos
+        base = self.r.altura_modulos + self.altura_tubo
+        faixa = bandeira.altura - self.altura_tubo
         peso = sum(pa.peso_kg for pa in self.r.paineis if pa.papel == "bandeira")
         # Em cima: perfil U no teto (só vento; o peso fica embaixo)
         n, passo, posicoes = distribuir_parafusos(
@@ -1356,21 +1700,27 @@ class _Calculo:
         resto = max(peso - sobre_trilhos, 0.0)
         capacidade = self._capacidade(self.lateral)
         linhas = [f"Bandeira: {numero(peso)} kg de vidro."]
-        if sobre_trilhos:
+        if self.juncao == "tubo":
+            resto = 0.0
+            linhas.append(
+                "O peso fica no tubo 5 × 5 embaixo dela (veja a conta do tubo): as laterais só "
+                "seguram o vento."
+            )
+        elif sobre_trilhos:
             linhas.append(
                 f"{numero(sobre_trilhos)} kg ficam em cima dos trilhos (contados nos trilhos)."
             )
         situacao = OK
         quantidades = []
-        borda = min(p.borda_lateral, bandeira.altura // 4)
+        borda = min(p.borda_lateral, faixa // 4)
         for lado, x in (("esquerda", 0), ("direita", self.e.largura)):
             carga = resto / 2 + self.carga_bandeira_lateral.get(lado, 0.0)
-            n, passo, posicoes = distribuir_parafusos(bandeira.altura, p.espacamento_lateral, borda)
+            n, passo, posicoes = distribuir_parafusos(faixa, p.espacamento_lateral, borda)
             pela_carga = math.ceil(p.fator_seguranca * carga / capacidade - 1e-9)
             motivo = f"espaçamento máximo de {centimetros(p.espacamento_lateral)}"
             if pela_carga > n:
                 n = pela_carga
-                posicoes = _posicoes_com_quantidade(bandeira.altura, n, borda)
+                posicoes = _posicoes_com_quantidade(faixa, n, borda)
                 passo = round((posicoes[-1] - posicoes[0]) / (n - 1))
                 motivo = f"pela carga ({numero(carga)} kgf × {numero(p.fator_seguranca)})"
                 if passo < 40:
@@ -1390,7 +1740,7 @@ class _Calculo:
                     borda,
                     x,
                     base,
-                    bandeira.altura,
+                    faixa,
                     True,
                     posicoes,
                     motivo,
@@ -1482,13 +1832,68 @@ class _Calculo:
             self.r.avisos.append(Aviso("info", f"Em cima: {self.cima.observacao}"))
 
 
+# ---------------------------------------------------------------------------
+# Ajudantes
+# ---------------------------------------------------------------------------
+
+
+def nome_do_perfil(chave: str, tabela: TabelaPrecos | None = None, descricao: str = "") -> str:
+    """Nome do perfil: o da tabela da empresa (perfis criados), o do aplicativo ou a descrição."""
+    if tabela and (chave in PERFIS or chave in tabela.nomes_perfis):
+        return tabela.nome_perfil(chave)
+    return PERFIS.get(chave) or descricao or chave
+
+
+def nome_com_vias(nome: str, vias: int) -> str:
+    """ "Trilho superior Light Holder (por via)" com 4 vias -> "... Light Holder 4 vias"."""
+    if vias <= 1:
+        return nome
+    return f"{nome.replace(' (por via)', '')} {vias} vias"
+
+
+def quantos_conectores(largura: int) -> int:
+    """Ferragens entre um vidro fixo e a bandeira: 2 até 1 m e mais 1 a cada metro."""
+    return 2 if largura <= 1000 else math.ceil(largura / 1000) + 1
+
+
+def _beirada(lado: str, x: int, y: int, largura: int, altura: int) -> tuple[int, int, int, bool]:
+    """Início (x, y), tamanho e se é em pé, da beirada de um retângulo."""
+    if lado == "cima":
+        return x, y + altura, largura, False
+    if lado == "baixo":
+        return x, y, largura, False
+    if lado == "esquerda":
+        return x, y, altura, True
+    return x + largura, y, altura, True
+
+
+def _amostra(itens: list, maximo: int) -> list:
+    if len(itens) <= maximo:
+        return itens
+    passo = (len(itens) - 1) / (maximo - 1)
+    return [itens[round(i * passo)] for i in range(maximo)]
+
+
+def _combinar(
+    por_modulo: list[list[list[tuple[float, float]]]], limite: int = 1500
+) -> list[list[tuple[float, float]]]:
+    """Posições das folhas de vários módulos juntas (todas, ou uma amostra de cada)."""
+    if not por_modulo:
+        return [[]]
+    maximo = max(2, int(limite ** (1 / len(por_modulo))))
+    reduzidas = [_amostra(configuracoes, maximo) for configuracoes in por_modulo]
+    return [
+        [carga for cargas in combinacao for carga in cargas] for combinacao in product(*reduzidas)
+    ]
+
+
 def calcular_estrutura(
     estrutura: Estrutura,
     ajustes_modelos: dict[str, dict[str, int]] | None = None,
     composicoes: dict[str, ComposicaoModelo] | None = None,
     tabela: TabelaPrecos | None = None,
 ) -> ResultadoEstrutura:
-    """Calcula vidros, perfis, ferragens, parafusos e verificações do projeto.
+    """Calcula vidros, perfis, ferragens, parafusos e verificações de uma estrutura.
 
     ``ajustes_modelos`` são as folgas da empresa (``Regras.ajustes_modelos``) e
     ``composicoes``, os perfis e ferragens que ela escolheu para cada modelo
@@ -1496,3 +1901,112 @@ def calcular_estrutura(
     ferragens criados pela empresa.
     """
     return _Calculo(estrutura, ajustes_modelos, composicoes, tabela).calcular()
+
+
+# ---------------------------------------------------------------------------
+# Projeto (várias estruturas) e plano de corte
+# ---------------------------------------------------------------------------
+
+
+def chave_de_corte(item: ItemLista) -> tuple[str, int]:
+    """Pedaços que saem da mesma barra: o mesmo perfil (e o mesmo número de vias)."""
+    return (item.perfil or item.descricao, item.vias)
+
+
+def planos_de_corte(
+    perfis: list[ItemLista], barra_mm: int, serra_mm: int, tabela: TabelaPrecos | None = None
+) -> tuple[list[PlanoDeCorte], list[Aviso]]:
+    """Junta os pedaços de cada perfil e calcula as barras (otimização do corte)."""
+    grupos: dict[tuple[str, int], tuple[str, list[int]]] = {}
+    for item in perfis:
+        nome = (
+            nome_do_perfil(item.perfil, tabela, item.descricao) if item.perfil else item.descricao
+        )
+        grupo = grupos.setdefault(chave_de_corte(item), (nome_com_vias(nome, item.vias), []))
+        grupo[1].extend([item.comprimento] * item.quantidade)
+    planos: list[PlanoDeCorte] = []
+    avisos: list[Aviso] = []
+    for nome, pedacos in grupos.values():
+        plano = otimizar_corte(nome, pedacos, barra_mm, serra_mm)
+        planos.append(plano)
+        if plano.maiores_que_a_barra:
+            maiores = ", ".join(f"{m} mm" for m in plano.maiores_que_a_barra)
+            avisos.append(
+                Aviso(
+                    "atencao",
+                    f"{nome}: {maiores} passa da barra de {barra_mm} mm. "
+                    "Use barra maior ou emende.",
+                )
+            )
+    return planos, avisos
+
+
+@dataclass
+class ResultadoProjeto:
+    projeto: Projeto
+    resultados: list[ResultadoEstrutura | None]  # None: a estrutura tem medida errada
+    erros: list[str]  # o erro de cada estrutura ("" = sem erro)
+    planos_de_corte: list[PlanoDeCorte] = field(default_factory=list)  # comprando em barra
+    avisos: list[Aviso] = field(default_factory=list)  # do plano de corte
+    erro_aluminio: str = ""  # barra ou serra com medida errada
+
+    @property
+    def validos(self) -> list[tuple[int, ResultadoEstrutura]]:
+        return [(i, r) for i, r in enumerate(self.resultados) if r is not None]
+
+    @property
+    def perfis(self) -> list[ItemLista]:
+        """Os perfis de todas as estruturas (para o plano de corte e o resumo)."""
+        return [item for _, r in self.validos for item in r.perfis]
+
+    @property
+    def situacao(self) -> str:
+        if any(self.erros):
+            return NAO_PASSA
+        pior = max((_GRAVIDADE_SITUACAO[r.situacao] for _, r in self.validos), default=0)
+        return next(chave for chave, valor in _GRAVIDADE_SITUACAO.items() if valor == pior)
+
+    def nome_da_estrutura(self, indice: int) -> str:
+        estrutura = self.projeto.estruturas[indice]
+        return f"Estrutura {indice + 1} ({estrutura.nome})"
+
+    def conferir(self) -> None:
+        """Dá erro se alguma estrutura (ou a barra) está com medida errada."""
+        for indice, erro in enumerate(self.erros):
+            if erro:
+                raise ErroDeCalculo(f"{self.nome_da_estrutura(indice)}: {erro}")
+        if self.erro_aluminio:
+            raise ErroDeCalculo(self.erro_aluminio)
+
+
+def calcular_projeto(
+    projeto: Projeto,
+    ajustes_modelos: dict[str, dict[str, int]] | None = None,
+    composicoes: dict[str, ComposicaoModelo] | None = None,
+    tabela: TabelaPrecos | None = None,
+) -> ResultadoProjeto:
+    """Calcula todas as estruturas e, comprando em barra, o plano de corte de todas juntas.
+
+    Não dá erro por causa de uma estrutura com medida errada: o erro fica em
+    ``ResultadoProjeto.erros`` (use ``conferir()`` antes da prancha ou do orçamento).
+    """
+    resultados: list[ResultadoEstrutura | None] = []
+    erros: list[str] = []
+    for estrutura in projeto.estruturas:
+        try:
+            resultados.append(calcular_estrutura(estrutura, ajustes_modelos, composicoes, tabela))
+            erros.append("")
+        except ErroDeCalculo as erro:
+            resultados.append(None)
+            erros.append(str(erro))
+    resultado = ResultadoProjeto(projeto, resultados, erros)
+    if projeto.corte_aluminio == "barras":
+        if projeto.barra_mm < 500:
+            resultado.erro_aluminio = "A barra de alumínio precisa ter pelo menos 500 mm."
+        elif not 0 <= projeto.serra_mm <= 20:
+            resultado.erro_aluminio = "O corte da serra vai de 0 a 20 mm."
+        else:
+            resultado.planos_de_corte, resultado.avisos = planos_de_corte(
+                resultado.perfis, projeto.barra_mm, projeto.serra_mm, tabela
+            )
+    return resultado
