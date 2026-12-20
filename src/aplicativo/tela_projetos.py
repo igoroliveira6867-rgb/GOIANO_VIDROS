@@ -1214,6 +1214,8 @@ class EditorProjeto:
         largura_px, altura_px = total * k, e.altura * k
         ox = esquerda + (largura_area - esquerda - direita - largura_px) / 2
         oy = cima
+        if not self._largo:  # celular: a altura acompanha o desenho, sem espaço vazio embaixo
+            altura_area = min(altura_area, cima + altura_px + baixo)
 
         def px(x: float) -> float:
             return ox + x * k
