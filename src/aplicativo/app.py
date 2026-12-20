@@ -16,7 +16,9 @@ from aplicativo.tela_atualizacao import Atualizador, gravar_busca_para_teste
 from aplicativo.tela_calcular import TelaCalcular
 from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
 from aplicativo.tela_precos import TelaPrecos
+from aplicativo.tela_projetos import EditorProjeto, TelaProjetos
 from motor import Empresa, Orcamento, Regras, TabelaPrecos
+from motor.estrutura import Estrutura
 
 PLATAFORMAS_DE_COMPUTADOR = (
     ft.PagePlatform.WINDOWS,
@@ -37,9 +39,16 @@ class AppGoiano:
         self.servico_compartilhar = ft.Share()
         self.servico_links = ft.UrlLauncher()
         self.servico_copiar = ft.Clipboard()
+        self.servico_arquivos = ft.FilePicker()
         self.atualizador = Atualizador(self)
 
-        self.telas = [TelaCalcular(self), TelaOrcamentos(self), TelaPrecos(self), TelaAjustes(self)]
+        self.telas = [
+            TelaCalcular(self),
+            TelaOrcamentos(self),
+            TelaProjetos(self),
+            TelaPrecos(self),
+            TelaAjustes(self),
+        ]
         self.aba_atual = 0
         self._ao_fechar: list[Callable[[], None] | None] = []
         self.conteudo = ft.Container(expand=True)
@@ -68,6 +77,11 @@ class AppGoiano:
                     icon=ft.Icons.RECEIPT_LONG_OUTLINED,
                     selected_icon=ft.Icons.RECEIPT_LONG,
                     label="Orçamentos",
+                ),
+                ft.NavigationBarDestination(
+                    icon=ft.Icons.ARCHITECTURE_OUTLINED,
+                    selected_icon=ft.Icons.ARCHITECTURE,
+                    label="Projetos",
                 ),
                 ft.NavigationBarDestination(
                     icon=ft.Icons.PRICE_CHANGE_OUTLINED,
@@ -166,6 +180,18 @@ class AppGoiano:
                 self.mostrar_aba(1)  # atualiza a lista
 
         self.abrir_view(editor.view(), ao_fechar)
+
+    def abrir_projeto(self, projeto: Estrutura) -> None:
+        """Abre o editor de arrastar e montar (no computador, com a janela maximizada)."""
+        editor = EditorProjeto(self, projeto)
+
+        def ao_fechar() -> None:
+            editor.ao_fechar()
+            if isinstance(self.telas[self.aba_atual], TelaProjetos):
+                self.mostrar_aba(self.aba_atual)  # atualiza a lista
+
+        self.abrir_view(editor.view(), ao_fechar)
+        editor.depois_de_abrir()
 
     # ---- dados ----------------------------------------------------------------
     def atualizar_tabela(self, tabela: TabelaPrecos) -> None:

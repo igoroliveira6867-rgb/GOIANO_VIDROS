@@ -5,7 +5,7 @@
 ; .github/workflows/instalador-windows.yml, logo depois do "flet build windows".
 ; Para montar à mão num computador com Windows e NSIS:
 ;   flet build windows
-;   makensis /DVERSAO=0.1.0 /DNOME_EXE=GoianoVidros.exe instalador\goiano_vidros.nsi
+;   makensis /DVERSAO=0.2.0 /DNOME_EXE=GoianoVidros.exe instalador\goiano_vidros.nsi
 ; O instalador sai na pasta dist\ (crie a pasta antes).
 ;
 ; Os orçamentos e preços não ficam na pasta do programa, e sim na pasta de
@@ -23,7 +23,7 @@ Unicode true
 ManifestDPIAware true
 
 !ifndef VERSAO
-  !define VERSAO "0.1.0"
+  !define VERSAO "0.2.0"
 !endif
 !ifndef NOME_EXE
   !define NOME_EXE "GoianoVidros.exe"

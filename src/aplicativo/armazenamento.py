@@ -6,7 +6,11 @@ Arquivos na pasta de dados:
 * ``regras.json``: regras de medida, pagamento e ajustes dos modelos;
 * ``empresa.json``: dados da empresa;
 * ``orcamentos.json``: todos os orçamentos salvos;
-* ``contador.json``: o último número de orçamento usado (números não se repetem).
+* ``contador.json``: o último número de orçamento usado (números não se repetem);
+* ``projetos.json``: os projetos montados na aba Projetos (estruturas de vidro).
+
+As pranchas em PDF vão para ``Documentos/Goiano Vidros/Pranchas`` no computador
+(ou para a pasta ``pranchas`` dentro da pasta de dados, se não houver Documentos).
 
 A pasta é, nesta ordem: a variável ``GOIANO_DADOS``; a pasta de dados que o
 Flet dá ao aplicativo instalado (``FLET_APP_STORAGE_DATA``); ou
@@ -23,12 +27,14 @@ from pathlib import Path
 from typing import Any
 
 from motor import Empresa, Orcamento, Regras, TabelaPrecos, tabela_exemplo
+from motor.estrutura import Estrutura
 
 ARQUIVO_PRECOS = "precos.json"
 ARQUIVO_REGRAS = "regras.json"
 ARQUIVO_EMPRESA = "empresa.json"
 ARQUIVO_ORCAMENTOS = "orcamentos.json"
 ARQUIVO_CONTADOR = "contador.json"
+ARQUIVO_PROJETOS = "projetos.json"
 
 
 def pasta_padrao() -> Path:
@@ -121,3 +127,36 @@ class Armazenamento:
     def excluir_orcamento(self, numero: int) -> None:
         restantes = [o for o in self.listar_orcamentos() if o.numero != numero]
         self._gravar_orcamentos(restantes)
+
+    # ---- projetos (estruturas) ------------------------------------------------
+    def listar_projetos(self) -> list[Estrutura]:
+        """Projetos do alterado mais recente para o mais antigo."""
+        dados = self._ler(ARQUIVO_PROJETOS) or []
+        projetos = [Estrutura.de_dict(item) for item in dados if isinstance(item, dict)]
+        return sorted(projetos, key=lambda p: p.alterado_em, reverse=True)
+
+    def salvar_projeto(self, projeto: Estrutura) -> None:
+        projeto.alterado_em = datetime.now().isoformat(timespec="seconds")
+        outros = [p for p in self.listar_projetos() if p.id != projeto.id]
+        self._gravar(ARQUIVO_PROJETOS, [p.para_dict() for p in [projeto, *outros]])
+
+    def excluir_projeto(self, id_projeto: str) -> None:
+        restantes = [p for p in self.listar_projetos() if p.id != id_projeto]
+        self._gravar(ARQUIVO_PROJETOS, [p.para_dict() for p in restantes])
+
+    def pasta_pranchas(self) -> Path:
+        """Onde salvar os PDFs: Documentos/Goiano Vidros/Pranchas, se existir."""
+        casa = Path.home()
+        for documentos in (
+            casa / "Documents",
+            casa / "Documentos",
+            casa / "OneDrive" / "Documents",
+            casa / "OneDrive" / "Documentos",
+        ):
+            if documentos.is_dir():
+                pasta = documentos / "Goiano Vidros" / "Pranchas"
+                break
+        else:
+            pasta = self.pasta / "pranchas"
+        pasta.mkdir(parents=True, exist_ok=True)
+        return pasta

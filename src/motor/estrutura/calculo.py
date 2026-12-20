@@ -1015,15 +1015,18 @@ class _Calculo:
                 self.carga_bandeira_lateral[lado] += reacao
                 continue  # entra nos parafusos das laterais da bandeira
             if not na_parede:
+                vizinho = self.r.modulos[m.indice - 1 if lado == "esquerda" else m.indice + 1]
                 self.r.verificacoes.append(
                     Verificacao(
                         titulo,
                         ATENCAO,
-                        f"Ponta no módulo vizinho: até {numero(reacao)} kgf",
+                        f"Ponta em cima do vizinho ({vizinho.tipo.nome.lower()}): até "
+                        f"{numero(reacao)} kgf",
                         (
-                            f"Esta ponta não encosta na parede e passa até {numero(reacao)} kgf "
-                            "para o módulo vizinho: use coluna, travessa ou ferragem que "
-                            "aguente essa carga.",
+                            f"Esta ponta do trilho não encosta na parede: até {numero(reacao)} kgf "
+                            f"descem pelo módulo vizinho ({vizinho.tipo.nome.lower()}) até o piso.",
+                            "Confira a junção: perfil H/travessa entre a bandeira e o vizinho, "
+                            "ou uma coluna, que aguente essa carga.",
                         ),
                         m.indice,
                     )

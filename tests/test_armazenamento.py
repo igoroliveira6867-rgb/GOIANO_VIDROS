@@ -52,3 +52,37 @@ def test_arquivo_estragado_nao_derruba_o_app(tmp_path):
     assert dados.listar_orcamentos() == []
     # O arquivo estragado é guardado com outro nome, para não perder nada.
     assert list(tmp_path.glob("orcamentos.corrompido-*.json"))
+
+
+def test_salva_lista_e_exclui_projetos(tmp_path):
+    from motor.estrutura import Bandeira, Estrutura, Modulo
+
+    dados = Armazenamento(tmp_path)
+    assert dados.listar_projetos() == []
+    porta = Estrutura(nome="Porta", modulos=[Modulo("correr_2f", largura=1500)])
+    loja = Estrutura(nome="Loja", bandeira=Bandeira(400), modulos=[Modulo("fixo")])
+    dados.salvar_projeto(porta)
+    dados.salvar_projeto(loja)
+    assert {p.nome for p in dados.listar_projetos()} == {"Porta", "Loja"}
+
+    porta.nome = "Porta da sala"
+    dados.salvar_projeto(porta)
+    projetos = dados.listar_projetos()
+    assert len(projetos) == 2
+    assert projetos[0].nome == "Porta da sala"  # o último salvo vem primeiro
+    assert projetos[0].modulos[0].largura == 1500
+
+    dados.excluir_projeto(porta.id)
+    assert [p.nome for p in dados.listar_projetos()] == ["Loja"]
+    assert Armazenamento(tmp_path).listar_projetos()[0].bandeira.altura == 400
+
+
+def test_pasta_das_pranchas(tmp_path, monkeypatch):
+    casa = tmp_path / "casa"
+    casa.mkdir()
+    monkeypatch.setattr("pathlib.Path.home", lambda: casa)
+    dados = Armazenamento(tmp_path / "dados")
+    assert dados.pasta_pranchas() == tmp_path / "dados" / "pranchas"  # sem Documentos
+    (casa / "Documents").mkdir()
+    pasta = dados.pasta_pranchas()
+    assert pasta == casa / "Documents" / "Goiano Vidros" / "Pranchas" and pasta.is_dir()

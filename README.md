@@ -4,16 +4,17 @@ Sistema da **Goiano Vidros**, vidraçaria que trabalha com **vidro temperado**. 
 
 | Parte | Para quem | O que faz |
 |---|---|---|
-| **Aplicativo de celular** (`src/aplicativo`) | Equipe da empresa | Calcula o orçamento na hora (m² de vidro, alumínio, ferragens, instalação), salva orçamentos, manda para o cliente no WhatsApp e gera o pedido para a temperadora |
+| **Aplicativo** (`src/aplicativo`), no celular e no computador | Equipe da empresa | Calcula o orçamento na hora (m² de vidro, alumínio, ferragens, instalação), salva orçamentos, manda para o cliente no WhatsApp, gera o pedido para a temperadora e monta projetos (estruturas) com prancha em PDF |
 | **Site** (`site_clientes`) | Clientes | Mostra os serviços e recebe pedidos de orçamento direto no WhatsApp da empresa |
 | **Motor de cálculo** (`src/motor`) | Usado pelos dois | Todas as contas, em Python puro e com testes |
 
 ## O aplicativo
 
-Quatro abas:
+Cinco abas:
 
 - **Calcular**: escolhe o modelo (janela, box, porta...), digita as medidas do vão em mm e o preço aparece na hora, com as medidas de corte de cada folha e a composição do preço.
 - **Orçamentos**: orçamentos salvos com cliente, itens, desconto, deslocamento e situação (em aberto, aprovado...). Botões para **enviar ao cliente pelo WhatsApp**, **compartilhar** e gerar o **pedido de vidro para a temperadora**. O **balanço** mostra custo, margem e lucro estimado (uso interno).
+- **Projetos**: monta a estrutura arrastando as peças para o vão (Light Holder, porta de correr 2 e 4 folhas, porta pivotante, janela 2 e 4 folhas, vidro fixo e bandeira). Mostra na hora os vidros com a medida de corte, **quantos parafusos vão no trilho de cima, nas laterais e no piso**, e confere se aguenta (peso das folhas, vento/empurrão, parede ou teto, flecha do trilho). O botão **Prancha (PDF)** gera a prancha com o desenho em escala, cotas, lista de corte, parafusos e a memória de cálculo. Feito para o computador (a janela abre maximizada), mas funciona no celular.
 - **Preços**: quanto a empresa paga no m² de cada vidro (cor × espessura), no metro de cada perfil de alumínio (por cor) e em cada ferragem. Mais a margem e o valor da instalação.
 - **Ajustes**: dados da empresa, arredondamento da temperadora, área mínima, desconto à vista, parcelas, validade e as folgas de cada modelo.
 
@@ -23,12 +24,26 @@ Quatro abas:
 Modelos já prontos: janela de correr 2 e 4 folhas, box frontal, box de canto, porta de correr 2 e 4 folhas, porta pivotante, porta de abrir, vidro fixo, guarda-corpo e peça avulsa.
 Como cada conta é feita: [docs/regras-de-calculo.md](docs/regras-de-calculo.md).
 
+### Projetos: como montar
+
+1. Aba **Projetos > Novo**. Em cima do desenho, digite a largura e a altura do vão e escolha a espessura do vidro.
+2. Arraste uma peça da lista da esquerda para dentro do vão (ou clique nela para pôr no fim). Soltando na metade esquerda ou direita de uma peça, a nova entra antes ou depois. Arraste uma peça do desenho para mudar de lugar.
+3. Clique numa peça do desenho para mudar a largura (vazio = divide sozinho), o número de folhas, o lado da folha que corre ou do pivô e onde o trilho de cima fica preso (teto, vidro da bandeira ou só nas pontas).
+4. À direita, escolha onde os parafusos entram (concreto, tijolo maciço, tijolo furado, madeira, metalon ou forro) e veja o resultado: parafusos (P1, P2...) e verificações em verde, laranja ou vermelho. Clique numa verificação para ver a conta.
+5. **Prancha (PDF)**: no computador salva em `Documentos/Goiano Vidros/Pranchas` e abre; no celular abre o compartilhar (WhatsApp, e-mail).
+
+Tudo é salvo sozinho. O botão **Desfazer** (a seta curva lá em cima, ao lado de Prancha) volta a última mudança.
+
+> ⚠️ Os números do projeto (carga de cada bucha, vento, flecha) são **valores de referência** para conferência na vidraçaria, não um cálculo de engenheiro. Dá para trocar em **Parâmetros do cálculo**. Confira sempre o catálogo do kit, das buchas e dos perfis.
+
 ## Estrutura
 
 ```
 src/
   main.py              entrada do aplicativo
   motor/               motor de cálculo (sem dependências)
+    estrutura/         projeto estrutural: vão, peças, parafusos, prancha
+    pdf.py             gerador de PDF próprio (sem dependências)
   aplicativo/          telas do aplicativo (Flet)
   assets/icon.png      ícone do aplicativo
 instalador/           instalador do Windows (NSIS)
@@ -119,7 +134,7 @@ O GitHub gera o instalador sozinho, numa máquina Windows, a cada envio que mexe
 2. No fim da página, em **Artifacts**, baixe `GoianoVidros-Instalador-<versão>`. Vem um .zip com o instalador dentro.
 3. Abra o `GoianoVidros-Instalador-<versão>.exe`. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo** (o instalador ainda não tem assinatura digital).
 
-Para ter um link direto de download, publique uma versão em **Releases** (**Draft a new release**, com a tag `v` + a versão do `pyproject.toml`, por exemplo `v0.1.0`): o instalador é anexado sozinho em uns 20 minutos.
+Para ter um link direto de download, publique uma versão em **Releases** (**Draft a new release**, com a tag `v` + a versão do `pyproject.toml`, por exemplo `v0.2.0`): o instalador é anexado sozinho em uns 20 minutos.
 
 O instalador não pede senha de administrador, cria o atalho no menu Iniciar e, se a pessoa quiser, na área de trabalho. Os arquivos do instalador ficam na pasta `instalador/`.
 
@@ -137,7 +152,7 @@ Também dá para instalar a versão nova por cima da antiga, baixando o instalad
 
 ### Onde ficam os dados
 
-Os preços, ajustes e orçamentos ficam salvos no próprio aparelho: no celular, dentro do aplicativo; no Windows, na pasta de dados do usuário (AppData), separada do programa, então atualizar não apaga nada. Rodando com `flet run`, ficam em `~/.goiano_vidros` (ou na pasta da variável `GOIANO_DADOS`).
+Os preços, ajustes, orçamentos e projetos ficam salvos no próprio aparelho: no celular, dentro do aplicativo; no Windows, na pasta de dados do usuário (AppData), separada do programa, então atualizar não apaga nada. Rodando com `flet run`, ficam em `~/.goiano_vidros` (ou na pasta da variável `GOIANO_DADOS`).
 
 ## Rodar o site
 
@@ -168,7 +183,8 @@ Os testes também rodam sozinhos no GitHub a cada envio (aba **Actions**).
 
 ## Próximos passos (ideias)
 
-- Orçamento em PDF com a logo, para mandar junto com a mensagem.
+- Orçamento em PDF com a logo (o gerador de PDF já existe, `src/motor/pdf.py`).
+- Projeto: transformar em orçamento com um clique; mais modelos (box, guarda-corpo, porta de abrir).
 - Backup dos orçamentos e preços (exportar e importar), e uso em mais de um celular.
 - Fotos e medidas da obra dentro do orçamento.
 - Galeria de trabalhos no site e publicação do site num domínio próprio.
