@@ -451,6 +451,7 @@ class EditorProjeto:
             self._cartao(self.secao_peca),
             self._cartao(self.secao_resultado),
             self._cartao(self.secao_vao, titulo="Vão, vidro e paredes"),
+            self._cartao(self.secao_aluminio, titulo="Alumínio"),
             self._cartao(self.secao_projeto, titulo="Projeto"),
         ]
         if self._largo:
@@ -660,6 +661,49 @@ class EditorProjeto:
             ],
             spacing=10,
         )
+        self.campo_corte = ft.Dropdown(
+            label="Alumínio na prancha",
+            value=e.corte_aluminio,
+            options=_opcoes(
+                {
+                    "medidas": "Lista de medidas (kit ou já cortado)",
+                    "barras": "Otimizar o corte em barras",
+                }
+            ),
+            on_select=lambda ev: self._mudar_projeto(corte_aluminio=ev.control.value),
+            dense=True,
+            text_size=14,
+        )
+        self.campo_barra = self._campo_mm(
+            "Barra de",
+            e.barra_mm,
+            lambda v: self._mudar_projeto(barra_mm=v or 6000),
+            dica="6000",
+        )
+        self.campo_serra = self._campo_mm(
+            "Corte da serra",
+            e.serra_mm,
+            lambda v: self._mudar_projeto(serra_mm=4 if v is None else v),
+            dica="4",
+        )
+        self.campo_barra.expand = self.campo_serra.expand = True
+        self.linha_barra = ft.Row(
+            [self.campo_barra, self.campo_serra],
+            spacing=10,
+            visible=e.corte_aluminio == "barras",
+        )
+        self.secao_aluminio = ft.Column(
+            [
+                largura_toda(self.campo_corte),
+                self.linha_barra,
+                texto_ajuda(
+                    "Lista de medidas: cada perfil com o tamanho certo (para comprar em kit "
+                    "ou cortado). Otimizar: diz quantas barras comprar e como cortar cada uma "
+                    "para sobrar menos."
+                ),
+            ],
+            spacing=10,
+        )
         self.campo_nome = self._campo_texto("Nome do projeto", e.nome, "nome")
         self.campo_cliente = self._campo_texto("Cliente", e.cliente, "cliente")
         self.campo_local = self._campo_texto("Local (obra, cômodo)", e.local, "local")
@@ -726,6 +770,9 @@ class EditorProjeto:
         self.campo_cliente.value = e.cliente
         self.campo_local.value = e.local
         self.campo_observacoes.value = e.observacoes
+        self.campo_corte.value = e.corte_aluminio
+        self.campo_barra.value = str(e.barra_mm)
+        self.campo_serra.value = str(e.serra_mm)
         self.titulo.value = e.nome
         padroes = Parametros()
         for chave, campo in self.campos_parametros.items():
@@ -744,6 +791,7 @@ class EditorProjeto:
 
     def _depois_de_mudar(self, peca: bool = True) -> None:
         self.botao_desfazer.disabled = not self.historico
+        self.linha_barra.visible = self.e.corte_aluminio == "barras"
         self._calcular()
         if peca:
             self._preencher_peca()
@@ -861,6 +909,11 @@ class EditorProjeto:
 
         self._mudar(aplicar)
 
+    def _mudar_projeto(self, **valores: Any) -> None:
+        if all(getattr(self.e, chave) == valor for chave, valor in valores.items()):
+            return
+        self._mudar(lambda: [setattr(self.e, k, v) for k, v in valores.items()])
+
     def _mudar_bandeira(self, **valores: Any) -> None:
         bandeira = self.e.bandeira
         if not bandeira or all(getattr(bandeira, k) == v for k, v in valores.items()):
@@ -871,7 +924,12 @@ class EditorProjeto:
     def _calcular(self) -> None:
         self.larguras, _ = distribuir_larguras(self.e.largura, self.e.modulos)
         try:
-            self.resultado = calcular_estrutura(self.e, self.app.regras.ajustes_modelos)
+            self.resultado = calcular_estrutura(
+                self.e,
+                self.app.regras.ajustes_modelos,
+                composicoes=self.app.regras.composicoes,
+                tabela=self.app.tabela,
+            )
             self.erro = ""
         except ErroDeCalculo as erro:
             self.resultado, self.erro = None, str(erro)
@@ -993,6 +1051,23 @@ class EditorProjeto:
                         on_select=lambda ev: self._mudar_modulo(indice, abertura=ev.control.value),
                         dense=True,
                     )
+                )
+            )
+        if "transpasse" in tipo.valores_parametros():
+            chave = tipo.catalogo or tipo.chave
+            padrao = tipo.valores_parametros(self.app.regras.ajustes_modelos.get(chave))[
+                "transpasse"
+            ]
+            controles.append(
+                self._campo_mm(
+                    "Transpasse entre as folhas",
+                    modulo.transpasse,
+                    lambda v: self._mudar_modulo(indice, transpasse=v),
+                    dica=f"padrão: {padrao}",
+                    ajuda=(
+                        f"Quanto uma folha passa por cima da outra. Vazio = padrão ({padrao} mm, "
+                        "muda em Ajustes > Modelos)."
+                    ),
                 )
             )
         if tipo.correr:
@@ -1117,6 +1192,24 @@ class EditorProjeto:
             cores = {"erro": COR_ERRO, "atencao": "#E65100", "info": COR_SECUNDARIA}
             for aviso in r.avisos:
                 controles.append(ft.Text(f"• {aviso.texto}", size=12, color=cores[aviso.nivel]))
+        if r.planos_de_corte:
+            barras = sum(len(plano.barras) for plano in r.planos_de_corte)
+            metros = numero(self.e.barra_mm / 1000, 2).rstrip("0").rstrip(",")
+            controles.append(
+                ft.Text(
+                    f"Alumínio: {barras} barra{'s' if barras != 1 else ''} de {metros} m",
+                    weight=ft.FontWeight.W_600,
+                )
+            )
+            for plano in r.planos_de_corte:
+                controles.append(
+                    ft.Text(
+                        f"{plano.nome}: {len(plano.barras)} "
+                        f"barra{'s' if len(plano.barras) != 1 else ''} · "
+                        f"aproveita {round(plano.aproveitamento * 100)}%",
+                        size=12,
+                    )
+                )
         if r.pecas:
             controles.append(ft.Text("Vidros (medida de corte)", weight=ft.FontWeight.W_600))
             for peca in r.pecas:

@@ -6,23 +6,36 @@ Como o motor (`src/motor`) chega no preço de um orçamento. Todas as medidas s�
 
 O vidro temperado não pode ser cortado depois da têmpera, então cada modelo calcula a **medida de corte** de cada folha a partir da medida do vão. Essas são as medidas que vão no **pedido para a temperadora**.
 
-Os valores abaixo são **iniciais**. Cada kit e cada fornecedor tem os seus: ajuste no app em **Ajustes > Medidas dos modelos**.
+Os valores abaixo são **iniciais**. Cada kit e cada fornecedor tem os seus: as folgas mudam em **Ajustes > Modelos** e o alumínio e as ferragens de cada modelo no botão **Alumínio e ferragens** do mesmo lugar (veja a seção 1.1).
 
-| Modelo | Peças de vidro | Alumínio | Ferragens |
+| Modelo | Peças de vidro | Alumínio (padrão) | Ferragens (padrão) |
 |---|---|---|---|
-| Janela de correr 2 folhas | 1 fixa + 1 móvel. Largura = (vão + transpasse) ÷ 2. Altura = vão − 15 (fixa) / − 35 (móvel) | trilho superior e inferior (2 × largura), perfil U nas laterais (2 × altura) | 2 roldanas, 1 fecho |
-| Janela de correr 4 folhas | 2 fixas + 2 móveis. Largura = (vão + 2 × transpasse) ÷ 4. Alturas como a de 2 folhas | igual à de 2 folhas | 4 roldanas, 1 fecho |
-| Box frontal de correr | 1 fixa + 1 móvel. Largura = (vão + transpasse) ÷ 2. Altura = altura do box (fixa) / − 15 (móvel) | trilho superior, perfil U nas paredes e na base da fixa | 2 roldanas, 1 puxador |
-| Box de canto (em L) | 2 fixas + 2 móveis, uma de cada em cada lado | trilho nos dois lados, perfil U nas paredes e nas bases das fixas | 4 roldanas, 2 puxadores |
-| Porta de correr 2 folhas | 1 fixa + 1 móvel. Largura = (vão + transpasse) ÷ 2. Altura = vão − 15 (fixa) / − 30 (móvel) | trilho superior, perfil U na base e na lateral da fixa | 2 roldanas, fechadura, puxador, guia de piso |
-| Porta de correr 4 folhas | 2 fixas + 2 móveis. Largura = (vão + 2 × transpasse) ÷ 4 | igual, em dobro nas fixas | 4 roldanas, fechadura, 2 puxadores, 2 guias |
+| Janela de correr 2 folhas | 1 fixa + 1 móvel. Largura = (vão + transpasse) ÷ 2. Altura = vão − 15 (fixa) / − 35 (móvel) | trilho superior, trilho inferior e capa (largura do vão); perfil U nas laterais (2 × altura); perfil de transpasse (altura da folha móvel) | 2 roldanas por folha móvel, 1 fecho |
+| Janela de correr 4 folhas | 2 fixas + 2 móveis. Largura = (vão + 2 × transpasse) ÷ 4. Alturas como a de 2 folhas | igual à de 2 folhas (transpasse em cada móvel) + cadeirinha onde as móveis fecham no meio | 2 roldanas por folha móvel, 1 fecho |
+| Box frontal de correr | 1 fixa + 1 móvel. Largura = (vão + transpasse) ÷ 2. Altura = altura do box (fixa) / − 15 (móvel) | trilho superior; perfil U nas paredes (2 × altura) e na base da fixa | 2 roldanas e 1 puxador por folha móvel |
+| Box de canto (em L) | 2 fixas + 2 móveis, uma de cada em cada lado | trilho superior nos dois lados; perfil U nas paredes e nas bases das fixas | 2 roldanas e 1 puxador por folha móvel |
+| Porta de correr 2 folhas | 1 fixa + 1 móvel. Largura = (vão + transpasse) ÷ 2. Altura = vão − 15 (fixa) / − 30 (móvel) | trilho superior e capa; perfil U na base e na lateral de cada fixa; perfil de transpasse em cada móvel | por folha móvel: 2 roldanas, 1 puxador, 1 guia de piso; 1 fechadura |
+| Porta de correr 4 folhas | 2 fixas + 2 móveis. Largura = (vão + 2 × transpasse) ÷ 4 | igual à de 2 folhas + cadeirinha | igual à de 2 folhas |
 | Porta pivotante | 1 folha. Largura = vão − 10. Altura = vão − 15 | — | kit pivô, fechadura, puxador |
 | Porta de abrir | 1 folha, mesmas folgas da pivotante | — | 2 dobradiças, fechadura, puxador |
-| Vidro fixo | 1 peça. Vão − 10 na largura e na altura | perfil U em volta (perímetro) | — |
+| Vidro fixo | 1 peça. Vão − 10 na largura e na altura | perfil U em volta (2 × largura + 2 × altura) | — |
 | Guarda-corpo | Painéis iguais, com no máximo 1200 mm cada, 15 mm entre eles e 10 mm de folga em cada ponta | perfil U de base e corrimão (comprimento total) | — |
 | Peça avulsa | 1 peça na medida digitada | — | — |
 
 O **transpasse** (quanto uma folha passa por cima da outra) começa em 50 mm. As medidas de corte são arredondadas **para baixo**, ao milímetro.
+
+### 1.1 Composição: alumínio e ferragens de cada modelo
+
+Cada linha de **perfil** diz:
+
+- **qual perfil** (os da aba Preços: trilho superior, trilho inferior, capa do trilho, perfil U, cadeirinha, mão amiga, perfil de transpasse, corrimão e os que a empresa criar);
+- **de que medida sai o comprimento**: largura ou altura do vão, largura da folha, altura da folha fixa ou da móvel, lado 2 (box de canto) ou uma medida fixa;
+- **quanto somar** em mm (negativo para descontar). Ex.: capa = largura do vão − 20;
+- **quantas** e **como conta**: no total, por folha, por folha móvel ou por folha fixa.
+
+Cada linha de **ferragem** diz qual ferragem, quantas e como conta. Linhas que dão zero (ex.: "por folha móvel" num vidro fixo) não aparecem.
+
+Os padrões da tabela acima são um ponto de partida: a **mão amiga** está cadastrada, mas nenhum modelo usa ainda. A composição vale para os orçamentos e para os projetos (a pivotante, as portas e janelas de correr do kit e o vidro fixo usam a do modelo; o Light Holder e a bandeira têm perfis próprios).
 
 ## 2. Área cobrada
 
@@ -54,13 +67,16 @@ Janela de correr 2 folhas, vão 1200 × 1000 mm, vidro incolor 8 mm, alumínio b
 | | Conta | Valor |
 |---|---|---|
 | Vidro | 2 folhas de 650 × 1000 = 1,30 m² × R$ 140 | R$ 182,00 |
-| Trilho | 2,40 m × R$ 38 | R$ 91,20 |
-| Perfil U | 2,00 m × R$ 14 | R$ 28,00 |
+| Trilho superior | 1,20 m × R$ 38 | R$ 45,60 |
+| Trilho inferior | 1,20 m × R$ 34 | R$ 40,80 |
+| Capa do trilho | 1,20 m × R$ 12 | R$ 14,40 |
+| Perfil U | 2 × 1,00 m × R$ 14 | R$ 28,00 |
+| Perfil de transpasse | 0,965 m (altura da folha móvel) × R$ 20 | R$ 19,30 |
 | Ferragens | 2 roldanas × R$ 18 + 1 fecho × R$ 25 | R$ 61,00 |
-| Materiais | | R$ 362,20 |
-| Margem 60% | | R$ 217,32 |
+| Materiais | | R$ 391,10 |
+| Margem 60% | | R$ 234,66 |
 | Instalação | 1,30 m² × R$ 60 = R$ 78, abaixo do mínimo de R$ 80 | R$ 80,00 |
-| **Preço** | | **R$ 659,52** |
+| **Preço** | | **R$ 705,76** |
 
 ## 4. Totais do orçamento
 
@@ -98,8 +114,9 @@ Como o app monta a estrutura e conta os parafusos (`src/motor/estrutura`).
   | Janela 4 folhas | 1000 mm |
   | Vidro fixo | 200 mm |
 
-- **Medida de corte**: portas, janelas, pivotante e vidro fixo usam as mesmas folgas do orçamento (seção 1, **Ajustes > Medidas dos modelos**). O vidro fixo pode ser dividido em vários vidros, com 3 mm entre eles.
-- **Light Holder**: folha = (largura + (folhas − 1) × transpasse de 50 mm) ÷ folhas; altura = altura − 70 mm. Todas as folhas correm, sem furos no vidro (vidro preso no leito, 8 mm).
+- **Medida de corte**: portas, janelas, pivotante e vidro fixo usam as mesmas folgas do orçamento (seção 1, **Ajustes > Modelos**). O vidro fixo pode ser dividido em vários vidros, com 3 mm entre eles.
+- **Transpasse por peça**: nas portas e janelas de correr e no Light Holder dá para digitar o transpasse de cada peça (0 a 500 mm). Em branco vale o do modelo (50 mm, ou o de **Ajustes > Modelos**).
+- **Light Holder**: folha = (largura + (folhas − 1) × transpasse) ÷ folhas, transpasse de 50 mm se a peça não disser outro; altura = altura − 70 mm. Todas as folhas correm, sem furos no vidro (vidro preso no leito, 8 mm).
 - **Bandeira**: 10 mm de folga na largura e na altura e 3 mm entre os vidros. Começa com um vidro em cima de cada peça; dá para escolher um número fixo de vidros iguais.
 - **Peso do vidro** = área (m²) × espessura (mm) × 2,5 kg. Vidro 8 mm = 20 kg/m².
 
@@ -175,3 +192,12 @@ força no pivô de cima = peso da porta × (largura ÷ 2 − 70 mm) ÷ altura
 - **Verde (OK)**: passou em tudo com o fator de segurança.
 
 A **prancha (PDF)** traz o desenho em escala com as cotas, a lista de corte dos vidros, a tabela de parafusos (P1, P2...), estas verificações com a conta de cada uma e os parâmetros usados.
+
+### 6.7 Alumínio: lista de medidas ou otimizar em barras
+
+No cartão **Alumínio** do projeto:
+
+- **Lista de medidas (kit ou já cortado)**: a prancha lista cada perfil com o comprimento e a quantidade. Serve para quem compra em kit ou já cortado.
+- **Otimizar o corte em barras**: além da lista, a prancha traz o **plano de corte**: quantas barras comprar de cada perfil e como cortar cada uma. Barra padrão de **6 m** e **4 mm** de serra por corte (os dois mudam no projeto).
+
+Como o plano é feito: os pedaços de cada perfil são ordenados do maior para o menor e cada um vai para a barra em que sobra menos depois do corte; se não cabe em nenhuma, abre uma barra nova. Pedaço maior que a barra aparece num aviso (precisa de emenda ou de barra maior). O **aproveitamento** é o total cortado ÷ (barras × comprimento da barra).

@@ -11,17 +11,26 @@ aplicativo. Troque pelos preços reais antes de usar com clientes.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from motor.composicao import ComposicaoModelo
 from motor.dinheiro import ZERO, para_decimal
 from motor.erros import ErroDeCalculo
 
-# Perfis de alumínio usados pelos modelos (chave -> nome).
+# Perfis de alumínio que já vêm cadastrados (chave -> nome). A empresa pode
+# criar outros na aba Preços: os nomes deles ficam em ``TabelaPrecos.nomes_perfis``.
 PERFIS: dict[str, str] = {
-    "trilho": "Trilho de correr",
+    "trilho_superior": "Trilho superior",
+    "trilho_inferior": "Trilho inferior",
+    "capa": "Capa do trilho",
     "perfil_u": "Perfil U",
+    "cadeirinha": "Cadeirinha",
+    "mao_amiga": "Mão amiga",
+    "transpasse": "Perfil de transpasse",
     "corrimao": "Corrimão",
 }
 
@@ -46,6 +55,16 @@ def nome_ferragem(chave: str) -> str:
     return FERRAGENS.get(chave, chave)
 
 
+def chave_nova(nome: str, existentes: set[str] | list[str] | dict, prefixo: str = "") -> str:
+    """Chave para um perfil ou ferragem criado pela empresa: "Perfil H" -> "perfil_h"."""
+    sem_acento = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()
+    base = prefixo + (re.sub(r"[^a-z0-9]+", "_", sem_acento.lower()).strip("_") or "item")
+    chave, numero = base, 2
+    while chave in existentes:
+        chave, numero = f"{base}_{numero}", numero + 1
+    return chave
+
+
 @dataclass
 class TabelaPrecos:
     """Preços de custo e de serviço usados no orçamento."""
@@ -61,8 +80,24 @@ class TabelaPrecos:
     mao_de_obra_minima: Decimal = ZERO
     # Margem (%) somada ao custo dos materiais para chegar no preço de venda
     margem_pct: Decimal = ZERO
+    # Nomes dos perfis e ferragens criados pela empresa (chave -> nome)
+    nomes_perfis: dict[str, str] = field(default_factory=dict)
+    nomes_ferragens: dict[str, str] = field(default_factory=dict)
 
     # ---- consultas -------------------------------------------------------
+    def nome_perfil(self, chave: str) -> str:
+        return self.nomes_perfis.get(chave) or nome_perfil(chave)
+
+    def nome_ferragem(self, chave: str) -> str:
+        return self.nomes_ferragens.get(chave) or nome_ferragem(chave)
+
+    def perfil_criado(self, chave: str) -> bool:
+        """Verdadeiro para os perfis que a empresa criou (estes podem ser apagados)."""
+        return chave not in PERFIS
+
+    def ferragem_criada(self, chave: str) -> bool:
+        return chave not in FERRAGENS
+
     def cores(self) -> list[str]:
         return list(self.vidros)
 
@@ -90,7 +125,7 @@ class TabelaPrecos:
         preco = self.aluminio.get(perfil, {}).get(acabamento)
         if preco is None:
             raise ErroDeCalculo(
-                f"Sem preço para {nome_perfil(perfil).lower()} {acabamento.lower()}. "
+                f"Sem preço para {self.nome_perfil(perfil).lower()} {acabamento.lower()}. "
                 "Cadastre na tela de Preços."
             )
         return preco
@@ -99,7 +134,7 @@ class TabelaPrecos:
         preco = self.ferragens.get(chave)
         if preco is None:
             raise ErroDeCalculo(
-                f"Sem preço para {nome_ferragem(chave).lower()}. Cadastre na tela de Preços."
+                f"Sem preço para {self.nome_ferragem(chave).lower()}. Cadastre na tela de Preços."
             )
         return preco
 
@@ -118,6 +153,8 @@ class TabelaPrecos:
             "mao_de_obra_m2": str(self.mao_de_obra_m2),
             "mao_de_obra_minima": str(self.mao_de_obra_minima),
             "margem_pct": str(self.margem_pct),
+            "nomes_perfis": dict(self.nomes_perfis),
+            "nomes_ferragens": dict(self.nomes_ferragens),
         }
 
     @classmethod
@@ -135,11 +172,22 @@ class TabelaPrecos:
         ferragens = {
             chave: para_decimal(preco) for chave, preco in dados.get("ferragens", {}).items()
         }
+        # Até a versão 0.2 havia um "Trilho de correr" só: o preço dele vale para o
+        # trilho superior e o inferior.
+        antigo = aluminio.pop("trilho", None)
+        if antigo is not None:
+            aluminio.setdefault("trilho_superior", dict(antigo))
+            aluminio.setdefault("trilho_inferior", dict(antigo))
         # Perfis e ferragens novos (de versões futuras do app) entram com o preço de exemplo.
         for perfil, precos in base.aluminio.items():
             aluminio.setdefault(perfil, dict(precos))
         for chave, preco in base.ferragens.items():
             ferragens.setdefault(chave, preco)
+        # Os que já vêm no aplicativo primeiro, na ordem de sempre; depois os criados.
+        aluminio = {
+            **{k: aluminio[k] for k in PERFIS if k in aluminio},
+            **{k: v for k, v in aluminio.items() if k not in PERFIS},
+        }
         return cls(
             vidros=vidros or base.vidros,
             aluminio=aluminio,
@@ -149,11 +197,17 @@ class TabelaPrecos:
                 dados.get("mao_de_obra_minima", base.mao_de_obra_minima)
             ),
             margem_pct=para_decimal(dados.get("margem_pct", base.margem_pct)),
+            nomes_perfis={str(k): str(v) for k, v in dados.get("nomes_perfis", {}).items()},
+            nomes_ferragens={str(k): str(v) for k, v in dados.get("nomes_ferragens", {}).items()},
         )
 
 
 def _d(valor: str | int) -> Decimal:
     return Decimal(str(valor))
+
+
+def _cores(branco: int, preto: int, fosco: int, bronze: int) -> dict[str, Decimal]:
+    return {"Branco": _d(branco), "Preto": _d(preto), "Fosco": _d(fosco), "Bronze": _d(bronze)}
 
 
 def tabela_exemplo() -> TabelaPrecos:
@@ -167,9 +221,14 @@ def tabela_exemplo() -> TabelaPrecos:
             "Refletivo": {6: _d(190), 8: _d(230), 10: _d(280)},
         },
         aluminio={
-            "trilho": {"Branco": _d(38), "Preto": _d(46), "Fosco": _d(42), "Bronze": _d(44)},
-            "perfil_u": {"Branco": _d(14), "Preto": _d(17), "Fosco": _d(16), "Bronze": _d(16)},
-            "corrimao": {"Branco": _d(70), "Preto": _d(82), "Fosco": _d(76), "Bronze": _d(78)},
+            "trilho_superior": _cores(38, 46, 42, 44),
+            "trilho_inferior": _cores(34, 41, 38, 40),
+            "capa": _cores(12, 15, 14, 14),
+            "perfil_u": _cores(14, 17, 16, 16),
+            "cadeirinha": _cores(22, 27, 25, 25),
+            "mao_amiga": _cores(18, 22, 20, 21),
+            "transpasse": _cores(20, 24, 22, 23),
+            "corrimao": _cores(70, 82, 76, 78),
         },
         ferragens={
             "roldana": _d(18),
@@ -203,9 +262,20 @@ class Regras:
     validade_dias: int = 15
     # Ajustes de medida por modelo: {"janela_2f": {"transpasse": 60}, ...}
     ajustes_modelos: dict[str, dict[str, int]] = field(default_factory=dict)
+    # Perfis e ferragens de cada modelo, quando a empresa trocou os do aplicativo
+    composicoes: dict[str, ComposicaoModelo] = field(default_factory=dict)
 
     def ajustes_do_modelo(self, chave_modelo: str) -> dict[str, int]:
         return self.ajustes_modelos.get(chave_modelo, {})
+
+    def composicao_do_modelo(self, chave_modelo: str) -> ComposicaoModelo:
+        """A composição da empresa ou, se ela não trocou, a padrão do modelo."""
+        from motor.modelos import CATALOGO  # aqui dentro: modelos não depende de precos
+
+        if chave_modelo in self.composicoes:
+            return self.composicoes[chave_modelo]
+        modelo = CATALOGO.get(chave_modelo)
+        return modelo.composicao if modelo else ComposicaoModelo()
 
     def para_dict(self) -> dict[str, Any]:
         return {
@@ -216,6 +286,9 @@ class Regras:
             "validade_dias": self.validade_dias,
             "ajustes_modelos": {
                 modelo: dict(ajustes) for modelo, ajustes in self.ajustes_modelos.items()
+            },
+            "composicoes": {
+                modelo: composicao.para_dict() for modelo, composicao in self.composicoes.items()
             },
         }
 
@@ -233,5 +306,9 @@ class Regras:
             ajustes_modelos={
                 modelo: {chave: int(valor) for chave, valor in ajustes.items()}
                 for modelo, ajustes in dados.get("ajustes_modelos", {}).items()
+            },
+            composicoes={
+                modelo: ComposicaoModelo.de_dict(composicao)
+                for modelo, composicao in dados.get("composicoes", {}).items()
             },
         )

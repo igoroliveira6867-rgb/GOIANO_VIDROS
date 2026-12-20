@@ -25,7 +25,7 @@ from motor.erros import ErroDeCalculo
 from motor.medidas import area_m2, arredondar_para_cima, metros
 from motor.modelos import Modelo, Peca, TrechoPerfil, obter_modelo
 from motor.orcamento import ItemOrcamento, Orcamento
-from motor.precos import Regras, TabelaPrecos, nome_ferragem, nome_perfil
+from motor.precos import Regras, TabelaPrecos
 
 
 @dataclass(frozen=True)
@@ -137,7 +137,11 @@ def calcular_item(item: ItemOrcamento, tabela: TabelaPrecos, regras: Regras) -> 
     modelo = obter_modelo(item.modelo)
     if item.quantidade < 1:
         raise ErroDeCalculo("A quantidade precisa ser pelo menos 1.")
-    composicao = modelo.compor(item.medidas, regras.ajustes_do_modelo(modelo.chave))
+    composicao = modelo.compor(
+        item.medidas,
+        regras.ajustes_do_modelo(modelo.chave),
+        regras.composicao_do_modelo(modelo.chave),
+    )
     quantidade = item.quantidade
 
     pecas = tuple(_calcular_peca(peca, quantidade, regras) for peca in composicao.pecas)
@@ -178,7 +182,7 @@ def calcular_item(item: ItemOrcamento, tabela: TabelaPrecos, regras: Regras) -> 
         linhas.append(
             LinhaCusto(
                 "Alumínio",
-                f"{nome_perfil(perfil)} {item.acabamento.lower()}",
+                f"{tabela.nome_perfil(perfil)} {item.acabamento.lower()}",
                 comprimento,
                 "m",
                 preco_metro,
@@ -199,7 +203,12 @@ def calcular_item(item: ItemOrcamento, tabela: TabelaPrecos, regras: Regras) -> 
         custo_ferragens += custo
         linhas.append(
             LinhaCusto(
-                "Ferragens", nome_ferragem(chave), Decimal(unidades), "un", preco_unidade, custo
+                "Ferragens",
+                tabela.nome_ferragem(chave),
+                Decimal(unidades),
+                "un",
+                preco_unidade,
+                custo,
             )
         )
 

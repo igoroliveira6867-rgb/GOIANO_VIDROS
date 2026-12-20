@@ -36,7 +36,14 @@ def test_janela_2_folhas():
     fixa, movel = composicao.pecas
     assert (fixa.largura_mm, fixa.altura_mm, fixa.quantidade) == (625, 985, 1)
     assert (movel.largura_mm, movel.altura_mm, movel.quantidade) == (625, 965, 1)
-    assert sum(t.comprimento_mm * t.quantidade for t in composicao.perfis) == 2 * 1200 + 2 * 1000
+    perfis = {(t.perfil, t.comprimento_mm, t.quantidade) for t in composicao.perfis}
+    assert perfis == {
+        ("trilho_superior", 1200, 1),
+        ("trilho_inferior", 1200, 1),
+        ("capa", 1200, 1),
+        ("perfil_u", 1000, 2),
+        ("transpasse", 965, 1),  # altura da folha móvel, uma por folha móvel
+    }
 
 
 def test_janela_4_folhas_tem_duas_fixas_e_duas_moveis():

@@ -30,7 +30,7 @@ def descrever_item(resultado: ResultadoItem) -> list[str]:
     """Linhas que descrevem um item para o cliente."""
     item, modelo = resultado.item, resultado.modelo
     materiais = f"Vidro temperado {item.cor.lower()} {item.espessura} mm"
-    if modelo.usa_aluminio:
+    if resultado.perfis:
         materiais += f" · alumínio {item.acabamento.lower()}"
     if not item.com_instalacao:
         materiais += " · sem instalação"

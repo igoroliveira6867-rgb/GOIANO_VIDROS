@@ -1,4 +1,4 @@
-"""Aba Ajustes: dados da empresa, regras de cobrança e folgas de cada modelo."""
+"""Aba Ajustes: dados da empresa, regras de cobrança, folgas e composição de cada modelo."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import flet as ft
 
 from aplicativo.estilo import campo_decimal, campo_inteiro, cartao, numero_para_campo, texto_ajuda
+from aplicativo.tela_modelos import EditorComposicao, resumo_composicao
 from aplicativo.versao import VERSAO
 from motor import CATALOGO, Empresa, Regras, ler_numero
 
@@ -85,12 +86,11 @@ class TelaAjustes:
         )
 
         self.campos_modelos: dict[tuple[str, str], ft.TextField] = {}
+        self.resumos: dict[str, ft.Text] = {}
         blocos: list[ft.Control] = []
         for modelo in CATALOGO.values():
-            if not modelo.parametros:
-                continue
             ajustes = regras.ajustes_do_modelo(modelo.chave)
-            campos = []
+            campos: list[ft.Control] = []
             for parametro in modelo.parametros:
                 campo = campo_inteiro(
                     parametro.rotulo,
@@ -100,13 +100,33 @@ class TelaAjustes:
                 )
                 self.campos_modelos[(modelo.chave, parametro.chave)] = campo
                 campos.append(campo)
+            self.resumos[modelo.chave] = texto_ajuda(
+                resumo_composicao(regras.composicao_do_modelo(modelo.chave), self.app)
+            )
+            campos.append(
+                ft.Column(
+                    [
+                        self.resumos[modelo.chave],
+                        ft.Row(
+                            [
+                                ft.OutlinedButton(
+                                    "Alumínio e ferragens",
+                                    icon=ft.Icons.VIEW_IN_AR,
+                                    on_click=lambda e, m=modelo: self._editar_composicao(m),
+                                ),
+                            ]
+                        ),
+                    ],
+                    spacing=6,
+                )
+            )
             blocos.append(
                 ft.ExpansionTile(
                     title=modelo.nome,
                     controls=[
                         ft.Container(
                             ft.Column(campos, spacing=14),
-                            padding=ft.Padding.only(left=8, right=8, bottom=12),
+                            padding=ft.Padding.only(left=8, right=8, top=10, bottom=12),
                         )
                     ],
                 )
@@ -125,9 +145,9 @@ class TelaAjustes:
             ),
             cartao(
                 texto_ajuda(
-                    "Folgas e transpasses usados para calcular as medidas de corte. "
-                    "Os valores iniciais são uma referência: confira com o kit e o "
-                    "fornecedor de vocês."
+                    "Folgas e transpasses usados para calcular as medidas de corte, e o "
+                    "alumínio e as ferragens que cada modelo leva. Os valores iniciais são "
+                    "uma referência: confira com o kit e o fornecedor de vocês."
                 ),
                 *blocos,
                 ft.TextButton(
@@ -135,7 +155,7 @@ class TelaAjustes:
                     icon=ft.Icons.RESTART_ALT,
                     on_click=self._restaurar_padroes,
                 ),
-                titulo="Medidas dos modelos",
+                titulo="Modelos",
             ),
             cartao(
                 texto_ajuda(f"Goiano Vidros – versão {VERSAO}"),
@@ -146,6 +166,13 @@ class TelaAjustes:
             ft.Container(height=24),
         ]
         return ft.ListView(conteudo, padding=ft.Padding.all(16), spacing=12, expand=True)
+
+    def _editar_composicao(self, modelo) -> None:
+        def ao_salvar() -> None:
+            composicao = self.app.regras.composicao_do_modelo(modelo.chave)
+            self.resumos[modelo.chave].value = resumo_composicao(composicao, self.app)
+
+        self.app.abrir_view(EditorComposicao(self.app, modelo, ao_salvar).view())
 
     def _restaurar_padroes(self, e=None) -> None:
         for (chave_modelo, chave_parametro), campo in self.campos_modelos.items():
@@ -196,6 +223,7 @@ class TelaAjustes:
             parcelas_sem_juros=parcelas,
             validade_dias=validade,
             ajustes_modelos=ajustes,
+            composicoes=self.app.regras.composicoes,  # editadas em "Alumínio e ferragens"
         )
         self.app.atualizar_ajustes(regras, empresa)
         self.app.avisar("Ajustes salvos.")

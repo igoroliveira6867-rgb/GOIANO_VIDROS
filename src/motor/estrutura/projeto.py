@@ -26,6 +26,8 @@ ABERTURAS_LIGHT_HOLDER = ("esquerda", "direita", "centro")
 APOIOS = ("auto", "teto", "bandeira", "pontas")
 PESOS = ("auto", "cima", "baixo")  # folhas que correm penduradas em cima ou apoiadas embaixo
 ESPESSURAS = (6, 8, 10, 12)
+# Alumínio na prancha: lista com as medidas (kit ou já cortado) ou plano de corte em barras.
+CORTES_ALUMINIO = ("medidas", "barras")
 
 
 def _agora() -> str:
@@ -37,6 +39,14 @@ def _inteiro(valor: Any, padrao: int) -> int:
         return int(valor)
     except (TypeError, ValueError):
         return padrao
+
+
+def _transpasse(valor: Any) -> int | None:
+    """Transpasse salvo: número de 0 a 500 mm, ou None (o do modelo)."""
+    if valor is None or valor == "":
+        return None
+    transpasse = _inteiro(valor, -1)
+    return transpasse if 0 <= transpasse <= 500 else None
 
 
 def _largura(valor: Any) -> int | None:
@@ -54,6 +64,7 @@ class Modulo:
     abertura: str = "esquerda"  # Light Holder: para onde as folhas juntam
     apoio: str = "auto"  # trilho de cima: "teto", "bandeira", "pontas" ou "auto"
     peso: str = "auto"  # folhas que correm: "cima" (penduradas), "baixo" ou "auto"
+    transpasse: int | None = None  # mm entre folhas que correm; None = o do modelo
 
     @property
     def tipo_modulo(self):
@@ -74,6 +85,7 @@ class Modulo:
             "abertura": self.abertura,
             "apoio": self.apoio,
             "peso": self.peso,
+            "transpasse": self.transpasse,
         }
 
     @classmethod
@@ -89,6 +101,7 @@ class Modulo:
             else "esquerda",
             apoio=dados.get("apoio") if dados.get("apoio") in APOIOS else "auto",
             peso=dados.get("peso") if dados.get("peso") in PESOS else "auto",
+            transpasse=_transpasse(dados.get("transpasse")),
         )
 
 
@@ -121,6 +134,9 @@ class Estrutura:
     fixacao_cima: str = "concreto"  # onde entram os parafusos de cima
     fixacao_lateral: str = "tijolo_macico"  # e os das laterais
     perfil_trilho: str = "kit"  # para o trilho preso só nas pontas
+    corte_aluminio: str = "medidas"  # "medidas" ou "barras" (otimizar o corte)
+    barra_mm: int = 6000  # comprimento da barra de alumínio
+    serra_mm: int = 4  # o que cada corte gasta
     bandeira: Bandeira | None = None
     modulos: list[Modulo] = field(default_factory=list)
     parametros: dict[str, float] = field(default_factory=dict)  # troca os padrões
@@ -143,6 +159,9 @@ class Estrutura:
             "fixacao_cima": self.fixacao_cima,
             "fixacao_lateral": self.fixacao_lateral,
             "perfil_trilho": self.perfil_trilho,
+            "corte_aluminio": self.corte_aluminio,
+            "barra_mm": self.barra_mm,
+            "serra_mm": self.serra_mm,
             "bandeira": self.bandeira.para_dict() if self.bandeira else None,
             "modulos": [modulo.para_dict() for modulo in self.modulos],
             "parametros": dict(self.parametros),
@@ -173,6 +192,11 @@ class Estrutura:
             fixacao_cima=substrato("fixacao_cima", padrao.fixacao_cima),
             fixacao_lateral=substrato("fixacao_lateral", padrao.fixacao_lateral),
             perfil_trilho=str(dados.get("perfil_trilho") or padrao.perfil_trilho),
+            corte_aluminio=dados.get("corte_aluminio")
+            if dados.get("corte_aluminio") in CORTES_ALUMINIO
+            else padrao.corte_aluminio,
+            barra_mm=max(500, _inteiro(dados.get("barra_mm"), padrao.barra_mm)),
+            serra_mm=max(0, _inteiro(dados.get("serra_mm"), padrao.serra_mm)),
             bandeira=Bandeira.de_dict(bandeira) if isinstance(bandeira, dict) else None,
             modulos=[Modulo.de_dict(m) for m in dados.get("modulos") or [] if isinstance(m, dict)],
             parametros={

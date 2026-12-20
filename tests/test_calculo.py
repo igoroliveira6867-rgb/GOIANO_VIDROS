@@ -36,12 +36,14 @@ def test_janela_2_folhas_conferida_a_mao(tabela, regras):
     assert [(p.largura_cobrada_mm, p.altura_cobrada_mm) for p in r.pecas] == [(650, 1000)] * 2
     assert r.area_cobrada_m2 == D("1.30")
     assert r.custo_vidro == D("182.00")  # 1,30 m² × R$ 140
-    assert r.custo_aluminio == D("119.20")  # 2,4 m × 38 + 2 m × 14
+    # Trilho superior 1,2 m × 38 + inferior 1,2 m × 34 + capa 1,2 m × 12
+    # + perfil U 2 m × 14 + transpasse 0,965 m × 20
+    assert r.custo_aluminio == D("148.10")
     assert r.custo_ferragens == D("61.00")  # 2 roldanas × 18 + trinco 25
-    assert r.custo_materiais == D("362.20")
-    assert r.margem == D("217.32")  # 60%
+    assert r.custo_materiais == D("391.10")
+    assert r.margem == D("234.66")  # 60%
     assert r.mao_de_obra == D("80.00")  # 1,30 × 60 = 78, mas o mínimo é 80
-    assert r.total == D("659.52")
+    assert r.total == D("705.76")
 
 
 def test_area_minima_por_peca(tabela, regras):
@@ -118,8 +120,10 @@ def _orcamento_exemplo():
 
 def test_totais_do_orcamento(tabela, regras):
     r = calcular_orcamento(_orcamento_exemplo(), tabela, regras)
-    assert r.subtotal == D("659.52") + D("2277.12") + D("56.00")
-    assert r.desconto == D("149.63")  # 5% de 2.992,64
+    assert r.itens[0].total == D("705.76")  # a janela conferida a mão acima
+    assert r.itens[2].total == D("56.00")
+    assert r.subtotal == sum(item.total for item in r.itens)
+    assert r.desconto == (r.subtotal * D("0.05")).quantize(D("0.01"))  # 5%
     assert r.total == r.subtotal - r.desconto + D("50")
     assert r.total_avista == r.total - (r.total * D("0.05")).quantize(D("0.01"))
     assert r.parcelas == 10

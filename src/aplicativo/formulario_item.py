@@ -257,7 +257,8 @@ class FormularioItem:
             self.dd_espessura.value = str(preferida)
         elif self.dd_espessura.value not in validas:
             self.dd_espessura.value = validas[0] if validas else None
-        self.dd_acabamento.visible = self.modelo.usa_aluminio
+        composicao = self.app.regras.composicao_do_modelo(self.modelo.chave)
+        self.dd_acabamento.visible = bool(composicao.perfis)
 
     # ---- eventos ------------------------------------------------------------
     def _ao_digitar_medida(self, e=None) -> None:

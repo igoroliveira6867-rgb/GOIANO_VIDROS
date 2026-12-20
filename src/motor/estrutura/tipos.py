@@ -180,7 +180,7 @@ class TipoModulo:
     chave: str
     nome: str
     descricao: str
-    catalogo: str = ""  # modelo do orçamento com as mesmas folgas (Ajustes > Medidas)
+    catalogo: str = ""  # modelo do orçamento com as mesmas folgas (Ajustes > Modelos)
     correr: bool = False  # tem trilho em cima e folhas que correm
     peso_em_cima: bool = False  # padrão: folhas penduradas no trilho de cima
     folhas_padrao: int = 1

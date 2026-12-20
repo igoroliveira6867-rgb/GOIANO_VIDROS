@@ -15,8 +15,8 @@ Cinco abas:
 - **Calcular**: escolhe o modelo (janela, box, porta...), digita as medidas do vão em mm e o preço aparece na hora, com as medidas de corte de cada folha e a composição do preço.
 - **Orçamentos**: orçamentos salvos com cliente, itens, desconto, deslocamento e situação (em aberto, aprovado...). Botões para **enviar ao cliente pelo WhatsApp**, **compartilhar** e gerar o **pedido de vidro para a temperadora**. O **balanço** mostra custo, margem e lucro estimado (uso interno).
 - **Projetos**: monta a estrutura arrastando as peças para o vão (Light Holder, porta de correr 2 e 4 folhas, porta pivotante, janela 2 e 4 folhas, vidro fixo e bandeira). Mostra na hora os vidros com a medida de corte, **quantos parafusos vão no trilho de cima, nas laterais e no piso**, e confere se aguenta (peso das folhas, vento/empurrão, parede ou teto, flecha do trilho). O botão **Prancha (PDF)** gera a prancha com o desenho em escala, cotas, lista de corte, parafusos e a memória de cálculo. Feito para o computador (a janela abre maximizada), mas funciona no celular.
-- **Preços**: quanto a empresa paga no m² de cada vidro (cor × espessura), no metro de cada perfil de alumínio (por cor) e em cada ferragem. Mais a margem e o valor da instalação.
-- **Ajustes**: dados da empresa, arredondamento da temperadora, área mínima, desconto à vista, parcelas, validade e as folgas de cada modelo.
+- **Preços**: quanto a empresa paga no m² de cada vidro (cor × espessura), no metro de cada perfil de alumínio (por cor: trilho superior, trilho inferior, capa, perfil U, cadeirinha, mão amiga, perfil de transpasse, corrimão) e em cada ferragem. Mais a margem e o valor da instalação. Os botões **Novo perfil** e **Nova ferragem** criam itens novos (os criados dá para apagar).
+- **Ajustes**: dados da empresa, arredondamento da temperadora, área mínima, desconto à vista, parcelas, validade e, em **Modelos**, as folgas de cada modelo e o botão **Alumínio e ferragens**: que perfis (de que medida sai o comprimento, quanto somar, quantos) e que ferragens o modelo leva, com um exemplo na hora. Vale para os orçamentos e para os projetos.
 
 > ⚠️ Os preços que vêm no app são **exemplos**. Antes de usar com clientes, cadastre os valores reais na aba **Preços**.
 > As folgas e transpasses dos modelos também são valores iniciais: confira com o kit que vocês usam (aba **Ajustes**).
@@ -28,9 +28,10 @@ Como cada conta é feita: [docs/regras-de-calculo.md](docs/regras-de-calculo.md)
 
 1. Aba **Projetos > Novo**. Em cima do desenho, digite a largura e a altura do vão e escolha a espessura do vidro.
 2. Arraste uma peça da lista da esquerda para dentro do vão (ou clique nela para pôr no fim). Soltando na metade esquerda ou direita de uma peça, a nova entra antes ou depois. Arraste uma peça do desenho para mudar de lugar.
-3. Clique numa peça do desenho para mudar a largura (vazio = divide sozinho), o número de folhas, o lado da folha que corre ou do pivô e onde o trilho de cima fica preso (teto, vidro da bandeira ou só nas pontas).
+3. Clique numa peça do desenho para mudar a largura (vazio = divide sozinho), o número de folhas, o lado da folha que corre ou do pivô, o **transpasse** entre as folhas (portas e janelas de correr e Light Holder; vazio = o do modelo) e onde o trilho de cima fica preso (teto, vidro da bandeira ou só nas pontas).
 4. À direita, escolha onde os parafusos entram (concreto, tijolo maciço, tijolo furado, madeira, metalon ou forro) e veja o resultado: parafusos (P1, P2...) e verificações em verde, laranja ou vermelho. Clique numa verificação para ver a conta.
-5. **Prancha (PDF)**: no computador salva em `Documentos/Goiano Vidros/Pranchas` e abre; no celular abre o compartilhar (WhatsApp, e-mail).
+5. No cartão **Alumínio**, escolha **Lista de medidas** (compra em kit ou já cortado) ou **Otimizar o corte em barras**: aí a prancha diz quantas barras comprar de cada perfil e como cortar cada uma (barra de 6 m e 4 mm de serra, dá para mudar).
+6. **Prancha (PDF)**: no computador salva em `Documentos/Goiano Vidros/Pranchas` e abre; no celular abre o compartilhar (WhatsApp, e-mail).
 
 Tudo é salvo sozinho. O botão **Desfazer** (a seta curva lá em cima, ao lado de Prancha) volta a última mudança.
 

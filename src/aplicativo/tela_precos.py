@@ -17,7 +17,7 @@ from aplicativo.estilo import (
     texto_ajuda,
 )
 from motor import TabelaPrecos, ler_numero
-from motor.precos import nome_ferragem, nome_perfil
+from motor.precos import FERRAGENS, PERFIS, chave_nova
 
 if TYPE_CHECKING:
     from aplicativo.app import AppGoiano
@@ -69,19 +69,21 @@ class TelaPrecos:
             for perfil, precos in t.aluminio.items()
             for acab, preco in precos.items()
         }
+        self.nomes_perfis = {chave: t.nome_perfil(chave) for chave in self.perfis}
+        self.ferragens = list(t.ferragens)
+        self.nomes_ferragens = {chave: t.nome_ferragem(chave) for chave in self.ferragens}
+        self.valores_ferragem = {
+            chave: numero_para_campo(preco) for chave, preco in t.ferragens.items()
+        }
         self.campos_vidro: dict[tuple[str, int], ft.TextField] = {}
         self.campos_aluminio: dict[tuple[str, str], ft.TextField] = {}
+        self.campos_ferragem: dict[str, ft.TextField] = {}
         self.area_vidros = ft.Column(spacing=14)
         self.area_aluminio = ft.Column(spacing=14)
+        self.area_ferragens = ft.Row(wrap=True, spacing=10, run_spacing=14)
         self._montar_vidros()
         self._montar_aluminio()
-
-        self.campos_ferragem = {
-            chave: campo_decimal(
-                nome_ferragem(chave), numero_para_campo(preco), prefixo="R$ ", width=200
-            )
-            for chave, preco in t.ferragens.items()
-        }
+        self._montar_ferragens()
         self.margem = campo_decimal(
             "Margem sobre os materiais",
             numero_para_campo(t.margem_pct),
@@ -126,15 +128,35 @@ class TelaPrecos:
                 titulo="Vidro temperado (R$ por m²)",
             ),
             cartao(
-                texto_ajuda("Custo por metro de cada perfil, em cada cor de alumínio."),
+                texto_ajuda(
+                    "Custo por metro de cada perfil, em cada cor de alumínio. Os perfis que "
+                    "cada modelo usa ficam em Ajustes > Modelos."
+                ),
                 self.area_aluminio,
-                ft.OutlinedButton(
-                    "Nova cor de alumínio", icon=ft.Icons.ADD, on_click=self._novo_acabamento
+                ft.Row(
+                    [
+                        ft.OutlinedButton(
+                            "Novo perfil", icon=ft.Icons.ADD, on_click=self._novo_perfil
+                        ),
+                        ft.OutlinedButton(
+                            "Nova cor de alumínio",
+                            icon=ft.Icons.ADD,
+                            on_click=self._novo_acabamento,
+                        ),
+                    ],
+                    wrap=True,
                 ),
                 titulo="Alumínio (R$ por metro)",
             ),
             cartao(
-                ft.Row(list(self.campos_ferragem.values()), wrap=True, spacing=10, run_spacing=14),
+                self.area_ferragens,
+                ft.Row(
+                    [
+                        ft.OutlinedButton(
+                            "Nova ferragem", icon=ft.Icons.ADD, on_click=self._nova_ferragem
+                        )
+                    ]
+                ),
                 titulo="Ferragens (R$ por unidade)",
             ),
             cartao(self.margem, self.mao_m2, self.mao_minima, titulo="Margem e instalação"),
@@ -149,6 +171,8 @@ class TelaPrecos:
             self.valores_vidro[chave] = campo.value or ""
         for chave, campo in self.campos_aluminio.items():
             self.valores_aluminio[chave] = campo.value or ""
+        for chave, campo in self.campos_ferragem.items():
+            self.valores_ferragem[chave] = campo.value or ""
 
     def _montar_vidros(self) -> None:
         self.campos_vidro = {}
@@ -192,16 +216,54 @@ class TelaPrecos:
                 )
                 self.campos_aluminio[(perfil, acab)] = campo
                 campos.append(campo)
+            titulo: list[ft.Control] = [
+                ft.Text(self.nomes_perfis[perfil], weight=ft.FontWeight.W_600, expand=True)
+            ]
+            if perfil not in PERFIS:
+                titulo.append(
+                    ft.IconButton(
+                        ft.Icons.DELETE_OUTLINE,
+                        tooltip=f"Apagar {self.nomes_perfis[perfil]}",
+                        on_click=lambda e, chave=perfil: self._remover_perfil(chave),
+                    )
+                )
             linhas.append(
                 ft.Column(
-                    [
-                        ft.Text(nome_perfil(perfil), weight=ft.FontWeight.W_600),
-                        ft.Row(campos, wrap=True, spacing=8, run_spacing=8),
-                    ],
-                    spacing=6,
+                    [ft.Row(titulo), ft.Row(campos, wrap=True, spacing=8, run_spacing=8)],
+                    spacing=8,
                 )
             )
         self.area_aluminio.controls = linhas
+
+    def _montar_ferragens(self) -> None:
+        self.campos_ferragem = {}
+        controles: list[ft.Control] = []
+        for chave in self.ferragens:
+            campo = campo_decimal(
+                self.nomes_ferragens[chave],
+                self.valores_ferragem.get(chave, ""),
+                prefixo="R$ ",
+                width=230,
+            )
+            self.campos_ferragem[chave] = campo
+            if chave in FERRAGENS:
+                controles.append(campo)
+            else:  # criada pela empresa: dá para apagar
+                controles.append(
+                    ft.Row(
+                        [
+                            campo,
+                            ft.IconButton(
+                                ft.Icons.DELETE_OUTLINE,
+                                tooltip=f"Apagar {self.nomes_ferragens[chave]}",
+                                on_click=lambda e, c=chave: self._remover_ferragem(c),
+                            ),
+                        ],
+                        spacing=0,
+                        tight=True,
+                    )
+                )
+        self.area_ferragens.controls = controles
 
     # ---- adicionar e remover ----------------------------------------------
     def _pedir_texto(
@@ -270,6 +332,52 @@ class TelaPrecos:
 
         self._pedir_texto("Nova cor de alumínio", "Nome (ex.: Champanhe)", adicionar)
 
+    def _novo_perfil(self, e=None) -> None:
+        def adicionar(nome: str) -> None:
+            if nome.lower() in (n.lower() for n in self.nomes_perfis.values()):
+                self.app.avisar(f"O perfil {nome} já existe.", erro=True)
+                return
+            self._capturar()
+            chave = chave_nova(nome, set(self.perfis) | set(PERFIS))
+            self.perfis.append(chave)
+            self.nomes_perfis[chave] = nome
+            self._montar_aluminio()
+            self.app.avisar(f"{nome} criado: coloque o preço e toque em Salvar.")
+
+        self._pedir_texto("Novo perfil de alumínio", "Nome (ex.: Perfil H)", adicionar)
+
+    def _nova_ferragem(self, e=None) -> None:
+        def adicionar(nome: str) -> None:
+            if nome.lower() in (n.lower() for n in self.nomes_ferragens.values()):
+                self.app.avisar(f"A ferragem {nome} já existe.", erro=True)
+                return
+            self._capturar()
+            chave = chave_nova(nome, set(self.ferragens) | set(FERRAGENS))
+            self.ferragens.append(chave)
+            self.nomes_ferragens[chave] = nome
+            self._montar_ferragens()
+            self.app.avisar(f"{nome} criada: coloque o preço e toque em Salvar.")
+
+        self._pedir_texto("Nova ferragem", "Nome (ex.: Contra-fecho)", adicionar)
+
+    def _remover_perfil(self, chave: str) -> None:
+        self._capturar()
+        nome = self.nomes_perfis[chave]
+        self.perfis.remove(chave)
+        self._montar_aluminio()
+        self.app.avisar(
+            f"{nome} apagado. Toque em Salvar para confirmar (e tire dos modelos que o usam)."
+        )
+
+    def _remover_ferragem(self, chave: str) -> None:
+        self._capturar()
+        nome = self.nomes_ferragens[chave]
+        self.ferragens.remove(chave)
+        self._montar_ferragens()
+        self.app.avisar(
+            f"{nome} apagada. Toque em Salvar para confirmar (e tire dos modelos que a usam)."
+        )
+
     def _remover_cor(self, cor: str) -> None:
         self._capturar()
         self.cores.remove(cor)
@@ -319,6 +427,14 @@ class TelaPrecos:
                 mao_de_obra_m2=mao_m2,
                 mao_de_obra_minima=mao_minima,
                 margem_pct=margem,
+                nomes_perfis={
+                    chave: self.nomes_perfis[chave] for chave in self.perfis if chave not in PERFIS
+                },
+                nomes_ferragens={
+                    chave: self.nomes_ferragens[chave]
+                    for chave in self.ferragens
+                    if chave not in FERRAGENS
+                },
             )
         )
         self.app.avisar("Preços salvos.")

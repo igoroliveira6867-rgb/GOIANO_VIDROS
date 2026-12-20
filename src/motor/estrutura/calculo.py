@@ -27,6 +27,8 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from itertools import product
 
+from motor.composicao import ComposicaoModelo
+from motor.corte import PlanoDeCorte, otimizar_corte
 from motor.erros import ErroDeCalculo
 from motor.estrutura.projeto import Estrutura, Modulo
 from motor.estrutura.tipos import (
@@ -42,7 +44,7 @@ from motor.estrutura.tipos import (
     valores_bandeira,
 )
 from motor.modelos import CATALOGO, largura_folha_correr
-from motor.precos import nome_ferragem
+from motor.precos import PERFIS, TabelaPrecos, nome_ferragem
 
 OK = "ok"
 ATENCAO = "atencao"
@@ -129,6 +131,7 @@ class ItemLista:
     descricao: str
     quantidade: int
     comprimento: int = 0  # mm (perfis)
+    perfil: str = ""  # chave do perfil (para juntar no plano de corte)
 
 
 @dataclass(frozen=True)
@@ -189,6 +192,7 @@ class ResultadoEstrutura:
     fixacoes: list[Fixacao] = field(default_factory=list)
     verificacoes: list[Verificacao] = field(default_factory=list)
     avisos: list[Aviso] = field(default_factory=list)
+    planos_de_corte: list[PlanoDeCorte] = field(default_factory=list)  # se otimizar em barras
 
     @property
     def area_total_m2(self) -> float:
@@ -432,9 +436,17 @@ def distribuir_larguras(largura_vao: int, modulos: list[Modulo]) -> tuple[list[i
 
 
 class _Calculo:
-    def __init__(self, estrutura: Estrutura, ajustes: dict[str, dict[str, int]] | None):
+    def __init__(
+        self,
+        estrutura: Estrutura,
+        ajustes: dict[str, dict[str, int]] | None,
+        composicoes: dict[str, ComposicaoModelo] | None = None,
+        tabela: TabelaPrecos | None = None,
+    ):
         self.e = estrutura
         self.ajustes = ajustes or {}
+        self.composicoes = composicoes or {}
+        self.tabela = tabela
         self.p = Parametros.com_ajustes(estrutura.parametros)
         self.perfil: PerfilTrilho = obter_perfil(estrutura.perfil_trilho)
         self.cima = obter_substrato(estrutura.fixacao_cima)
@@ -458,6 +470,14 @@ class _Calculo:
             raise ErroDeCalculo(f"Altura do vão: use de 300 a {ALTURA_MAXIMA_VAO} mm (ex.: 2100).")
         if e.espessura <= 0:
             raise ErroDeCalculo("Escolha a espessura do vidro.")
+        if e.corte_aluminio == "barras":
+            if e.barra_mm < 500:
+                raise ErroDeCalculo("A barra de alumínio precisa ter pelo menos 500 mm.")
+            if not 0 <= e.serra_mm <= 20:
+                raise ErroDeCalculo("O corte da serra vai de 0 a 20 mm.")
+        for indice, modulo in enumerate(e.modulos):
+            if modulo.transpasse is not None and not 0 <= modulo.transpasse <= 500:
+                raise ErroDeCalculo(f"Peça {indice + 1}: o transpasse vai de 0 a 500 mm.")
         if e.bandeira:
             if e.bandeira.altura < 150:
                 raise ErroDeCalculo("A bandeira precisa de pelo menos 150 mm de altura.")
@@ -468,6 +488,24 @@ class _Calculo:
 
     def ajustes_do(self, chave: str) -> dict[str, int]:
         return self.ajustes.get(chave, {})
+
+    def ajustes_do_modulo(self, modulo: Modulo, chave: str) -> dict[str, int]:
+        """Folgas da empresa para o modelo, com o transpasse escolhido na peça."""
+        ajustes = dict(self.ajustes_do(chave))
+        if modulo.transpasse is not None:
+            ajustes["transpasse"] = modulo.transpasse
+        return ajustes
+
+    def composicao_do(self, chave: str) -> ComposicaoModelo:
+        return self.composicoes.get(chave) or CATALOGO[chave].composicao
+
+    def nome_perfil(self, chave: str, descricao: str = "") -> str:
+        if self.tabela and (chave in PERFIS or chave in self.tabela.nomes_perfis):
+            return self.tabela.nome_perfil(chave)
+        return PERFIS.get(chave) or descricao or chave
+
+    def nome_ferragem(self, chave: str) -> str:
+        return self.tabela.nome_ferragem(chave) if self.tabela else nome_ferragem(chave)
 
     # ---- módulos --------------------------------------------------------------
     def calcular(self) -> ResultadoEstrutura:
@@ -535,9 +573,11 @@ class _Calculo:
         if quantidade > 0:
             self.ferragens[nome] = self.ferragens.get(nome, 0) + quantidade
 
-    def _perfil(self, descricao: str, comprimento: int, quantidade: int = 1) -> None:
+    def _perfil(
+        self, descricao: str, comprimento: int, quantidade: int = 1, perfil: str = ""
+    ) -> None:
         if comprimento > 0 and quantidade > 0:
-            self.perfis.append(ItemLista(descricao, quantidade, comprimento))
+            self.perfis.append(ItemLista(descricao, quantidade, comprimento, perfil))
 
     def _modulo(self, indice: int, modulo: Modulo, x: int, largura: int) -> None:
         tipo = modulo.tipo_modulo
@@ -569,15 +609,17 @@ class _Calculo:
                 altura=alto,
                 papel="fixo",
             )
-        self._perfil("Perfil U de piso (vidro fixo)", largura)
+        self._perfil("Perfil U de piso (vidro fixo)", largura, perfil="perfil_u")
         cima = "Perfil U de junção com a bandeira" if self.e.bandeira else "Perfil U de cima"
-        self._perfil(f"{cima} (vidro fixo)", largura)
+        self._perfil(f"{cima} (vidro fixo)", largura, perfil="perfil_u")
 
     def _correr_kit(self, indice: int, modulo: Modulo, x: int, largura: int, altura: int) -> None:
         tipo = modulo.tipo_modulo
         modelo = CATALOGO[tipo.catalogo]
-        ajustes = self.ajustes_do(tipo.catalogo)
-        composicao = modelo.compor({"largura": largura, "altura": altura}, ajustes)
+        ajustes = self.ajustes_do_modulo(modulo, tipo.catalogo)
+        composicao = modelo.compor(
+            {"largura": largura, "altura": altura}, ajustes, self.composicao_do(tipo.catalogo)
+        )
         p = modelo.parametros_com_ajustes(ajustes)
         moveis = 2 if tipo.folhas_padrao == 4 else 1
         t = p["transpasse"]
@@ -623,14 +665,19 @@ class _Calculo:
                 )
             )
         self.folhas_moveis[indice] = folhas
+        self._composicao(composicao)
+
+    def _composicao(self, composicao) -> None:
+        """Perfis e ferragens que a composição do modelo deu."""
         for trecho in composicao.perfis:
-            self._perfil(trecho.descricao, trecho.comprimento_mm, trecho.quantidade)
+            descricao = trecho.descricao or self.nome_perfil(trecho.perfil)
+            self._perfil(descricao, trecho.comprimento_mm, trecho.quantidade, trecho.perfil)
         for uso in composicao.ferragens:
-            self._ferragem(nome_ferragem(uso.ferragem), uso.quantidade)
+            self._ferragem(self.nome_ferragem(uso.ferragem), uso.quantidade)
 
     def _light_holder(self, indice: int, modulo: Modulo, x: int, largura: int, altura: int):
         tipo = modulo.tipo_modulo
-        p = tipo.valores_parametros(self.ajustes_do(tipo.chave))
+        p = tipo.valores_parametros(self.ajustes_do_modulo(modulo, tipo.chave))
         n = modulo.numero_de_folhas()
         t = p["transpasse"]
         folha = (largura + (n - 1) * t) // n
@@ -651,9 +698,13 @@ class _Calculo:
             )  # fmt: skip
             folhas.append(FolhaMovel(folha, peso, 0, largura - folha, x_fechada=posicao))
         self.folhas_moveis[indice] = folhas
-        self._perfil(f"Trilho superior Light Holder ({n} vias)", largura)
-        self._perfil(f"Trilho inferior Light Holder 7 mm ({n} vias)", largura)
-        self._perfil("Leito Light Holder para vidro (embaixo de cada folha)", folha, n)
+        self._perfil(f"Trilho superior Light Holder ({n} vias)", largura, perfil=f"lh_cima_{n}")
+        self._perfil(
+            f"Trilho inferior Light Holder 7 mm ({n} vias)", largura, perfil=f"lh_baixo_{n}"
+        )
+        self._perfil(
+            "Leito Light Holder para vidro (embaixo de cada folha)", folha, n, perfil="lh_leito"
+        )
         self._ferragem("Rodízio Light Holder", 2 * n)
         self._ferragem("Guia superior (holder) da folha", 2 * n)
         self._ferragem("Puxador", max(1, n // 2))
@@ -663,7 +714,9 @@ class _Calculo:
         tipo = modulo.tipo_modulo
         modelo = CATALOGO[tipo.catalogo]
         composicao = modelo.compor(
-            {"largura": largura, "altura": altura}, self.ajustes_do(tipo.catalogo)
+            {"largura": largura, "altura": altura},
+            self.ajustes_do(tipo.catalogo),
+            self.composicao_do(tipo.catalogo),
         )
         peca = composicao.pecas[0]
         lado = "direita" if modulo.lado == "direita" else "esquerda"
@@ -674,8 +727,7 @@ class _Calculo:
             pivo=lado, seta="direita" if lado == "esquerda" else "esquerda",
             furacao=peca.furacao,
         )  # fmt: skip
-        for uso in composicao.ferragens:
-            self._ferragem(nome_ferragem(uso.ferragem), uso.quantidade)
+        self._composicao(composicao)
 
     def _bandeira(self) -> None:
         bandeira = self.e.bandeira
@@ -709,8 +761,8 @@ class _Calculo:
                 papel="bandeira",
                 furacao="furos na beirada de baixo para prender o trilho" if embaixo else "",
             )  # fmt: skip
-        self._perfil("Perfil U de cima (bandeira)", self.e.largura)
-        self._perfil("Perfil U das laterais (bandeira)", bandeira.altura, 2)
+        self._perfil("Perfil U de cima (bandeira)", self.e.largura, perfil="perfil_u")
+        self._perfil("Perfil U das laterais (bandeira)", bandeira.altura, 2, perfil="perfil_u")
 
     # ---- listas ---------------------------------------------------------------
     def _agrupar_pecas(self) -> None:
@@ -729,12 +781,34 @@ class _Calculo:
                 self.r.paineis[i] = Painel(**{**painel.__dict__, "codigo": codigo})
 
     def _listas(self) -> None:
-        juntos: dict[tuple[str, int], int] = {}
+        juntos: dict[tuple[str, int, str], int] = {}
         for item in self.perfis:
-            chave = (item.descricao, item.comprimento)
+            chave = (item.descricao, item.comprimento, item.perfil)
             juntos[chave] = juntos.get(chave, 0) + item.quantidade
-        self.r.perfis = [ItemLista(d, q, c) for (d, c), q in juntos.items()]
+        self.r.perfis = [ItemLista(d, q, c, p) for (d, c, p), q in juntos.items()]
         self.r.ferragens = [ItemLista(nome, q) for nome, q in self.ferragens.items()]
+        if self.e.corte_aluminio == "barras":
+            self._planos_de_corte()
+
+    def _planos_de_corte(self) -> None:
+        """Junta os pedaços de cada perfil e calcula as barras (otimização do corte)."""
+        grupos: dict[str, tuple[str, list[int]]] = {}
+        for item in self.r.perfis:
+            chave = item.perfil or item.descricao
+            nome = self.nome_perfil(item.perfil, item.descricao) if item.perfil else item.descricao
+            grupos.setdefault(chave, (nome, []))[1].extend([item.comprimento] * item.quantidade)
+        for nome, pedacos in grupos.values():
+            plano = otimizar_corte(nome, pedacos, self.e.barra_mm, self.e.serra_mm)
+            self.r.planos_de_corte.append(plano)
+            if plano.maiores_que_a_barra:
+                maiores = ", ".join(f"{m} mm" for m in plano.maiores_que_a_barra)
+                self.r.avisos.append(
+                    Aviso(
+                        "atencao",
+                        f"{nome}: {maiores} passa da barra de {self.e.barra_mm} mm. "
+                        "Use barra maior ou emende.",
+                    )
+                )
 
     # ---- parafusos e verificações ----------------------------------------------
     def _fixacoes(self) -> None:
@@ -1409,10 +1483,16 @@ class _Calculo:
 
 
 def calcular_estrutura(
-    estrutura: Estrutura, ajustes_modelos: dict[str, dict[str, int]] | None = None
+    estrutura: Estrutura,
+    ajustes_modelos: dict[str, dict[str, int]] | None = None,
+    composicoes: dict[str, ComposicaoModelo] | None = None,
+    tabela: TabelaPrecos | None = None,
 ) -> ResultadoEstrutura:
     """Calcula vidros, perfis, ferragens, parafusos e verificações do projeto.
 
-    ``ajustes_modelos`` são as folgas da empresa (``Regras.ajustes_modelos``).
+    ``ajustes_modelos`` são as folgas da empresa (``Regras.ajustes_modelos``) e
+    ``composicoes``, os perfis e ferragens que ela escolheu para cada modelo
+    (``Regras.composicoes``). A ``tabela`` de preços dá os nomes dos perfis e
+    ferragens criados pela empresa.
     """
-    return _Calculo(estrutura, ajustes_modelos).calcular()
+    return _Calculo(estrutura, ajustes_modelos, composicoes, tabela).calcular()

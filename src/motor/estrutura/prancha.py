@@ -754,6 +754,8 @@ class _Prancha:
                 [[p.descricao, str(p.quantidade), f"{p.comprimento} mm"] for p in self.r.perfis],
             )
             fluxo.espaco(10)
+        if self.r.planos_de_corte:
+            self._plano_de_corte(fluxo)
         if self.r.ferragens:
             fluxo.titulo("Ferragens")
             fluxo.tabela(
@@ -761,6 +763,47 @@ class _Prancha:
                 [[f.descricao, str(f.quantidade)] for f in self.r.ferragens],
             )
             fluxo.espaco(10)
+
+    def _plano_de_corte(self, fluxo: _Fluxo) -> None:
+        """Otimização do corte: quantas barras de cada perfil e como cortar cada uma."""
+        planos = self.r.planos_de_corte
+        barra = planos[0].comprimento_barra
+        fluxo.titulo(f"Plano de corte – barras de {numero(barra / 1000, 2)} m")
+        compra = ", ".join(f"{len(pl.barras)} × {pl.nome.lower()}" for pl in planos if pl.barras)
+        fluxo.paragrafo(f"Comprar: {compra}.", 7, negrito=True)
+        fluxo.paragrafo(
+            f"Os pedaços maiores primeiro, cada um na barra em que sobra menos. Cada corte "
+            f"gasta {planos[0].serra} mm de serra. Medidas em mm.",
+            6.5,
+            cor=CINZA,
+        )
+        fluxo.espaco(4)
+        linhas = []
+        for plano in planos:
+            for numero_barra, barra_plano in enumerate(plano.barras, start=1):
+                linhas.append(
+                    [
+                        f"{plano.nome} – barra {numero_barra}",
+                        " + ".join(str(c) for c in barra_plano.cortes),
+                        f"{barra_plano.sobra}",
+                    ]
+                )
+            for grande in plano.maiores_que_a_barra:
+                linhas.append([plano.nome, f"{grande} (maior que a barra: emendar)", "–"])
+        fluxo.tabela(
+            [Coluna("Perfil e barra", 120), Coluna("Cortes", 124), Coluna("Sobra", 34, "direita")],
+            linhas,
+        )
+        total = sum(len(pl.barras) for pl in planos)
+        cortado = sum(pl.total_cortado_mm for pl in planos)
+        aproveitamento = cortado / (total * barra) if total else 0
+        fluxo.paragrafo(
+            f"{total} barra{'s' if total != 1 else ''} no total · aproveitamento "
+            f"{numero(aproveitamento * 100, 0)}%.",
+            7,
+            cor=CINZA,
+        )
+        fluxo.espaco(10)
 
     def _parametros(self, fluxo: _Fluxo) -> None:
         fluxo.titulo("Parâmetros usados")
