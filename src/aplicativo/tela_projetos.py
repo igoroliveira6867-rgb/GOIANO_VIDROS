@@ -2167,6 +2167,7 @@ class EditorProjeto:
         modulo = self.e.modulos[indice]
         largura, altura = max(largura_mm * k, 12), altura_modulos * k
         filhos: list[ft.Control] = []
+        paineis = []
         if self.resultado:
             paineis = sorted(self.resultado.paineis_do_modulo(indice), key=lambda p: p.frente)
             for painel in paineis:
@@ -2216,13 +2217,14 @@ class EditorProjeto:
         filhos += [indicador_esquerda, indicador_direita]
         self.indicadores[indice] = {"esquerda": indicador_esquerda, "direita": indicador_direita}
         filhos += self._alvos_aluminio(indice, largura, altura)
+        filhos += self._alvos_modulo(indice, largura, altura)
 
         selecionado = self.selecionado == indice
         caixa = ft.Container(
             ft.Stack(filhos, width=largura, height=altura),
             width=largura,
             height=altura,
-            bgcolor=FUNDO_ERRO if situacao == NAO_PASSA and not filhos[:-2] else None,
+            bgcolor=FUNDO_ERRO if situacao == NAO_PASSA and not paineis else None,
             border=ft.Border.all(3, SELECAO) if selecionado else None,
         )
         gesto = ft.GestureDetector(
@@ -2236,14 +2238,7 @@ class EditorProjeto:
             content_feedback=ft.Container(miniatura(modulo.tipo, 80, 60), opacity=0.85),
             data=f"mover:{indice}",
         )
-        alvo = ft.DragTarget(
-            group=GRUPO_MODULO,
-            content=arrastavel,
-            on_accept=lambda ev: self._soltar(ev, indice, largura),
-            on_move=lambda ev: self._passando(ev, indice, largura),
-            on_leave=lambda ev: self._esconder_indicador(),
-        )
-        return ft.Container(alvo, left=left, top=top, width=largura, height=altura)
+        return ft.Container(arrastavel, left=left, top=top, width=largura, height=altura)
 
     def _perfil_no_desenho(self, perfil: PerfilColocado, px, py, k: float) -> list[ft.Control]:
         """Alumínio arrastado: barra laranja por dentro da beirada, com a etiqueta (A1...)."""
@@ -2332,6 +2327,29 @@ class EditorProjeto:
                 )
         return controles
 
+    def _alvos_modulo(self, indice: int, largura: float, altura: float) -> list[ft.Control]:
+        """Onde soltar uma peça: na metade esquerda entra antes, na direita entra depois.
+
+        Como no alumínio, a metade sai do alvo que está embaixo do ponteiro. A posição
+        que o Flet manda no evento é o canto da miniatura arrastada, não o ponteiro: com
+        ela, quem pegava a peça pelo meio do cartão via a peça entrar do lado errado.
+        """
+        metade = largura / 2
+        return [
+            ft.TransparentPointer(
+                ft.DragTarget(
+                    group=GRUPO_MODULO,
+                    content=ft.Container(width=metade, height=altura),
+                    on_will_accept=lambda ev, b=lado: self._passando(ev, indice, b),
+                    on_leave=lambda ev, b=lado: self._saindo(indice, b),
+                    on_accept=lambda ev, b=lado: self._soltar(ev, indice, b),
+                ),
+                left=left,
+                top=0,
+            )
+            for lado, left in (("esquerda", 0), ("direita", metade))
+        ]
+
     @staticmethod
     def _perfil_arrastado(evento) -> str | None:
         dados = getattr(getattr(evento, "src", None), "data", None)
@@ -2364,13 +2382,9 @@ class EditorProjeto:
         if perfil:
             self._adicionar_perfil(alvo, perfil, lado)
 
-    def _lado(self, evento, largura: float) -> str:
-        posicao = getattr(evento, "local_position", None)
-        x = posicao.x if posicao is not None else 0
-        return "direita" if x > largura / 2 else "esquerda"
-
-    def _passando(self, evento, indice: int, largura: float) -> None:
-        lado = self._lado(evento, largura)
+    def _passando(self, evento, indice: int, lado: str) -> None:
+        if getattr(evento, "accept", True) is False:  # alumínio ou bandeira passando
+            return
         if self._indicador_ativo == (indice, lado):
             return
         self._esconder_indicador()
@@ -2387,9 +2401,15 @@ class EditorProjeto:
                 indicador.visible = False
         self._indicador_ativo = None
 
-    def _soltar(self, evento, indice: int, largura: float) -> None:
+    def _saindo(self, indice: int, lado: str) -> None:
+        # só apaga se for a marca desta metade: a saída de uma metade pode chegar
+        # depois da entrada na outra
+        if self._indicador_ativo == (indice, lado):
+            self._esconder_indicador()
+
+    def _soltar(self, evento, indice: int, lado: str) -> None:
         self._esconder_indicador()
-        posicao = indice + 1 if self._lado(evento, largura) == "direita" else indice
+        posicao = indice + 1 if lado == "direita" else indice
         self._inserir(getattr(evento.src, "data", None), posicao)
 
     def _vao_vazio(self, left: float, top: float, largura: float, altura: float) -> ft.Control:
