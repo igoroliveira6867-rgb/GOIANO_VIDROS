@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from itertools import product
 
@@ -467,6 +468,9 @@ class ResultadoEstrutura:
 # ---------------------------------------------------------------------------
 
 
+Cargas = list[tuple[float, float]]  # o que pesa no trilho: (posição em mm, kgf)
+
+
 @dataclass(frozen=True)
 class FolhaMovel:
     largura: int
@@ -483,43 +487,56 @@ def _posicoes(inicio: int, fim: int, passo: int = 20) -> list[int]:
     return [round(inicio + (fim - inicio) * i / quantidade) for i in range(quantidade + 1)]
 
 
-def _roldanas(x: float, folha: FolhaMovel, distancia: int) -> list[tuple[float, float]]:
+def _roldanas(x: float, folha: FolhaMovel, distancia: int) -> Cargas:
     d = min(distancia, folha.largura / 4)
     metade = folha.peso_kg / 2
     return [(x + d, metade), (x + folha.largura - d, metade)]
 
 
-def configuracoes_de_carga(
-    folhas: list[FolhaMovel], distancia_roldana: int
-) -> list[list[tuple[float, float]]]:
-    """Posições das folhas a testar. Cada configuração: lista de (posição, kgf)."""
-    if not folhas:
-        return [[]]
+def grupos_de_carga(folhas: list[FolhaMovel], distancia_roldana: int) -> list[list[Cargas]]:
+    """Posições das folhas a testar, separadas pelo que anda sozinho.
+
+    Cada grupo é uma lista de posições possíveis. Até duas folhas, cada uma é um grupo:
+    qualquer posição de uma combina com qualquer posição da outra. Muitas folhas (Light
+    Holder) são um grupo só: fechadas, ou todas juntas em qualquer ponto.
+    """
     if len(folhas) <= 2:
         passo = 20 if len(folhas) == 1 else 40
-        opcoes = [_posicoes(f.x_min, f.x_max, passo) for f in folhas]
-        configuracoes = []
-        for xs in product(*opcoes):
-            cargas: list[tuple[float, float]] = []
-            for x, folha in zip(xs, folhas, strict=True):
-                cargas.extend(_roldanas(x, folha, distancia_roldana))
-            configuracoes.append(cargas)
-        return configuracoes
-    # Muitas folhas (Light Holder): fechadas, ou todas juntas em qualquer ponto.
-    fechadas: list[tuple[float, float]] = []
-    for folha in folhas:
-        fechadas.extend(_roldanas(folha.x_fechada, folha, distancia_roldana))
-    configuracoes = [fechadas]
+        return [
+            [_roldanas(x, f, distancia_roldana) for x in _posicoes(f.x_min, f.x_max, passo)]
+            for f in folhas
+        ]
+    posicoes = [[f.x_fechada for f in folhas]]
     inicio = min(f.x_min for f in folhas)
     fim = max(f.x_max for f in folhas)
     for x in _posicoes(inicio, fim, 25):
-        juntas: list[tuple[float, float]] = []
-        for folha in folhas:
-            juntas.extend(
-                _roldanas(min(max(x, folha.x_min), folha.x_max), folha, distancia_roldana)
-            )
-        configuracoes.append(juntas)
-    return configuracoes
+        posicoes.append([min(max(x, f.x_min), f.x_max) for f in folhas])
+    return [
+        [
+            [
+                carga
+                for x, folha in zip(xs, folhas, strict=True)
+                for carga in _roldanas(x, folha, distancia_roldana)
+            ]
+            for xs in posicoes
+        ]
+    ]
+
+
+def combinar_grupos(grupos: list[list[Cargas]]) -> Iterator[Cargas]:
+    """Todas as combinações: uma posição de cada grupo. Sem folha nenhuma, só o trilho."""
+    for partes in product(*grupos):
+        yield [carga for cargas in partes for carga in cargas]
+
+
+def pior_soma(grupos: list[list[Cargas]], efeito: Callable[[Cargas], float]) -> float:
+    """O maior efeito das folhas juntas, estejam onde estiverem.
+
+    Só para o que se soma carga por carga (força numa ponta, flecha): aí o pior de todas as
+    combinações é a soma do pior de cada grupo, sem precisar testar uma por uma. Duas folhas
+    num vão grande dão dezenas de milhares de combinações, e a tela ficaria parada.
+    """
+    return sum(max(efeito(cargas) for cargas in grupo) for grupo in grupos)
 
 
 # ---------------------------------------------------------------------------
@@ -546,24 +563,39 @@ def _posicoes_com_quantidade(comprimento: int, quantidade: int, borda: int) -> t
     return tuple(round(borda + i * passo) for i in range(quantidade))
 
 
-def reacoes_nos_parafusos(
-    posicoes: tuple[int, ...], cargas: list[tuple[float, float]], q: float, comprimento: int
-) -> list[float]:
-    """Força em cada parafuso (kgf): cada carga dividida entre os dois vizinhos.
-
-    ``q`` é o peso próprio do trilho (kgf/mm), dividido pela faixa de cada parafuso.
-    """
-    reacoes = [0.0] * len(posicoes)
+def _dividir_nos_parafusos(posicoes: tuple[int, ...], cargas: Cargas) -> dict[int, float]:
+    """Cada carga dividida entre os dois parafusos vizinhos: {parafuso: kgf}."""
+    reacoes: dict[int, float] = {}
     for x, carga in cargas:
         if x <= posicoes[0]:
-            reacoes[0] += carga
+            reacoes[0] = reacoes.get(0, 0.0) + carga
         elif x >= posicoes[-1]:
-            reacoes[-1] += carga
+            ultimo = len(posicoes) - 1
+            reacoes[ultimo] = reacoes.get(ultimo, 0.0) + carga
         else:
             k = bisect_right(posicoes, x) - 1
             a, b = posicoes[k], posicoes[k + 1]
-            reacoes[k] += carga * (b - x) / (b - a)
-            reacoes[k + 1] += carga * (x - a) / (b - a)
+            reacoes[k] = reacoes.get(k, 0.0) + carga * (b - x) / (b - a)
+            reacoes[k + 1] = reacoes.get(k + 1, 0.0) + carga * (x - a) / (b - a)
+    return reacoes
+
+
+def reacoes_nos_parafusos(
+    posicoes: tuple[int, ...], grupos: list[list[Cargas]], q: float, comprimento: int
+) -> list[float]:
+    """A maior força que cada parafuso recebe (kgf), com as folhas na pior posição para ele.
+
+    Cada carga se divide entre os dois parafusos vizinhos. ``q`` é o peso próprio do trilho
+    (kgf/mm), dividido pela faixa de cada parafuso.
+    """
+    reacoes = [0.0] * len(posicoes)
+    for grupo in grupos:
+        maiores: dict[int, float] = {}
+        for cargas in grupo:
+            for k, kgf in _dividir_nos_parafusos(posicoes, cargas).items():
+                maiores[k] = max(maiores.get(k, 0.0), kgf)
+        for k, kgf in maiores.items():
+            reacoes[k] += kgf
     if q:
         for k, posicao in enumerate(posicoes):
             esquerda = posicao if k == 0 else (posicao - posicoes[k - 1]) / 2
@@ -574,9 +606,7 @@ def reacoes_nos_parafusos(
     return reacoes
 
 
-def flecha_viga_apoiada(
-    vao: float, cargas: list[tuple[float, float]], q: float, ei: float
-) -> float:
+def flecha_viga_apoiada(vao: float, cargas: Cargas, q: float, ei: float) -> float:
     """Flecha no meio (mm) de uma viga apoiada nas pontas.
 
     ``cargas`` em kgf com a posição a partir da ponta esquerda; ``q`` em kgf/mm;
@@ -594,7 +624,7 @@ def flecha_viga_apoiada(
     return total
 
 
-def momento_maximo(vao: float, cargas: list[tuple[float, float]], q: float) -> float:
+def momento_maximo(vao: float, cargas: Cargas, q: float) -> float:
     """Momento fletor máximo (kgf·mm) de uma viga apoiada nas pontas."""
     if vao <= 0:
         return 0.0
@@ -1571,18 +1601,13 @@ class _Calculo:
         altura_folhas = max((pa.altura for pa in paineis), default=m.altura)
         peso_pendurado = sum(f.peso_kg for f in folhas) if m.peso_em_cima else 0.0
         q_trilho = self.perfil.peso_kg_m / 1000
-        configuracoes = (
-            configuracoes_de_carga(folhas, p.distancia_roldana) if m.peso_em_cima else [[]]
-        )
+        grupos = grupos_de_carga(folhas, p.distancia_roldana) if m.peso_em_cima else []
         q_horizontal = p.pressao_kgf_m2 / 1_000_000 * altura_folhas / 2  # kgf por mm de trilho
 
         def forcas(n: int) -> tuple[tuple[int, ...], float, float, float]:
             posicoes = _posicoes_com_quantidade(m.largura, n, p.borda_trilho)
             passo = (posicoes[-1] - posicoes[0]) / (n - 1)
-            vertical = max(
-                max(reacoes_nos_parafusos(posicoes, cargas, q_trilho, m.largura))
-                for cargas in configuracoes
-            )
+            vertical = max(reacoes_nos_parafusos(posicoes, grupos, q_trilho, m.largura))
             horizontal = q_horizontal * max(passo, passo / 2 + p.borda_trilho)
             return posicoes, passo, vertical, horizontal
 
@@ -1644,10 +1669,7 @@ class _Calculo:
             linhas.append(self._conselho(substrato))
         if m.peso_em_cima and folhas:
             ei = MODULO_ELASTICIDADE_ALUMINIO * self.perfil.inercia_cm4 * 1e4
-            flecha = max(
-                self._flecha_entre_parafusos(posicoes, cargas, q_trilho, ei)
-                for cargas in configuracoes
-            )
+            flecha = self._flecha_entre_parafusos(posicoes, grupos, q_trilho, ei)
             linhas.append(f"Entre os parafusos o trilho desce no máximo {numero(flecha, 2)} mm.")
         self.r.fixacoes.append(
             Fixacao(
@@ -1676,11 +1698,18 @@ class _Calculo:
         )
 
     @staticmethod
-    def _flecha_entre_parafusos(posicoes, cargas, q: float, ei: float) -> float:
+    def _flecha_entre_parafusos(
+        posicoes: tuple[int, ...], grupos: list[list[Cargas]], q: float, ei: float
+    ) -> float:
         maior = 0.0
         for a, b in zip(posicoes, posicoes[1:], strict=False):
-            no_vao = [(x - a, c) for x, c in cargas if a < x < b]
-            maior = max(maior, flecha_viga_apoiada(b - a, no_vao, q, ei))
+
+            def das_folhas(cargas: Cargas, a: int = a, b: int = b) -> float:
+                no_vao = [(x - a, kgf) for x, kgf in cargas if a < x < b]
+                return flecha_viga_apoiada(b - a, no_vao, 0, ei) if no_vao else 0.0
+
+            do_trilho = flecha_viga_apoiada(b - a, [], q, ei)
+            maior = max(maior, do_trilho + pior_soma(grupos, das_folhas))
         return maior
 
     def _trilho_suspenso(self, m: ModuloCalculado) -> None:
@@ -1688,9 +1717,7 @@ class _Calculo:
         p = self.p
         na_bandeira = m.apoio == "bandeira"
         folhas = self.folhas_moveis.get(m.indice, [])
-        configuracoes = (
-            configuracoes_de_carga(folhas, p.distancia_roldana) if m.peso_em_cima else [[]]
-        )
+        grupos = grupos_de_carga(folhas, p.distancia_roldana) if m.peso_em_cima else []
         q_trilho = self.perfil.peso_kg_m / 1000
         peso_bandeira = self._peso_bandeira_sobre(m.x, m.largura)
         q = q_trilho + peso_bandeira / m.largura
@@ -1710,15 +1737,15 @@ class _Calculo:
                 f"{self.perfil.nome.lower()} (I = {numero(self.perfil.inercia_cm4)} cm⁴, "
                 f"W = {numero(self.perfil.modulo_cm3)} cm³)"
             )
-        flecha = max(flecha_viga_apoiada(vao, c, q, ei) for c in configuracoes)
-        momento = max(momento_maximo(vao, c, q) for c in configuracoes)
+        flecha = flecha_viga_apoiada(vao, [], q, ei) + pior_soma(
+            grupos, lambda cargas: flecha_viga_apoiada(vao, cargas, 0, ei)
+        )
+        momento = max(momento_maximo(vao, cargas, q) for cargas in combinar_grupos(grupos))
         tensao = momento * GRAVIDADE / modulo_resistente
         reacao = (
             max(
-                max(
-                    sum(c * (vao - x) / vao for x, c in cargas), sum(c * x / vao for x, c in cargas)
-                )
-                for cargas in configuracoes
+                pior_soma(grupos, lambda cargas: sum(c * (vao - x) / vao for x, c in cargas)),
+                pior_soma(grupos, lambda cargas: sum(c * x / vao for x, c in cargas)),
             )
             + q * vao / 2
         )
@@ -1779,10 +1806,7 @@ class _Calculo:
         if na_bandeira:
             # Parafusos passantes do trilho no vidro da bandeira
             n, passo, posicoes = distribuir_parafusos(vao, p.espacamento_cima, p.borda_trilho)
-            vertical = max(
-                max(reacoes_nos_parafusos(posicoes, cargas, q_trilho, vao))
-                for cargas in configuracoes
-            )
+            vertical = max(reacoes_nos_parafusos(posicoes, grupos, q_trilho, vao))
             self.r.fixacoes.append(
                 Fixacao(
                     "Trilho preso na bandeira",
@@ -1801,23 +1825,24 @@ class _Calculo:
                 )  # fmt: skip
             )
         # Pontas: na parede (parafusos na lateral) ou no módulo vizinho
-        ultimo = len(self.r.modulos) - 1
+        ultimo = len(self.e.modulos) - 1
         for lado, na_parede in (("esquerda", m.indice == 0), ("direita", m.indice == ultimo)):
             titulo = self._titulo(m, f"Ponta {lado} do trilho")
             if na_parede and na_bandeira:
                 self.carga_bandeira_lateral[lado] += reacao
                 continue  # entra nos parafusos das laterais da bandeira
             if not na_parede:
-                vizinho = self.r.modulos[m.indice - 1 if lado == "esquerda" else m.indice + 1]
+                # Em ``r.modulos`` só estão as peças que couberam no vão: a vizinha pode faltar.
+                ao_lado = m.indice - 1 if lado == "esquerda" else m.indice + 1
+                vizinho = self.e.modulos[ao_lado].tipo_modulo.nome.lower()
                 self.r.verificacoes.append(
                     Verificacao(
                         titulo,
                         ATENCAO,
-                        f"Ponta em cima do vizinho ({vizinho.tipo.nome.lower()}): até "
-                        f"{numero(reacao)} kgf",
+                        f"Ponta em cima do vizinho ({vizinho}): até {numero(reacao)} kgf",
                         (
                             f"Esta ponta do trilho não encosta na parede: até {numero(reacao)} kgf "
-                            f"descem pelo módulo vizinho ({vizinho.tipo.nome.lower()}) até o piso.",
+                            f"descem pelo módulo vizinho ({vizinho}) até o piso.",
                             "Confira a junção: perfil H/travessa entre a bandeira e o vizinho, "
                             "ou uma coluna, que aguente essa carga.",
                         ),
@@ -2264,17 +2289,18 @@ class _Calculo:
                 min(fim, m.x + m.largura) - max(inicio, m.x) for m in dentro if m.apoio == "tubo"
             )
             q = q_tubo + q_trilho * com_trilho / vao + peso_bandeira / vao
-            por_modulo: list[list[list[tuple[float, float]]]] = []
+            por_modulo: list[list[Cargas]] = []
             penduradas: list[FolhaMovel] = []
             for m in dentro:
                 folhas = self.folhas_moveis.get(m.indice, [])
                 if m.apoio == "tubo" and m.peso_em_cima and folhas:
                     penduradas.extend(folhas)
                     desloca = m.x - inicio
+                    grupos = grupos_de_carga(folhas, p.distancia_roldana)
                     por_modulo.append(
                         [
                             [(xc + desloca, carga) for xc, carga in cargas]
-                            for cargas in configuracoes_de_carga(folhas, p.distancia_roldana)
+                            for cargas in combinar_grupos(grupos)
                         ]
                     )
             configuracoes = _combinar(por_modulo)
@@ -2682,9 +2708,7 @@ def _amostra(itens: list, maximo: int) -> list:
     return [itens[round(i * passo)] for i in range(maximo)]
 
 
-def _combinar(
-    por_modulo: list[list[list[tuple[float, float]]]], limite: int = 1500
-) -> list[list[tuple[float, float]]]:
+def _combinar(por_modulo: list[list[Cargas]], limite: int = 1500) -> list[Cargas]:
     """Posições das folhas de vários módulos juntas (todas, ou uma amostra de cada)."""
     if not por_modulo:
         return [[]]

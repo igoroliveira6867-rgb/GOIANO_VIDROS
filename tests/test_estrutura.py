@@ -1,6 +1,8 @@
 """Projeto estrutural: vidros, parafusos e verificações."""
 
 import math
+import random
+import time
 
 import pytest
 
@@ -19,11 +21,16 @@ from motor.estrutura import (
     numero,
 )
 from motor.estrutura.calculo import (
+    FolhaMovel,
+    combinar_grupos,
     flecha_viga_apoiada,
+    grupos_de_carga,
     momento_maximo,
+    pior_soma,
     reacoes_nos_parafusos,
 )
-from motor.estrutura.tipos import GRAVIDADE
+from motor.estrutura.projeto import APOIOS, PESOS
+from motor.estrutura.tipos import GRAVIDADE, PERFIS_TRILHO, SUBSTRATOS
 
 
 def _fixacao(resultado, local, modulo=None):
@@ -63,10 +70,34 @@ def test_parafusos_respeitam_o_espacamento_maximo():
 def test_reacoes_somam_a_carga():
     posicoes = (50, 450, 850, 1250)
     cargas = [(100, 20.0), (700, 30.0), (1300, 5.0)]
-    reacoes = reacoes_nos_parafusos(posicoes, cargas, q=0.01, comprimento=1300)
+    reacoes = reacoes_nos_parafusos(posicoes, [[cargas]], q=0.01, comprimento=1300)
     assert sum(reacoes) == pytest.approx(55 + 0.01 * 1300)
     # carga em cima de um parafuso vai toda para ele
-    assert reacoes_nos_parafusos(posicoes, [(450, 10.0)], 0, 1300) == [0, 10, 0, 0]
+    assert reacoes_nos_parafusos(posicoes, [[[(450, 10.0)]]], 0, 1300) == [0, 10, 0, 0]
+
+
+@pytest.mark.parametrize("quantas", [0, 1, 2, 4])
+def test_pior_caso_e_o_mesmo_de_testar_todas_as_combinacoes(quantas):
+    """Somar o pior de cada folha tem que dar o pior de todas as posições juntas."""
+    folhas = [
+        FolhaMovel(900, 30.0 + 7 * i, x_min=i * 300, x_max=1200 + i * 200, x_fechada=i * 800)
+        for i in range(quantas)
+    ]
+    grupos = grupos_de_carga(folhas, 100)
+    todas = list(combinar_grupos(grupos))
+    assert len(todas) == math.prod(len(grupo) for grupo in grupos)
+    assert all(sum(kgf for _, kgf in cargas) == sum(f.peso_kg for f in folhas) for cargas in todas)
+
+    posicoes = (50, 430, 810, 1190, 1570, 1950, 2330, 2710)
+    um_por_um = [reacoes_nos_parafusos(posicoes, [[cargas]], 0.01, 2760) for cargas in todas]
+    assert reacoes_nos_parafusos(posicoes, grupos, 0.01, 2760) == pytest.approx(
+        [max(forcas) for forcas in zip(*um_por_um, strict=True)]
+    )
+
+    def flecha(cargas):
+        return flecha_viga_apoiada(2760, cargas, 0, 1e9)
+
+    assert pior_soma(grupos, flecha) == pytest.approx(max(flecha(cargas) for cargas in todas))
 
 
 def test_flecha_e_momento_batem_com_as_formulas():
@@ -196,6 +227,78 @@ def test_porta_de_correr_no_concreto_passa():
     assert _verificacao(resultado, "Trilho de cima").situacao == OK
     assert resultado.situacao == OK
     assert [f.local for f in resultado.fixacoes].count("Lateral esquerda") == 1
+
+
+@pytest.mark.parametrize("porta_primeiro", [True, False])
+def test_trilho_ao_lado_de_peca_que_nao_coube_calcula_e_avisa(porta_primeiro):
+    """A porta toma o vão inteiro e a peça do lado fica sem lugar: explica, não quebra."""
+    porta, fixo = Modulo("correr_4f", largura=3000, apoio="pontas"), Modulo("fixo")
+    r = calcular_estrutura(
+        Estrutura(
+            largura=3000,
+            altura=2500,
+            modulos=[porta, fixo] if porta_primeiro else [fixo, porta],
+            bandeira=Bandeira(400),
+        )
+    )
+    assert r.situacao == NAO_PASSA
+    assert any("Não cabe" in aviso.texto for aviso in r.avisos)
+    ponta = _verificacao(r, f"Ponta {'direita' if porta_primeiro else 'esquerda'} do trilho")
+    assert ponta.situacao == ATENCAO and "vidro fixo" in ponta.resumo
+
+
+def test_vao_enorme_nao_deixa_a_tela_parada():
+    """Um zero a mais na largura (20 m): a conta sai na hora, mesmo com as folhas penduradas."""
+    comeco = time.perf_counter()
+    for apoio in ("teto", "pontas"):
+        lh = Modulo("light_holder", folhas=2, peso="cima", apoio=apoio)
+        r = calcular_estrutura(
+            Estrutura(largura=20_000, altura=2600, modulos=[lh], fixacao_cima="tijolo_furado")
+        )
+        assert r.situacao == NAO_PASSA
+    assert time.perf_counter() - comeco < 8  # leva 0,3 s; testando todas as posições, minutos
+
+
+def test_qualquer_combinacao_calcula_ou_explica():
+    """Estruturas sorteadas: ou sai a conta, ou um aviso em português. Nunca um erro."""
+    sorte = random.Random(2026)
+    calculadas = 0
+    for _ in range(250):
+        modulos = [
+            Modulo(
+                sorte.choice(list(TIPOS_MODULO)),
+                largura=sorte.choice([None, None, 200, 900, 3000]),
+                folhas=sorte.choice([0, 1, 2, 5]),
+                lado=sorte.choice(["esquerda", "direita"]),
+                apoio=sorte.choice(APOIOS),
+                peso=sorte.choice(PESOS),
+                transpasse=sorte.choice([None, 0, 150]),
+            )
+            for _ in range(sorte.choice([1, 2, 3]))
+        ]
+        bandeira = Bandeira(
+            sorte.choice([200, 400]), juncao=sorte.choice(["perfil_u", "ferragens", "tubo"])
+        )
+        estrutura = Estrutura(
+            largura=sorte.randrange(300, 7000),
+            altura=sorte.randrange(400, 4000),
+            espessura=sorte.choice([8, 10]),
+            modulos=modulos,
+            bandeira=sorte.choice([None, bandeira]),
+            fixacao_cima=sorte.choice(list(SUBSTRATOS)),
+            fixacao_lateral=sorte.choice(list(SUBSTRATOS)),
+            fixar_baixo=sorte.choice(["parafuso", "pu", "nada"]),
+            fixar_laterais=sorte.choice(["parafuso", "pu", "nada"]),
+            perfil_trilho=sorte.choice(list(PERFIS_TRILHO)),
+        )
+        try:
+            r = calcular_estrutura(estrutura)
+        except ErroDeCalculo:
+            continue
+        calculadas += 1
+        assert all(p.comprimento > 0 and p.quantidade > 0 for p in r.perfis)
+        assert all(v.largura > 0 and v.altura > 0 for v in r.paineis)
+    assert calculadas > 150
 
 
 def test_vidro_mais_pesado_nunca_pede_menos_parafusos():
