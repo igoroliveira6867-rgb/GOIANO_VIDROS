@@ -64,11 +64,9 @@ class TelaCalcular:
             return
 
         def escolher(orcamento: Orcamento):
-            def ao_clicar(e=None):
-                self.app.page.pop_dialog()
-                self._colocar_no_orcamento(orcamento, item)
-
-            return ao_clicar
+            return lambda e: self.app.fechar_dialogo(
+                dialogo, lambda: self._colocar_no_orcamento(orcamento, item)
+            )
 
         opcoes: list[ft.Control] = [
             ft.ListTile(
@@ -88,13 +86,14 @@ class TelaCalcular:
                     on_click=escolher(orcamento),
                 )
             )
-        self.app.page.show_dialog(
-            ft.AlertDialog(
-                title="Adicionar em qual orçamento?",
-                content=ft.Column(opcoes, tight=True, scroll=ft.ScrollMode.AUTO),
-                actions=[ft.TextButton("Cancelar", on_click=lambda e: self.app.page.pop_dialog())],
-            )
+        dialogo = ft.AlertDialog(
+            title="Adicionar em qual orçamento?",
+            content=ft.Column(opcoes, tight=True, scroll=ft.ScrollMode.AUTO),
+            actions=[
+                ft.TextButton("Cancelar", on_click=lambda e: self.app.fechar_dialogo(dialogo))
+            ],
         )
+        self.app.abrir_dialogo(dialogo)
 
     def _colocar_no_orcamento(self, orcamento: Orcamento, item) -> None:
         orcamento.itens.append(item)

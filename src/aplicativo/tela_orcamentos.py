@@ -1,9 +1,10 @@
-"""Aba Orçamentos: lista, edição do orçamento e envio pelo WhatsApp."""
+"""Aba Orçamentos: lista, edição, envio pelo WhatsApp e aprovação (que leva para a agenda)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import date
 from typing import TYPE_CHECKING
 
 import flet as ft
@@ -18,12 +19,14 @@ from aplicativo.estilo import (
     texto_ajuda,
 )
 from aplicativo.formulario_item import FormularioItem
+from aplicativo.tela_agenda import cor_da_fase, linha_do_servico, mudar_fase
 from motor import (
     SITUACOES,
     ErroDeCalculo,
     ItemOrcamento,
     Orcamento,
     ResultadoOrcamento,
+    agenda,
     calcular_item,
     calcular_orcamento,
     formatar_percentual,
@@ -34,10 +37,41 @@ from motor import (
     texto_orcamento_cliente,
     texto_pedido_temperadora,
 )
+from motor.agenda import FASES, Servico
 from motor.dinheiro import ZERO
 
 if TYPE_CHECKING:
     from aplicativo.app import AppGoiano
+
+CORES_DAS_SITUACOES = {
+    "Aprovado": ft.Colors.GREEN_700,
+    "Recusado": ft.Colors.RED_700,
+    "Concluído": ft.Colors.BLUE_GREY_700,
+}
+
+
+def situacao_colorida(orcamento: Orcamento, servicos: list[Servico]) -> list[ft.TextSpan]:
+    """A situação do orçamento e, se ele está na agenda, a fase do serviço."""
+    negrito = ft.FontWeight.W_600
+    trechos = [
+        ft.TextSpan(
+            orcamento.situacao,
+            style=ft.TextStyle(
+                color=CORES_DAS_SITUACOES.get(orcamento.situacao, ft.Colors.AMBER_900),
+                weight=negrito,
+            ),
+        )
+    ]
+    servico = agenda.principal_do_orcamento(servicos, orcamento.numero)
+    if servico is not None and not servico.encerrado:
+        trechos += [
+            ft.TextSpan(" · "),
+            ft.TextSpan(
+                FASES[servico.fase].nome,
+                style=ft.TextStyle(color=cor_da_fase(servico.fase), weight=negrito),
+            ),
+        ]
+    return trechos
 
 
 class TelaOrcamentos:
@@ -104,15 +138,11 @@ class TelaOrcamentos:
                 )
             ]
             return
-        self.lista.controls = [self._cartao(o) for o in orcamentos]
+        servicos = self.app.dados.listar_servicos()
+        self.lista.controls = [self._cartao(o, servicos) for o in orcamentos]
 
-    def _cartao(self, orcamento: Orcamento) -> ft.Control:
+    def _cartao(self, orcamento: Orcamento, servicos: list[Servico]) -> ft.Control:
         quantidade = len(orcamento.itens)
-        cor_situacao = {
-            "Aprovado": ft.Colors.GREEN_700,
-            "Recusado": ft.Colors.RED_700,
-            "Concluído": ft.Colors.BLUE_GREY_700,
-        }.get(orcamento.situacao, ft.Colors.AMBER_900)
         return ft.Card(
             content=ft.ListTile(
                 title=ft.Text(
@@ -125,10 +155,7 @@ class TelaOrcamentos:
                             f"{orcamento.data:%d/%m/%Y} · {quantidade} "
                             f"{'item' if quantidade == 1 else 'itens'} · "
                         ),
-                        ft.TextSpan(
-                            orcamento.situacao,
-                            style=ft.TextStyle(color=cor_situacao, weight=ft.FontWeight.W_600),
-                        ),
+                        *situacao_colorida(orcamento, servicos),
                     ]
                 ),
                 trailing=ft.Text(self._total(orcamento), weight=ft.FontWeight.BOLD),
@@ -192,6 +219,7 @@ class EditorOrcamento:
         self.excluido = False
 
         cliente = orcamento.cliente
+        self.cliente_salvo = replace(cliente)
         self.nome = ft.TextField(
             label="Nome do cliente",
             value=cliente.nome,
@@ -241,12 +269,12 @@ class EditorOrcamento:
             on_blur=self._salvar,
             dense=True,
         )
-        self.situacao = ft.Dropdown(
-            label="Situação",
-            value=orcamento.situacao,
-            options=[ft.DropdownOption(key=s, text=s) for s in SITUACOES],
-            on_select=self._mudou_e_salva,
-            expand=True,
+        self.situacoes = {
+            situacao: ft.Chip(situacao, on_select=lambda e, s=situacao: self._escolher_situacao(s))
+            for situacao in SITUACOES
+        }
+        self.agenda = ft.Column(
+            spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, tight=True
         )
         self.totais = ft.Column(spacing=6)
         self.balanco = ft.Column(spacing=6, visible=False)
@@ -256,6 +284,7 @@ class EditorOrcamento:
         self.titulo = ft.Text(self._titulo())
         self._atualizar_itens()
         self._atualizar_totais()
+        self._atualizar_aprovacao()
 
     def _titulo(self) -> str:
         return f"Orçamento nº {self.orc.numero}" if self.orc.numero else "Novo orçamento"
@@ -300,11 +329,15 @@ class EditorOrcamento:
             cartao(
                 ft.Row([self.desconto, self.deslocamento], spacing=10),
                 self.observacoes,
-                ft.Row([self.situacao]),
                 titulo="Condições",
             ),
             cartao(self.totais, self.botao_balanco, self.balanco, titulo="Totais"),
             envio,
+            cartao(
+                ft.Row(list(self.situacoes.values()), wrap=True, spacing=8, run_spacing=8),
+                self.agenda,
+                titulo="O cliente aprovou?",
+            ),
             ft.Container(height=24),
         ]
         return ft.View(
@@ -462,7 +495,6 @@ class EditorOrcamento:
             if numero < 1:
                 self.app.avisar("A quantidade precisa ser pelo menos 1.", erro=True)
                 return
-            self.app.page.pop_dialog()
             self.orc.itens[indice] = replace(
                 item,
                 ambiente=(ambiente.value or "").strip(),
@@ -470,33 +502,33 @@ class EditorOrcamento:
                 com_instalacao=bool(instalacao.value),
             )
             self._depois_de_mudar_itens()
+            self.app.fechar_dialogo(dialogo)
 
-        self.app.page.show_dialog(
-            ft.AlertDialog(
-                title=ft.Text(materiais.nome, size=16),
-                content=ft.Column(
-                    [
-                        texto_ajuda(
-                            "Item do projeto: as medidas e os materiais são os do projeto. "
-                            "Para mudar, mude o projeto e gere o orçamento de novo."
-                        ),
-                        ambiente,
-                        quantidade,
-                        instalacao,
-                        ft.Divider(height=8),
-                        *linhas,
-                    ],
-                    tight=True,
-                    spacing=6,
-                    width=460,
-                    scroll=ft.ScrollMode.AUTO,
-                ),
-                actions=[
-                    ft.TextButton("Cancelar", on_click=lambda e: self.app.page.pop_dialog()),
-                    ft.FilledButton("Salvar", on_click=salvar),
+        dialogo = ft.AlertDialog(
+            title=ft.Text(materiais.nome, size=16),
+            content=ft.Column(
+                [
+                    texto_ajuda(
+                        "Item do projeto: as medidas e os materiais são os do projeto. "
+                        "Para mudar, mude o projeto e gere o orçamento de novo."
+                    ),
+                    ambiente,
+                    quantidade,
+                    instalacao,
+                    ft.Divider(height=8),
+                    *linhas,
                 ],
-            )
+                tight=True,
+                spacing=6,
+                width=460,
+                scroll=ft.ScrollMode.AUTO,
+            ),
+            actions=[
+                ft.TextButton("Cancelar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
+                ft.FilledButton("Salvar", on_click=salvar),
+            ],
         )
+        self.app.abrir_dialogo(dialogo)
 
     def _duplicar_item(self, indice: int) -> None:
         original = self.orc.itens[indice]
@@ -533,7 +565,6 @@ class EditorOrcamento:
         self.orc.cliente.telefone = (self.telefone.value or "").strip()
         self.orc.cliente.endereco = (self.endereco.value or "").strip()
         self.orc.observacoes = self.observacoes.value or ""
-        self.orc.situacao = self.situacao.value or SITUACOES[0]
         desconto = self._ler_valor(self.desconto)
         if desconto is not None:
             self.orc.desconto_pct = desconto
@@ -600,15 +631,123 @@ class EditorOrcamento:
         self._ler_campos()
         self._atualizar_totais()
 
-    def _mudou_e_salva(self, e=None) -> None:
-        self._mudou()
-        self._salvar()
-
     def _alternar_balanco(self, e=None) -> None:
         self.balanco.visible = not self.balanco.visible
         self.botao_balanco.content = (
             "Esconder balanço" if self.balanco.visible else "Ver balanço (uso interno)"
         )
+
+    # ---- aprovação e agenda ---------------------------------------------------
+    def _servicos(self) -> list[Servico]:
+        return agenda.do_orcamento(self.app.dados.listar_servicos(), self.orc.numero)
+
+    def _atualizar_aprovacao(self) -> None:
+        """A situação escolhida e, embaixo, o que este orçamento tem na agenda."""
+        for situacao, opcao in self.situacoes.items():
+            opcao.selected = situacao == self.orc.situacao
+        servicos = self._servicos()
+        controles: list[ft.Control] = [
+            linha_do_servico(s, date.today(), lambda s=s: self.app.abrir_servico(s))
+            for s in servicos
+        ]
+        if self.orc.situacao == "Aprovado":
+            if servicos:
+                controles.append(
+                    ft.TextButton(
+                        "Marcar outro serviço (medição, manutenção...)",
+                        icon=ft.Icons.ADD,
+                        on_click=self._marcar_outro,
+                    )
+                )
+            else:
+                controles += [
+                    texto_ajuda("Aprovado, mas ainda não está na agenda."),
+                    ft.FilledButton(
+                        "Marcar na agenda", icon=ft.Icons.EVENT, on_click=self._marcar_na_agenda
+                    ),
+                ]
+        elif not servicos:
+            controles.append(texto_ajuda("Quando aprovar, o serviço vai para a agenda."))
+        self.agenda.controls = controles
+
+    def _escolher_situacao(self, situacao: str) -> None:
+        mudou = situacao != self.orc.situacao
+        self.orc.situacao = situacao
+        self._mudou()
+        self._salvar()
+        self._atualizar_aprovacao()
+        if not mudou or not self.orc.numero:
+            return
+        abertos = [s for s in self._servicos() if not s.encerrado]
+        if situacao == "Aprovado" and not self._servicos():
+            self._perguntar(
+                "Marcar na agenda?",
+                "O serviço entra na agenda com o cliente, o endereço e os itens deste "
+                "orçamento, na fase “Pedir o vidro”. O dia pode ser escolhido depois.",
+                "Marcar na agenda",
+                self._marcar_na_agenda,
+            )
+        elif situacao == "Recusado" and abertos:
+            self._perguntar(
+                "Cancelar também na agenda?",
+                "Este orçamento tem serviço marcado na agenda.",
+                "Cancelar o serviço",
+                lambda: self._encerrar(abertos, "cancelado"),
+            )
+        elif situacao == "Concluído" and abertos:
+            self._perguntar(
+                "Concluir também na agenda?",
+                "Este orçamento tem serviço em andamento na agenda.",
+                "Concluir o serviço",
+                lambda: self._encerrar(abertos, "concluido"),
+            )
+
+    def _perguntar(
+        self, titulo: str, texto: str, sim: str, ao_confirmar: Callable[[], None]
+    ) -> None:
+        dialogo = ft.AlertDialog(
+            title=titulo,
+            content=ft.Text(texto),
+            actions=[
+                ft.TextButton("Agora não", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
+                ft.FilledButton(
+                    sim, on_click=lambda e: self.app.fechar_dialogo(dialogo, ao_confirmar)
+                ),
+            ],
+        )
+        self.app.abrir_dialogo(dialogo)
+
+    def _encerrar(self, servicos: list[Servico], fase: str) -> None:
+        for servico in servicos:
+            mudar_fase(self.app, servico, fase)
+        self._atualizar_aprovacao()
+
+    def _marcar_na_agenda(self, e=None) -> None:
+        """Aprovou: cria o serviço com os dados do orçamento e abre para escolher o dia."""
+        self._salvar()
+        if not self.orc.numero:
+            self.app.avisar("Preencha o cliente ou os itens antes de marcar.", erro=True)
+            return
+        if self._servicos():
+            return  # toque duplo no botão
+        servico = agenda.servico_do_orcamento(self.orc)
+        self.app.dados.salvar_servico(servico)
+        self.app.abrir_servico(servico)
+        self.app.avisar("O serviço está na agenda. Escolha o dia.")
+
+    def _marcar_outro(self, e=None) -> None:
+        self._salvar()
+        servico = agenda.servico_do_orcamento(self.orc)
+        servico.tipo, servico.descricao = "medicao", ""
+        servico.comecar_em(agenda.CRONOGRAMA[0])
+        self.app.abrir_servico(servico, novo=True)
+
+    def ao_voltar(self) -> None:
+        """Voltou da agenda: a situação pode ter mudado lá (ex.: serviço concluído)."""
+        salvo = self.app.dados.obter_orcamento(self.orc.numero)
+        if salvo is not None:
+            self.orc.situacao = salvo.situacao
+        self._atualizar_aprovacao()
 
     # ---- salvar, excluir e enviar ------------------------------------------
     def tem_conteudo(self) -> bool:
@@ -622,6 +761,11 @@ class EditorOrcamento:
         self.app.dados.salvar_orcamento(self.orc)
         if novo:
             self.titulo.value = self._titulo()
+        if self.orc.cliente != self.cliente_salvo:
+            for servico in self._servicos():
+                if agenda.acompanhar_cliente(servico, self.cliente_salvo, self.orc.cliente):
+                    self.app.dados.salvar_servico(servico)
+            self.cliente_salvo = replace(self.orc.cliente)
 
     def ao_fechar(self) -> None:
         self._salvar()
@@ -635,10 +779,13 @@ class EditorOrcamento:
             self.app.fechar_view()
             self.app.avisar("Orçamento excluído.")
 
+        texto = "Essa ação não pode ser desfeita."
+        if self._servicos():
+            texto += " O serviço marcado na agenda continua lá."
         self.app.page.show_dialog(
             ft.AlertDialog(
                 title="Excluir orçamento?",
-                content=ft.Text("Essa ação não pode ser desfeita."),
+                content=ft.Text(texto),
                 actions=[
                     ft.TextButton("Cancelar", on_click=lambda e: self.app.page.pop_dialog()),
                     ft.TextButton(

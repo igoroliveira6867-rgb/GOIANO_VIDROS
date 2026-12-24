@@ -8,7 +8,8 @@ Arquivos na pasta de dados:
 * ``orcamentos.json``: todos os orçamentos salvos;
 * ``contador.json``: o último número de orçamento usado (números não se repetem);
 * ``projetos.json``: os projetos montados na aba Projetos (cada um com uma ou mais
-  estruturas de vidro; os antigos, de uma estrutura só, são lidos do mesmo jeito).
+  estruturas de vidro; os antigos, de uma estrutura só, são lidos do mesmo jeito);
+* ``agenda.json``: os serviços da aba Agenda, com a fase e o histórico de cada um.
 
 As pranchas em PDF vão para ``Documentos/Goiano Vidros/Pranchas`` no computador
 (ou para a pasta ``pranchas`` dentro da pasta de dados, se não houver Documentos).
@@ -27,7 +28,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from motor import Empresa, Orcamento, Regras, TabelaPrecos, tabela_exemplo
+from motor import Empresa, Orcamento, Regras, TabelaPrecos, agenda, tabela_exemplo
+from motor.agenda import Servico
 from motor.estrutura import Projeto
 
 ARQUIVO_PRECOS = "precos.json"
@@ -36,6 +38,7 @@ ARQUIVO_EMPRESA = "empresa.json"
 ARQUIVO_ORCAMENTOS = "orcamentos.json"
 ARQUIVO_CONTADOR = "contador.json"
 ARQUIVO_PROJETOS = "projetos.json"
+ARQUIVO_AGENDA = "agenda.json"
 
 
 def pasta_padrao() -> Path:
@@ -110,6 +113,10 @@ class Armazenamento:
         orcamentos = [Orcamento.de_dict(item) for item in dados]
         return sorted(orcamentos, key=lambda o: o.numero, reverse=True)
 
+    def obter_orcamento(self, numero: int) -> Orcamento | None:
+        """O orçamento desse número, ou ``None`` se não existe (foi excluído)."""
+        return next((o for o in self.listar_orcamentos() if o.numero == numero), None)
+
     def _gravar_orcamentos(self, orcamentos: list[Orcamento]) -> None:
         ordenados = sorted(orcamentos, key=lambda o: o.numero)
         self._gravar(ARQUIVO_ORCAMENTOS, [o.para_dict() for o in ordenados])
@@ -136,6 +143,9 @@ class Armazenamento:
         projetos = [Projeto.de_dict(item) for item in dados if isinstance(item, dict)]
         return sorted(projetos, key=lambda p: p.alterado_em, reverse=True)
 
+    def obter_projeto(self, id_projeto: str) -> Projeto | None:
+        return next((p for p in self.listar_projetos() if p.id == id_projeto), None)
+
     def salvar_projeto(self, projeto: Projeto) -> None:
         projeto.alterado_em = datetime.now().isoformat(timespec="seconds")
         outros = [p for p in self.listar_projetos() if p.id != projeto.id]
@@ -144,6 +154,43 @@ class Armazenamento:
     def excluir_projeto(self, id_projeto: str) -> None:
         restantes = [p for p in self.listar_projetos() if p.id != id_projeto]
         self._gravar(ARQUIVO_PROJETOS, [p.para_dict() for p in restantes])
+
+    # ---- agenda ---------------------------------------------------------------
+    def listar_servicos(self) -> list[Servico]:
+        """Todos os serviços da agenda, por dia e hora (os sem dia ficam no fim)."""
+        dados = self._ler(ARQUIVO_AGENDA) or []
+        servicos = [Servico.de_dict(item) for item in dados if isinstance(item, dict)]
+        return sorted(servicos, key=agenda.ordem)
+
+    def obter_servico(self, id_servico: str) -> Servico | None:
+        return next((s for s in self.listar_servicos() if s.id == id_servico), None)
+
+    def salvar_servico(self, servico: Servico) -> None:
+        servico.alterado_em = datetime.now().replace(microsecond=0)
+        outros = [s for s in self.listar_servicos() if s.id != servico.id]
+        ordenados = sorted([*outros, servico], key=agenda.ordem)
+        self._gravar(ARQUIVO_AGENDA, [s.para_dict() for s in ordenados])
+
+    def excluir_servico(self, id_servico: str) -> None:
+        restantes = [s for s in self.listar_servicos() if s.id != id_servico]
+        self._gravar(ARQUIVO_AGENDA, [s.para_dict() for s in restantes])
+
+    def acertar_orcamento(self, numero: int) -> str:
+        """Deixa a situação do orçamento de acordo com os serviços dele na agenda.
+
+        Para chamar depois de mudar a fase de um serviço. Devolve a situação nova, ou
+        vazio se ela não mudou.
+        """
+        orcamento = self.obter_orcamento(numero)
+        if orcamento is None:
+            return ""
+        servicos = agenda.do_orcamento(self.listar_servicos(), numero)
+        situacao = agenda.situacao_do_orcamento(orcamento.situacao, servicos)
+        if situacao == orcamento.situacao:
+            return ""
+        orcamento.situacao = situacao
+        self.salvar_orcamento(orcamento)
+        return situacao
 
     def pasta_pranchas(self) -> Path:
         """Onde salvar os PDFs: Documentos/Goiano Vidros/Pranchas, se existir."""

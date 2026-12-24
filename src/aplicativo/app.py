@@ -5,12 +5,14 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import flet as ft
 
 from aplicativo import atualizacao
 from aplicativo.armazenamento import Armazenamento
 from aplicativo.estilo import COR_ERRO, COR_PRINCIPAL
+from aplicativo.tela_agenda import EditorServico, TelaAgenda
 from aplicativo.tela_ajustes import TelaAjustes
 from aplicativo.tela_atualizacao import Atualizador, gravar_busca_para_teste
 from aplicativo.tela_calcular import TelaCalcular
@@ -18,6 +20,7 @@ from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
 from aplicativo.tela_precos import TelaPrecos
 from aplicativo.tela_projetos import EditorProjeto, TelaProjetos
 from motor import Empresa, Orcamento, Regras, TabelaPrecos
+from motor.agenda import Servico
 from motor.estrutura import Projeto
 
 PLATAFORMAS_DE_COMPUTADOR = (
@@ -46,18 +49,20 @@ class AppGoiano:
             TelaCalcular(self),
             TelaOrcamentos(self),
             TelaProjetos(self),
+            TelaAgenda(self),
             TelaPrecos(self),
             TelaAjustes(self),
         ]
         self.aba_atual = 0
-        self._ao_fechar: list[Callable[[], None] | None] = []
+        # Telas abertas por cima da aba, na ordem: (o que fazer ao fechar, o editor).
+        self._abertas: list[tuple[Callable[[], None] | None, Any]] = []
         self.conteudo = ft.Container(expand=True)
+        self._letra_das_abas = 0.0
 
     # ---- início e navegação -------------------------------------------------
     def iniciar(self) -> None:
         page = self.page
         page.title = "Goiano Vidros"
-        page.theme = ft.Theme(color_scheme_seed=COR_PRINCIPAL)
         page.theme_mode = ft.ThemeMode.LIGHT
         page.padding = 0
         self.ajustar_janela()
@@ -84,6 +89,11 @@ class AppGoiano:
                     label="Projetos",
                 ),
                 ft.NavigationBarDestination(
+                    icon=ft.Icons.CALENDAR_MONTH_OUTLINED,
+                    selected_icon=ft.Icons.CALENDAR_MONTH,
+                    label="Agenda",
+                ),
+                ft.NavigationBarDestination(
                     icon=ft.Icons.PRICE_CHANGE_OUTLINED,
                     selected_icon=ft.Icons.PRICE_CHANGE,
                     label="Preços",
@@ -97,7 +107,9 @@ class AppGoiano:
             on_change=lambda e: self.mostrar_aba(e.control.selected_index),
         )
         page.on_view_pop = lambda e: self.fechar_view()
+        page.on_resize = lambda e: self._ajustar_abas()
         page.add(self.conteudo)
+        self._ajustar_abas()
         self.mostrar_aba(0)
         if self.dados.precos_sao_de_exemplo():
             self.avisar("Os preços são de EXEMPLO. Cadastre os valores reais na aba Preços.")
@@ -134,6 +146,20 @@ class AppGoiano:
         page.window.min_height = 560
         page.window.alignment = ft.Alignment.CENTER
 
+    def _ajustar_abas(self) -> None:
+        """Encolhe a letra das abas para "Orçamentos" caber inteiro no celular estreito."""
+        largura_da_aba = (self.page.width or 520) / len(self.telas)
+        tamanho = round(max(9.0, min(12.0, (largura_da_aba - 4) / 5.5)), 1)
+        if tamanho != self._letra_das_abas:
+            self._letra_das_abas = tamanho
+            self.page.theme = ft.Theme(
+                color_scheme_seed=COR_PRINCIPAL,
+                navigation_bar_theme=ft.NavigationBarTheme(
+                    label_text_style=ft.TextStyle(size=tamanho, letter_spacing=0)
+                ),
+            )
+            self.page.update()
+
     def mostrar_aba(self, indice: int) -> None:
         self.aba_atual = indice
         tela = self.telas[indice]
@@ -155,9 +181,17 @@ class AppGoiano:
         aviso = self.atualizador.acao_da_barra()
         self.page.appbar.actions = [aviso, *acoes] if aviso else acoes
 
-    def abrir_view(self, view: ft.View, ao_fechar: Callable[[], None] | None = None) -> None:
-        """Abre uma tela por cima (com seta de voltar)."""
-        self._ao_fechar.append(ao_fechar)
+    def abrir_view(
+        self,
+        view: ft.View,
+        ao_fechar: Callable[[], None] | None = None,
+        editor: Any = None,
+    ) -> None:
+        """Abre uma tela por cima (com seta de voltar).
+
+        O ``editor`` que tiver ``ao_voltar`` é avisado quando a tela de cima dele fecha.
+        """
+        self._abertas.append((ao_fechar, editor))
         self.page.views.append(view)
         self.page.update()
 
@@ -166,32 +200,77 @@ class AppGoiano:
         if len(self.page.views) <= 1:
             return
         self.page.views.pop()
-        ao_fechar = self._ao_fechar.pop() if self._ao_fechar else None
+        ao_fechar = self._abertas.pop()[0] if self._abertas else None
         if ao_fechar:
             ao_fechar()
+        self.reler_tela()
         self.page.update()
 
+    def reler_tela(self) -> None:
+        """O editor que está na frente pega dos dados o que mudou fora dele."""
+        editor = self._abertas[-1][1] if self._abertas else None
+        if hasattr(editor, "ao_voltar"):
+            editor.ao_voltar()
+
+    def _voltar_ate(self, ja_aberto: Callable[[Any], bool]) -> bool:
+        """Se a tela pedida já está aberta embaixo de outras, volta até ela.
+
+        Orçamento, projeto e serviço abrem um ao outro. Com a mesma coisa aberta duas
+        vezes, a tela de baixo gravaria os dados velhos por cima dos novos.
+        """
+        for posicao, (_, editor) in enumerate(self._abertas):
+            if editor is not None and ja_aberto(editor):
+                while len(self._abertas) > posicao + 1:
+                    self.fechar_view()
+                return True
+        return False
+
+    def _atualizar_lista(self) -> None:
+        """Depois de fechar um editor: a lista da aba mostra o que mudou."""
+        if isinstance(self.telas[self.aba_atual], (TelaOrcamentos, TelaProjetos, TelaAgenda)):
+            self.mostrar_aba(self.aba_atual)
+
     def abrir_orcamento(self, orcamento: Orcamento) -> None:
+        if orcamento.numero and self._voltar_ate(
+            lambda e: isinstance(e, EditorOrcamento) and e.orc.numero == orcamento.numero
+        ):
+            return
         editor = EditorOrcamento(self, orcamento)
 
         def ao_fechar() -> None:
             editor.ao_fechar()
-            if self.aba_atual == 1:
-                self.mostrar_aba(1)  # atualiza a lista
+            self._atualizar_lista()
 
-        self.abrir_view(editor.view(), ao_fechar)
+        self.abrir_view(editor.view(), ao_fechar, editor)
 
     def abrir_projeto(self, projeto: Projeto) -> None:
         """Abre o editor de arrastar e montar (no computador, com a janela maximizada)."""
+        if self._voltar_ate(lambda e: isinstance(e, EditorProjeto) and e.projeto.id == projeto.id):
+            return
         editor = EditorProjeto(self, projeto)
 
         def ao_fechar() -> None:
             editor.ao_fechar()
-            if isinstance(self.telas[self.aba_atual], TelaProjetos):
-                self.mostrar_aba(self.aba_atual)  # atualiza a lista
+            self._atualizar_lista()
 
-        self.abrir_view(editor.view(), ao_fechar)
+        self.abrir_view(editor.view(), ao_fechar, editor)
         editor.depois_de_abrir()
+
+    def abrir_servico(self, servico: Servico, novo: bool = False) -> None:
+        """Abre um serviço da agenda (``novo``: ainda não foi marcado)."""
+        if self._voltar_ate(
+            lambda e: (
+                isinstance(e, EditorServico) and (e.servico.id == servico.id or (novo and e.novo))
+            )
+        ):
+            return
+        editor = EditorServico(self, servico, novo)
+
+        def ao_fechar() -> None:
+            editor.ao_fechar()
+            self._atualizar_lista()
+
+        self.abrir_view(editor.view(), ao_fechar, editor)
 
     # ---- dados ----------------------------------------------------------------
     def atualizar_tabela(self, tabela: TabelaPrecos) -> None:
@@ -204,12 +283,50 @@ class AppGoiano:
         self.dados.salvar_empresa(empresa)
 
     # ---- mensagens e compartilhamento ------------------------------------
-    def avisar(self, mensagem: str, erro: bool = False) -> None:
-        self.page.show_dialog(
+    def abrir_dialogo(self, dialogo: ft.DialogControl) -> None:
+        """Abre uma janelinha (ou um aviso) com a tela de baixo já atualizada.
+
+        Depois de um toque, o Flet só atualiza a tela sozinho se nada foi atualizado no
+        meio, e abrir uma janelinha conta: sem isto, o que mudou na tela não aparecia.
+        """
+        self.page.update()
+        self.page.show_dialog(dialogo)
+
+    def fechar_dialogo(
+        self, dialogo: ft.DialogControl, depois: Callable[[], None] | None = None
+    ) -> None:
+        """Fecha esta janelinha e atualiza a tela de baixo (mude a tela antes de chamar).
+
+        Abrir uma tela tem que ser no ``depois``, que espera a janelinha sumir: no mesmo
+        instante, ela ficava presa embaixo da tela nova e aparecia de novo ao voltar.
+        (``page.pop_dialog`` fecha a última que abriu, que pode ser um aviso, e não esta.)
+        """
+        if not dialogo.open:
+            return  # toque duplo no botão
+        if depois is not None:
+            ao_sumir = dialogo.on_dismiss  # do Flet: tira a janelinha da lista dele
+
+            async def sumiu(e) -> None:
+                await ao_sumir(e)
+                depois()
+                self.page.update()
+
+            dialogo.on_dismiss = sumiu
+        dialogo.open = False
+        self.page.update()
+
+    def avisar(
+        self, mensagem: str, erro: bool = False, desfazer: Callable[[], None] | None = None
+    ) -> None:
+        """Mostra um aviso embaixo, que some sozinho. Com ``desfazer``, ganha esse botão."""
+        self.abrir_dialogo(
             ft.SnackBar(
                 ft.Text(mensagem),
                 bgcolor=COR_ERRO if erro else None,
-                duration=4000 if erro else 3000,
+                duration=6000 if desfazer else 4000 if erro else 3000,
+                action="Desfazer" if desfazer else None,
+                on_action=(lambda e: desfazer()) if desfazer else None,
+                persist=False,
             )
         )
 

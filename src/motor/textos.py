@@ -2,14 +2,19 @@
 
 * ``texto_orcamento_cliente``: o orçamento para o cliente (sem custos).
 * ``texto_pedido_temperadora``: a lista de peças para pedir o vidro.
-* ``texto_balanco``: custos, margem e lucro (uso interno da empresa).
+* ``texto_balanco``: custos, margem e lucro (uso interno da empresa);
+* ``texto_aviso_servico``: avisa o cliente do dia marcado ou de como está o vidro.
 
 Os asteriscos (*assim*) deixam o texto em negrito no WhatsApp.
 """
 
 from __future__ import annotations
 
+from datetime import date
+
+from motor.agenda import Servico
 from motor.calculo import ResultadoItem, ResultadoOrcamento
+from motor.datas import data_por_extenso, formatar_hora
 from motor.dinheiro import ZERO, formatar_percentual, formatar_reais
 from motor.empresa import Empresa
 from motor.medidas import formatar_area
@@ -177,4 +182,51 @@ def texto_balanco(orcamento: Orcamento, resultado: ResultadoOrcamento, tabela: T
         f"({formatar_percentual(resultado.lucro_bruto_pct)} do total)",
         "(inclui a instalação; antes de impostos, comissões e despesas fixas)",
     ]
+    return "\n".join(linhas)
+
+
+def texto_aviso_servico(servico: Servico, empresa: Empresa, hoje: date) -> str:
+    """Mensagem para o cliente: o dia marcado ou, sem dia, como está o vidro."""
+    nome = servico.cliente.nome.strip()
+    linhas = [f"Olá{', ' + nome if nome else ''}! Aqui é da {empresa.nome}.", ""]
+
+    if servico.tipo == "outro":
+        artigo, coisa, marcado, meu = "o", "serviço", "marcado", "seu"
+    else:
+        artigo, coisa, marcado, meu = "a", servico.nome_tipo.lower(), "marcada", "sua"
+
+    if servico.fase == "concluido":
+        linhas.append("O serviço está concluído. Agradecemos a preferência!")
+    elif servico.fase == "cancelado":
+        linhas.append(f"{artigo.upper()} {meu} {coisa} foi cancelad{artigo}.")
+    elif servico.dia_passou(hoje):
+        linhas.append(f"Precisamos remarcar {artigo} {meu} {coisa}. Qual é o melhor dia para você?")
+    elif servico.data is not None:
+        quando = data_por_extenso(servico.data)
+        if servico.hora is not None:
+            quando += f", às {formatar_hora(servico.hora)}"
+        linhas.append(f"{artigo.upper()} {meu} {coisa} está {marcado} para *{quando}*.")
+        if servico.cliente.endereco.strip():
+            linhas.append(f"Endereço: {servico.cliente.endereco.strip()}")
+        linhas += ["", "Se precisar mudar o dia, é só avisar."]
+    elif servico.fase == "pedir_vidro":
+        linhas.append(
+            "O seu pedido está confirmado. Assim que o vidro ficar pronto, combinamos o dia "
+            f"d{artigo} {coisa}."
+        )
+    elif servico.fase == "na_tempera":
+        previsao = servico.previsao_tempera
+        prazo = (
+            f", com previsão de ficar pronto em {_data(previsao)}"
+            if previsao is not None and previsao >= hoje
+            else ""
+        )
+        linhas.append(
+            f"O seu vidro está na têmpera{prazo}. Assim que ele chegar, combinamos o dia "
+            f"d{artigo} {coisa}."
+        )
+    elif servico.fase in ("pronto_retirar", "pronto_instalar"):
+        linhas.append(f"O seu vidro ficou pronto! Qual é o melhor dia para {artigo} {coisa}?")
+    else:
+        linhas.append(f"Qual é o melhor dia para {artigo} {coisa}?")
     return "\n".join(linhas)

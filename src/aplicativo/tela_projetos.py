@@ -39,7 +39,9 @@ from aplicativo.estilo import (
     texto_ajuda,
     titulo_secao,
 )
-from motor import ErroDeCalculo, calcular_orcamento, formatar_reais, ler_numero
+from aplicativo.tela_orcamentos import situacao_colorida
+from motor import ErroDeCalculo, Orcamento, calcular_orcamento, formatar_reais, ler_numero
+from motor.agenda import Servico
 from motor.estrutura import (
     ATENCAO,
     ESPESSURAS,
@@ -371,22 +373,34 @@ class TelaProjetos:
                 )
             ]
             return
-        self.lista.controls = [self._cartao(p) for p in projetos]
+        orcamentos = {o.numero: o for o in self.app.dados.listar_orcamentos()}
+        servicos = self.app.dados.listar_servicos()
+        self.lista.controls = [
+            self._cartao(p, orcamentos.get(p.orcamento), servicos) for p in projetos
+        ]
 
-    def _cartao(self, projeto: Projeto) -> ft.Control:
+    def _cartao(
+        self, projeto: Projeto, orcamento: Orcamento | None, servicos: list[Servico]
+    ) -> ft.Control:
         try:
             alterado = datetime.fromisoformat(projeto.alterado_em).strftime("%d/%m/%Y")
         except ValueError:
             alterado = ""
         cliente = f"{projeto.cliente} · " if projeto.cliente else ""
-        if projeto.orcamento:
-            alterado += f" · orçamento nº {projeto.orcamento}"
+        rodape = [ft.TextSpan(alterado)]
+        if orcamento is not None:
+            rodape += [
+                ft.TextSpan(f" · orçamento nº {orcamento.numero}: "),
+                *situacao_colorida(orcamento, servicos),
+            ]
         primeira = next((e for e in projeto.estruturas if e.modulos), None)
         return ft.Card(
             content=ft.ListTile(
                 leading=miniatura(primeira.modulos[0].tipo if primeira else "fixo", 40, 32),
                 title=ft.Text(projeto.nome, weight=ft.FontWeight.W_600),
-                subtitle=ft.Text(f"{cliente}{resumo_projeto(projeto)}\n{alterado}", size=12),
+                subtitle=ft.Text(
+                    size=12, spans=[ft.TextSpan(f"{cliente}{resumo_projeto(projeto)}\n"), *rodape]
+                ),
                 is_three_line=True,
                 trailing=ft.PopupMenuButton(
                     items=[
@@ -1179,22 +1193,21 @@ class EditorProjeto:
         campo = ft.TextField(label="Nome da estrutura", value=self.e.nome, autofocus=True)
 
         def salvar(ev=None) -> None:
-            self.page.pop_dialog()
             nome = (campo.value or "").strip()
             if nome and nome != self.e.nome:
                 self._mudar_estrutura(nome=nome)
+            self.app.fechar_dialogo(dialogo)
 
         campo.on_submit = salvar
-        self.page.show_dialog(
-            ft.AlertDialog(
-                title="Renomear estrutura",
-                content=ft.Container(campo, width=360),
-                actions=[
-                    ft.TextButton("Cancelar", on_click=lambda ev: self.page.pop_dialog()),
-                    ft.TextButton("Salvar", on_click=salvar),
-                ],
-            )
+        dialogo = ft.AlertDialog(
+            title="Renomear estrutura",
+            content=ft.Container(campo, width=360),
+            actions=[
+                ft.TextButton("Cancelar", on_click=lambda ev: self.app.fechar_dialogo(dialogo)),
+                ft.TextButton("Salvar", on_click=salvar),
+            ],
         )
+        self.app.abrir_dialogo(dialogo)
 
     def _confirmar_exclusao_estrutura(self, e=None) -> None:
         if len(self.projeto.estruturas) == 1:
@@ -2648,6 +2661,7 @@ class EditorProjeto:
                 action="Abrir pasta",
                 on_action=lambda ev: abrir_arquivo(caminho.parent),
                 duration=8000,
+                persist=False,  # some sozinho mesmo tendo botão
             )
         )
 
@@ -2698,12 +2712,9 @@ class EditorProjeto:
             conteudo.append(texto_ajuda("Ficam de fora (vazias): " + ", ".join(vazias)))
         existente = None
         if projeto.orcamento:
-            existente = next(
-                (o for o in self.app.dados.listar_orcamentos() if o.numero == projeto.orcamento),
-                None,
-            )
+            existente = self.app.dados.obter_orcamento(projeto.orcamento)
         acoes: list[ft.Control] = [
-            ft.TextButton("Cancelar", on_click=lambda ev: self.page.pop_dialog())
+            ft.TextButton("Cancelar", on_click=lambda ev: self.app.fechar_dialogo(dialogo))
         ]
         if existente is not None:
             conteudo.append(
@@ -2715,32 +2726,29 @@ class EditorProjeto:
             acoes.append(
                 ft.TextButton(
                     f"Abrir o nº {existente.numero}",
-                    on_click=lambda ev: self._abrir_orcamento_existente(existente),
+                    on_click=lambda ev: self.app.fechar_dialogo(
+                        dialogo, lambda: self.app.abrir_orcamento(existente)
+                    ),
                 )
             )
         acoes.append(
             ft.FilledButton(
                 "Gerar orçamento",
                 icon=ft.Icons.REQUEST_QUOTE,
-                on_click=lambda ev: self._gerar_orcamento(
-                    escolha.value or "kit", bool(instalacao.value)
+                on_click=lambda ev: self.app.fechar_dialogo(
+                    dialogo,
+                    lambda: self._gerar_orcamento(escolha.value or "kit", bool(instalacao.value)),
                 ),
-            )  # fmt: skip
-        )
-        self.page.show_dialog(
-            ft.AlertDialog(
-                title="Orçamento do projeto",
-                content=ft.Column(conteudo, tight=True, spacing=8, width=460),
-                actions=acoes,
             )
         )
-
-    def _abrir_orcamento_existente(self, orcamento) -> None:
-        self.page.pop_dialog()
-        self.app.abrir_orcamento(orcamento)
+        dialogo = ft.AlertDialog(
+            title="Orçamento do projeto",
+            content=ft.Column(conteudo, tight=True, spacing=8, width=460),
+            actions=acoes,
+        )
+        self.app.abrir_dialogo(dialogo)
 
     def _gerar_orcamento(self, aluminio: str, com_instalacao: bool) -> None:
-        self.page.pop_dialog()
         try:
             orcamento = orcamento_do_projeto(self.resultado_projeto, aluminio, com_instalacao)
         except ErroDeCalculo as erro:

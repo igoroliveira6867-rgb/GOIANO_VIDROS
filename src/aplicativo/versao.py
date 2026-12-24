@@ -5,4 +5,4 @@ Tem que ser igual a ``[project].version`` do ``pyproject.toml`` (o teste
 descobre se a versão publicada no GitHub é mais nova.
 """
 
-VERSAO = "0.4.0"
+VERSAO = "0.5.0"

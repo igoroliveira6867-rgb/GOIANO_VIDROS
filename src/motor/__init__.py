@@ -27,6 +27,7 @@ from motor.modelos import CATALOGO, Modelo, categorias, modelos_da_categoria, ob
 from motor.orcamento import SITUACOES, Cliente, ItemOrcamento, Orcamento
 from motor.precos import FERRAGENS, PERFIS, Regras, TabelaPrecos, tabela_exemplo
 from motor.textos import (
+    texto_aviso_servico,
     texto_balanco,
     texto_item_rapido,
     texto_orcamento_cliente,
@@ -65,6 +66,7 @@ __all__ = [
     "numero_whatsapp",
     "obter_modelo",
     "tabela_exemplo",
+    "texto_aviso_servico",
     "texto_balanco",
     "texto_item_rapido",
     "texto_orcamento_cliente",
