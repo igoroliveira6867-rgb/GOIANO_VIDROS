@@ -2145,14 +2145,14 @@ class EditorProjeto:
             label="Medindo da",
             options=_opcoes({"esquerda": "Esquerda", "direita": "Direita"}),
             dense=True,
-            width=170,
+            width=150,
         )
         campo_altura = campo_inteiro("Altura", sufixo="mm", expand=True)
         campo_base = ft.Dropdown(
             label="Medindo de",
             options=_opcoes({"baixo": "Baixo", "cima": "Cima"}),
             dense=True,
-            width=170,
+            width=150,
         )
 
         def preencher(lugar: FerragemManual) -> None:
@@ -2610,11 +2610,8 @@ class EditorProjeto:
             value="barra" if projeto.corte_aluminio == "barras" else "kit",
             content=ft.Column(
                 [
-                    ft.Radio(value="kit", label="Kit: cobra os metros de cada pedaço"),
-                    ft.Radio(
-                        value="barra",
-                        label=f"Barra: cobra as barras inteiras de {metros} m (com a sobra)",
-                    ),
+                    ft.Radio(value="kit", label="Kit: metros de cada pedaço"),
+                    ft.Radio(value="barra", label=f"Barra: barras inteiras de {metros} m"),
                 ],
                 spacing=2,
                 tight=True,
@@ -2638,7 +2635,7 @@ class EditorProjeto:
             escolha,
             texto_ajuda(
                 "Na barra, o plano de corte junta os pedaços de todas as estruturas; o valor "
-                "das barras é dividido entre elas."
+                "das barras, com a sobra, é dividido entre elas."
             ),
             instalacao,
         ]

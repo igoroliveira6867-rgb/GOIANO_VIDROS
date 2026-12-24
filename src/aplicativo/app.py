@@ -299,6 +299,10 @@ class AppGoiano:
         """
         if hasattr(dialogo, "modal"):  # os avisos não têm
             dialogo.modal = True
+        if isinstance(dialogo, ft.AlertDialog):
+            dialogo.scrollable = True  # com o teclado do celular aberto, sobra pouca altura
+            if (self.page.width or 520) < 600 and dialogo.inset_padding is None:
+                dialogo.inset_padding = ft.Padding.symmetric(horizontal=16, vertical=24)
         for botao in getattr(dialogo, "actions", ()):
             botao.on_click = _com_ela_aberta(dialogo, botao.on_click)
         self.page.update()

@@ -287,6 +287,17 @@ def test_excluir_orcamento_e_projeto_apaga_um_so(app):
     assert [p.nome for p in app.dados.listar_projetos()] == ["Fica"]
 
 
+def test_janelinha_nao_fecha_por_fora_e_cabe_no_celular(app):
+    """O segundo toque no fundo de uma janelinha comum fechava a tela de baixo."""
+    no_celular, no_computador = (ft.AlertDialog(title="Oi") for _ in range(2))
+    app.abrir_dialogo(no_celular)
+    app.page.de_computador()
+    app.abrir_dialogo(no_computador)
+    for janelinha in (no_celular, no_computador):
+        assert janelinha.modal and janelinha.scrollable
+    assert no_celular.inset_padding.left == 16 and no_computador.inset_padding is None
+
+
 def test_enter_duas_vezes_cria_uma_cor_sem_reclamar(app):
     precos = next(tela for tela in app.telas if isinstance(tela, TelaPrecos))
     precos.construir()
