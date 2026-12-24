@@ -10,7 +10,9 @@ from motor.estrutura import (
     TIPOS_MODULO,
     Bandeira,
     Estrutura,
+    FerragemManual,
     Modulo,
+    PerfilManual,
     Projeto,
     calcular_estrutura,
     calcular_projeto,
@@ -78,7 +80,7 @@ def test_prancha_tem_desenho_listas_e_memoria():
     paginas, texto = _abrir(
         gerar_prancha(calcular_projeto(projeto), Empresa(telefone="(62) 99999-0000"))
     )
-    assert paginas == 2
+    assert paginas <= 3
     for esperado in (
         "Porta da sala",
         "Cliente: Dona Maria",
@@ -112,3 +114,60 @@ def test_prancha_de_projeto_vazio_e_de_vao_enorme():
     )
     paginas, texto = _abrir(gerar_prancha(calcular_estrutura(grande)))
     assert paginas >= 2
+
+
+def test_prancha_mostra_transpasse_silicone_e_ferragens():
+    porta = Estrutura(
+        largura=3000,
+        altura=2400,
+        fixar_laterais="nada",
+        modulos=[
+            Modulo(
+                "light_holder",
+                transpasse=70,
+                perfis=[PerfilManual("mao_amiga", "entre", encontro=2)],
+                ferragens=[
+                    FerragemManual("puxador", 4, "direita", 60, "baixo", 1000),
+                    FerragemManual("puxador", 1, "esquerda", 60, "baixo", 1000),
+                ],
+            )
+        ],
+    )
+    _, texto = _abrir(gerar_prancha(calcular_estrutura(porta)))
+    for esperado in (
+        "transpasse 70",
+        "FERRAGENS NO VIDRO",
+        "60 mm da direita e 1000 mm de baixo",
+        "COM E SEM PARAFUSO",
+        "* Silicone PU: 3,00 m de cordão",
+        "* Nada: beirada solta",
+        "Mão amiga entre os vidros 2 e 3 da peça 1",
+        "Silicone PU (tubo)",
+    ):
+        assert esperado in texto, esperado
+    assert "puxador a 60 mm" not in texto  # na lista de corte vai só a etiqueta (F1, F2)
+    # o que não está OK aparece na primeira página, junto do resumo
+    assert "Lateral esquerda – módulo 1" in texto.split("MEMÓRIA DE CÁLCULO")[0]
+
+
+def test_prancha_so_marca_puxador_de_costume_quando_ninguem_colocou():
+    porta = Estrutura(largura=2000, altura=2100, modulos=[Modulo("correr_2f")])
+    aviso = "confirme antes de furar"
+    assert aviso in _abrir(gerar_prancha(calcular_estrutura(porta)))[1]
+    porta.modo_ferragens = "manual"
+    porta.modulos[0].ferragens = [FerragemManual("puxador", 2, "direita", 60)]
+    assert aviso not in _abrir(gerar_prancha(calcular_estrutura(porta)))[1]
+
+
+def test_etiqueta_do_parafuso_desvia_da_ferragem():
+    def meio_do_p1(*ferragens):
+        fixo = Modulo("fixo", ferragens=list(ferragens))
+        r = calcular_estrutura(Estrutura(largura=2000, altura=2100, modulos=[fixo]))
+        _, texto = _abrir(gerar_prancha(r))
+        return float(re.search(r"([\d.]+) [\d.]+ Tm \(P1\) Tj", texto).group(1))
+
+    sozinha = meio_do_p1()
+    # um conector em cima, bem no lugar da etiqueta: ela vai para o próximo espaço livre
+    assert meio_do_p1(FerragemManual("conector_bandeira", 1, "esquerda", 200, "cima", 40)) > sozinha
+    # longe dela, nada muda
+    assert meio_do_p1(FerragemManual("conector_bandeira", 1, "direita", 200, "cima", 40)) == sozinha

@@ -24,6 +24,12 @@ parede, apoiado nas paredes e em cima dos vidros fixos. Em cada trecho sem
 vidro fixo embaixo (portas, janelas) ele é uma viga com o peso da bandeira, das
 folhas penduradas no trilho preso nele e o dele: mesma conta de flecha e tensão.
 
+Embaixo e nas laterais (``Estrutura.fixar_baixo`` e ``fixar_laterais``) os perfis
+só seguram vento e empurrão, porque o peso fica no piso. A conta é feita dos três
+jeitos (com parafusos, só com silicone PU e sem nada: ``ComparacaoFixacao``) e o
+escolhido vira a verificação. Onde há peso pendurado (laterais da bandeira, pontas
+do trilho e do tubo) sempre vão parafusos.
+
 ``calcular_projeto`` calcula todas as estruturas do projeto e, se o alumínio é
 comprado em barra, faz um plano de corte só com os pedaços de todas elas.
 """
@@ -32,13 +38,23 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import product
 
 from motor.composicao import ComposicaoModelo
 from motor.corte import PlanoDeCorte, otimizar_corte
 from motor.erros import ErroDeCalculo
-from motor.estrutura.projeto import Estrutura, Modulo, PerfilManual, Projeto
+from motor.estrutura.lugares import (
+    ENCOSTAR_MM,
+    LUGAR_NO_FECHO,
+    beiradas_da_peca,
+    familia_da_ferragem,
+    fechos,
+    ferragem_no_fecho,
+    onde_fica,
+    ponto_da_ferragem,
+)
+from motor.estrutura.projeto import PERFIL_TUBO, Estrutura, FerragemManual, Modulo, Projeto
 from motor.estrutura.tipos import (
     GRAVIDADE,
     MODULO_ELASTICIDADE_ALUMINIO,
@@ -53,7 +69,13 @@ from motor.estrutura.tipos import (
     obter_substrato,
     valores_bandeira,
 )
-from motor.modelos import CATALOGO, largura_folha_correr
+from motor.modelos import (
+    CATALOGO,
+    PERFIS_U,
+    descricao_do_perfil,
+    largura_folha_correr,
+    perfil_u_do_vidro,
+)
 from motor.precos import PERFIS, TabelaPrecos, nome_ferragem
 
 OK = "ok"
@@ -61,7 +83,7 @@ ATENCAO = "atencao"
 NAO_PASSA = "nao_passa"
 _GRAVIDADE_SITUACAO = {OK: 0, ATENCAO: 1, NAO_PASSA: 2}
 
-PISO = Substrato("piso", "Piso", "bucha 6 + parafuso 4,2 × 40 (ou cola PU)", 50)
+PISO = Substrato("piso", "Piso", "bucha 6 + parafuso 4,2 × 40", 50)
 VIDRO_BANDEIRA = Substrato(
     "vidro", "Vidro da bandeira", "parafuso passante com bucha de nylon (furo no vidro)", 100
 )
@@ -71,13 +93,13 @@ TUBO = Substrato(
 TENSAO_VIDRO_TEMPERADO = 40  # N/mm², admissível para o vidro da bandeira como viga
 ALTURA_MINIMA_BANDEIRA_COM_TUBO = 200
 
-# Onde fica cada beirada (para os perfis arrastados).
-NOMES_LADO_PERFIL = {
-    "cima": "em cima",
-    "baixo": "embaixo",
-    "esquerda": "na lateral esquerda",
-    "direita": "na lateral direita",
+# Jeitos de prender o perfil de baixo e os das laterais.
+NOMES_FIXAR = {
+    "parafuso": "com parafusos",
+    "pu": "só com silicone PU",
+    "nada": "sem nada",
 }
+FERRAGEM_PU = "silicone_pu"
 
 LARGURA_MAXIMA_VAO = 20_000
 ALTURA_MAXIMA_VAO = 6_000
@@ -166,9 +188,12 @@ class ItemLista:
 
 @dataclass(frozen=True)
 class PerfilColocado:
-    """Perfil arrastado para uma beirada: onde fica no desenho."""
+    """Perfil numa beirada: onde fica no desenho.
 
-    etiqueta: str  # A1, A2...
+    Os arrastados têm etiqueta (A1, A2...); os que o aplicativo põe, não.
+    """
+
+    etiqueta: str
     perfil: str
     descricao: str
     modulo: int  # -1 = bandeira
@@ -179,6 +204,101 @@ class PerfilColocado:
     tamanho: int  # tamanho da beirada no desenho
     vertical: bool
     posicao: int = 0  # índice em ``Modulo.perfis`` (ou ``Bandeira.perfis``)
+    encontro: int = 0  # lado "entre": 1 = entre o 1º e o 2º vidro da peça
+    ordem: int = 0  # quantos arrastados já estão nesta beirada (desenhar lado a lado)
+    grossura: int = 0  # mm, quando ocupa lugar no vão (o tubo da junção); 0 = só uma linha
+
+
+@dataclass(frozen=True)
+class FerragemColocada:
+    """Ferragem num vidro: a que a pessoa colocou (F1, F2...) ou uma automática.
+
+    As automáticas não têm etiqueta e ficam num lugar sugerido (o de costume).
+    """
+
+    etiqueta: str
+    ferragem: str
+    nome: str
+    modulo: int  # -1 = bandeira
+    vidro: int  # qual vidro da peça, da esquerda para a direita (1, 2...)
+    painel: int  # índice em ``ResultadoEstrutura.paineis``
+    x: int  # o meio dela, no vão
+    y: int
+    lado: str  # a beirada do vidro de onde sai a distância
+    distancia: int
+    base: str  # "baixo" ou "cima": de onde sai a altura
+    altura: int
+    posicao: int = -1  # índice em ``Modulo.ferragens`` (ou da bandeira); -1 = automática
+
+    @property
+    def lugar(self) -> str:
+        """Onde fica no vidro: "60 mm da esquerda e 1000 mm de baixo"."""
+        return FerragemManual(
+            self.ferragem, self.vidro, self.lado, self.distancia, self.base, self.altura
+        ).lugar
+
+    @property
+    def furo(self) -> str:
+        """O que vai na furação do vidro: "puxador a 60 mm da esquerda e..."."""
+        ligacao = "a " if self.lugar[:1].isdigit() else ""
+        return f"{self.nome[:1].lower()}{self.nome[1:]} {ligacao}{self.lugar}"
+
+
+@dataclass(frozen=True)
+class Encontro:
+    """Onde dois vidros vizinhos da mesma peça se encontram."""
+
+    numero: int  # 1 = entre o 1º e o 2º vidro da peça
+    modulo: int  # -1 = bandeira
+    inicio: int  # x onde começa o vidro da direita
+    fim: int  # x onde termina o da esquerda
+    y: int
+    altura: int  # a parte em que os dois vidros estão lado a lado
+
+    @property
+    def transpasse(self) -> int:
+        """Quanto um vidro passa por cima do outro (0 = só encostam)."""
+        return max(0, self.fim - self.inicio)
+
+    @property
+    def x(self) -> int:
+        return (self.inicio + self.fim) // 2
+
+
+@dataclass(frozen=True)
+class Colagem:
+    """Um pedaço de perfil preso só com silicone PU."""
+
+    local: str
+    modulo: int
+    x: int
+    y: int
+    comprimento: int
+    vertical: bool
+
+
+@dataclass(frozen=True)
+class OpcaoFixacao:
+    """Um jeito de prender um perfil e se ele aguenta."""
+
+    chave: str  # "parafuso", "pu" ou "nada"
+    situacao: str
+    texto: str
+    aguenta: float | None = None  # kgf/m² de vento/empurrão, já com o fator de segurança
+
+
+@dataclass(frozen=True)
+class ComparacaoFixacao:
+    """O mesmo lugar preso com parafusos, só com silicone PU e sem nada."""
+
+    onde: str  # "baixo", "laterais" ou "bandeira"
+    titulo: str
+    escolhida: str
+    opcoes: tuple[OpcaoFixacao, ...]
+    modulo: int = -1
+
+    def opcao(self, chave: str) -> OpcaoFixacao:
+        return next(opcao for opcao in self.opcoes if opcao.chave == chave)
 
 
 @dataclass(frozen=True)
@@ -231,6 +351,7 @@ class ResultadoEstrutura:
     estrutura: Estrutura
     parametros: Parametros
     altura_modulos: int
+    larguras: list[int] = field(default_factory=list)  # de cada peça do vão
     modulos: list[ModuloCalculado] = field(default_factory=list)
     paineis: list[Painel] = field(default_factory=list)
     pecas: list[Peca] = field(default_factory=list)
@@ -240,7 +361,13 @@ class ResultadoEstrutura:
     verificacoes: list[Verificacao] = field(default_factory=list)
     avisos: list[Aviso] = field(default_factory=list)
     perfis_colocados: list[PerfilColocado] = field(default_factory=list)  # arrastados
+    perfis_automaticos: list[PerfilColocado] = field(default_factory=list)  # nas beiradas
     conectores: list[tuple[int, int]] = field(default_factory=list)  # ferragens da bandeira
+    ferragens_colocadas: list[FerragemColocada] = field(default_factory=list)  # pela pessoa
+    ferragens_automaticas: list[FerragemColocada] = field(default_factory=list)  # no desenho
+    automaticas_da_peca: dict[int, dict[str, int]] = field(default_factory=dict)
+    colagens: list[Colagem] = field(default_factory=list)  # silicone PU
+    comparacoes: list[ComparacaoFixacao] = field(default_factory=list)
 
     @property
     def area_total_m2(self) -> float:
@@ -262,8 +389,57 @@ class ResultadoEstrutura:
             pior = max(pior, _GRAVIDADE_SITUACAO[NAO_PASSA])
         return next(chave for chave, valor in _GRAVIDADE_SITUACAO.items() if valor == pior)
 
+    @property
+    def metros_de_pu(self) -> float:
+        return sum(colagem.comprimento for colagem in self.colagens) / 1000
+
+    @property
+    def com_e_sem_parafuso(self) -> list[ComparacaoFixacao]:
+        """Embaixo, laterais e bandeira: a pior conta de cada lugar em cada jeito."""
+        juntas = []
+        for onde, titulo in (
+            ("baixo", "Embaixo"),
+            ("laterais", "Laterais"),
+            ("bandeira", "Laterais da bandeira"),
+        ):
+            daqui = [c for c in self.comparacoes if c.onde == onde]
+            if daqui:
+                opcoes = tuple(
+                    max(
+                        (c.opcao(chave) for c in daqui),
+                        key=lambda o: (_GRAVIDADE_SITUACAO[o.situacao], -(o.aguenta or 0)),
+                    )
+                    for chave in NOMES_FIXAR
+                )
+                juntas.append(ComparacaoFixacao(onde, titulo, daqui[0].escolhida, opcoes))
+        return juntas
+
+    def retangulo(self, indice: int) -> tuple[int, int, int, int]:
+        """x, y, largura e altura de uma peça no vão (-1 = bandeira, sem o tubo)."""
+        e = self.estrutura
+        if indice >= 0:
+            return sum(self.larguras[:indice]), 0, self.larguras[indice], self.altura_modulos
+        com_tubo = e.bandeira is not None and e.bandeira.juncao_usada == "tubo"
+        base = self.altura_modulos + (TUBO_BANDEIRA.altura_mm if com_tubo else 0)
+        return 0, base, e.largura, e.altura - base
+
     def paineis_do_modulo(self, indice: int) -> list[Painel]:
         return [painel for painel in self.paineis if painel.modulo == indice]
+
+    def vidros_da_peca(self, indice: int) -> list[int]:
+        """Índices dos vidros de uma peça (-1 = bandeira), da esquerda para a direita."""
+        daqui = [i for i, painel in enumerate(self.paineis) if painel.modulo == indice]
+        return sorted(daqui, key=lambda i: self.paineis[i].x)
+
+    def encontros_da_peca(self, indice: int) -> list[Encontro]:
+        """Onde os vidros da peça se encontram (com o transpasse de cada um)."""
+        vidros = [self.paineis[i] for i in self.vidros_da_peca(indice)]
+        encontros = []
+        for numero_encontro, (a, b) in enumerate(zip(vidros, vidros[1:], strict=False), start=1):
+            y = max(a.y, b.y)
+            alto = min(a.y + a.altura, b.y + b.altura) - y
+            encontros.append(Encontro(numero_encontro, indice, b.x, a.x + a.largura, y, alto))
+        return encontros
 
     def verificacoes_do_modulo(self, indice: int) -> list[Verificacao]:
         return [v for v in self.verificacoes if v.modulo == indice]
@@ -483,6 +659,23 @@ def distribuir_larguras(largura_vao: int, modulos: list[Modulo]) -> tuple[list[i
 # ---------------------------------------------------------------------------
 
 
+@dataclass
+class _Automatica:
+    """Uma ferragem que o aplicativo põe numa peça."""
+
+    ferragem: str
+    modulo: int
+    painel: int = -1  # índice do vidro, quando tem lugar no desenho
+    x: int = 0
+    y: int = 0
+    lado: str = "esquerda"
+    na_bandeira: bool = False  # conector entre o vidro fixo e a bandeira
+
+    @property
+    def tem_lugar(self) -> bool:
+        return self.painel >= 0
+
+
 class _Calculo:
     def __init__(
         self,
@@ -500,16 +693,17 @@ class _Calculo:
         self.cima = obter_substrato(estrutura.fixacao_cima)
         self.lateral = obter_substrato(estrutura.fixacao_lateral)
         self.altura_bandeira = estrutura.bandeira.altura if estrutura.bandeira else 0
-        self.juncao = estrutura.bandeira.juncao if estrutura.bandeira else ""
+        self.juncao = estrutura.bandeira.juncao_usada if estrutura.bandeira else ""
         # O tubo da junção ocupa a parte de baixo da bandeira.
         self.altura_tubo = TUBO_BANDEIRA.altura_mm if self.juncao == "tubo" else 0
         self.r = ResultadoEstrutura(
             estrutura, self.p, altura_modulos=estrutura.altura - self.altura_bandeira
         )
         self.folhas_moveis: dict[int, list[FolhaMovel]] = {}
-        self.perfis: list[ItemLista] = []
-        self.ferragens: dict[str, int] = {}  # chave da ferragem -> quantidade
-        self.larguras: list[int] = []
+        # Cada perfil com a beirada dele (peça, lado), quando ocupa uma beirada inteira.
+        self.perfis: list[tuple[ItemLista, tuple[int, str] | None]] = []
+        self.automaticas: list[_Automatica] = []
+        self.fecha_no_perfil_u = False  # alguma porta fecha dentro de um perfil U
 
     # ---- entrada ------------------------------------------------------------
     def validar(self) -> None:
@@ -562,7 +756,7 @@ class _Calculo:
     def calcular(self) -> ResultadoEstrutura:
         self.validar()
         larguras, aviso = distribuir_larguras(self.e.largura, self.e.modulos)
-        self.larguras = larguras
+        self.r.larguras = larguras
         if aviso:
             self.r.avisos.append(Aviso("erro", aviso))
         if not self.e.modulos:
@@ -586,9 +780,11 @@ class _Calculo:
         if self.e.bandeira:
             self._bandeira()
         self._perfis_arrastados()
+        self._ferragens_no_desenho()
+        self._ferragens_arrastadas()
         self._agrupar_pecas()
-        self._listas()
         self._fixacoes()
+        self._listas()
         self._conferir_vidros()
         return self.r
 
@@ -624,9 +820,15 @@ class _Calculo:
     def _painel(self, **dados) -> None:
         self.r.paineis.append(Painel(espessura=self.e.espessura, **dados))
 
-    def _ferragem(self, chave: str, quantidade: int) -> None:
-        if quantidade > 0:
-            self.ferragens[chave] = self.ferragens.get(chave, 0) + quantidade
+    def _ferragem(self, indice: int, chave: str, quantidade: int, **lugar) -> None:
+        """Ferragens que o aplicativo põe numa peça: não entram se a pessoa tirou esta
+        ferragem da peça ou escolheu "só as que eu colocar"."""
+        if self.e.modo_ferragens == "manual":
+            return
+        if chave in self.e.modulos[indice].sem_ferragens:
+            return
+        for _ in range(quantidade):
+            self.automaticas.append(_Automatica(chave, indice, **lugar))
 
     def _perfil(
         self,
@@ -635,16 +837,19 @@ class _Calculo:
         quantidade: int = 1,
         perfil: str = "",
         vias: int = 1,
-        manual: bool = False,
+        beirada: tuple[int, str] | None = None,
     ) -> None:
-        """Um perfil da lista. Os automáticos ficam de fora se a pessoa escolheu
-        "só os que eu arrastar"."""
-        if not manual and self.e.aluminio == "manual":
+        """Um perfil automático. Fica de fora se a pessoa escolheu "só os que eu arrastar".
+
+        ``beirada`` (peça, lado): se a pessoa arrastar o mesmo perfil para lá, o
+        arrastado fica no lugar deste (``_listas``).
+        """
+        if self.e.aluminio == "manual" or comprimento <= 0 or quantidade <= 0:
             return
-        if comprimento > 0 and quantidade > 0:
-            self.perfis.append(
-                ItemLista(descricao, quantidade, comprimento, perfil, vias=vias, manual=manual)
-            )
+        perfil = perfil_u_do_vidro(perfil, self.e.espessura)
+        descricao = descricao_do_perfil(descricao, perfil)
+        item = ItemLista(descricao, quantidade, comprimento, perfil, vias=vias)
+        self.perfis.append((item, beirada))
 
     def _modulo(self, indice: int, modulo: Modulo, x: int, largura: int) -> None:
         tipo = modulo.tipo_modulo
@@ -676,16 +881,28 @@ class _Calculo:
                 altura=alto,
                 papel="fixo",
             )
-        self._perfil("Perfil U de piso (vidro fixo)", largura, perfil="perfil_u")
-        if not self.e.bandeira:
-            self._perfil("Perfil U de cima (vidro fixo)", largura, perfil="perfil_u")
-        elif self.juncao == "tubo":
-            self._perfil("Perfil U de cima (vidro fixo, preso no tubo)", largura, perfil="perfil_u")
-        elif self.juncao == "perfil_u":
-            self._perfil(
-                "Perfil U de junção com a bandeira (vidro fixo)", largura, perfil="perfil_u"
-            )
+        self._perfil(
+            "Perfil U de piso (vidro fixo)", largura, perfil="perfil_u", beirada=(indice, "baixo")
+        )
+        em_cima = {
+            "": "Perfil U de cima (vidro fixo)",
+            "tubo": "Perfil U de cima (vidro fixo, preso no tubo)",
+            "perfil_u": "Perfil U de junção com a bandeira (vidro fixo)",
+        }
+        if self.juncao in em_cima:
+            self._perfil(em_cima[self.juncao], largura, perfil="perfil_u", beirada=(indice, "cima"))
         # junção "ferragens": o vidro fixo prende na bandeira pelos conectores (_bandeira)
+        for lado, na_parede in (
+            ("esquerda", indice == 0),
+            ("direita", indice == len(self.e.modulos) - 1),
+        ):
+            if na_parede:
+                self._perfil(
+                    "Perfil U na parede (vidro fixo)",
+                    altura,
+                    perfil="perfil_u",
+                    beirada=(indice, lado),
+                )
 
     def _correr_kit(self, indice: int, modulo: Modulo, x: int, largura: int, altura: int) -> None:
         tipo = modulo.tipo_modulo
@@ -739,15 +956,31 @@ class _Calculo:
                 )
             )
         self.folhas_moveis[indice] = folhas
-        self._composicao(composicao)
+        self._composicao(indice, composicao, altura, modulo.lado if moveis == 1 else "")
 
-    def _composicao(self, composicao) -> None:
-        """Perfis e ferragens que a composição do modelo deu."""
+    def _composicao(self, indice: int, composicao, altura: int = 0, fecha: str = "") -> None:
+        """Perfis e ferragens que a composição do modelo deu.
+
+        ``fecha``: a lateral em que a porta de 2 folhas encosta para fechar. Os perfis U
+        da altura da peça ficam nas laterais: o de 10 mm onde ela fecha, o outro na
+        folha fixa; se são dois, um em cada lateral.
+        """
         for trecho in composicao.perfis:
             descricao = trecho.descricao or self.nome_perfil(trecho.perfil)
-            self._perfil(descricao, trecho.comprimento_mm, trecho.quantidade, trecho.perfil)
+            lados: tuple[str, ...] = ()
+            if trecho.perfil in PERFIS_U and trecho.comprimento_mm == altura:
+                if trecho.quantidade == 2:
+                    lados = ("esquerda", "direita")
+                elif trecho.quantidade == 1 and fecha:
+                    fixa = "direita" if fecha == "esquerda" else "esquerda"
+                    lados = (fecha if trecho.perfil == "perfil_u_10" else fixa,)
+                    self.fecha_no_perfil_u |= lados == (fecha,)
+            for lado in lados:
+                self._perfil(descricao, altura, perfil=trecho.perfil, beirada=(indice, lado))
+            if not lados:
+                self._perfil(descricao, trecho.comprimento_mm, trecho.quantidade, trecho.perfil)
         for uso in composicao.ferragens:
-            self._ferragem(uso.ferragem, uso.quantidade)
+            self._ferragem(indice, uso.ferragem, uso.quantidade)
 
     def _light_holder(self, indice: int, modulo: Modulo, x: int, largura: int, altura: int):
         tipo = modulo.tipo_modulo
@@ -781,10 +1014,19 @@ class _Calculo:
         self._perfil(
             "Leito Light Holder para vidro (embaixo de cada folha)", folha, n, perfil="lh_leito"
         )
-        self._ferragem("rodizio_lh", 2 * n)
-        self._ferragem("guia_lh", 2 * n)
-        self._ferragem("puxador", max(1, n // 2))
-        self._ferragem("fechadura_correr", 1)
+        if modulo.abertura != "centro":  # fecha na parede do outro lado
+            fecha = "direita" if modulo.abertura == "esquerda" else "esquerda"
+            self._perfil(
+                "Perfil U 10 mm onde a porta fecha",
+                altura,
+                perfil="perfil_u_10",
+                beirada=(indice, fecha),
+            )
+            self.fecha_no_perfil_u = True
+        self._ferragem(indice, "rodizio_lh", 2 * n)
+        self._ferragem(indice, "guia_lh", 2 * n)
+        self._ferragem(indice, "puxador", max(1, n // 2))
+        self._ferragem(indice, "fechadura_correr", 1)
 
     def _pivotante(self, indice: int, modulo: Modulo, x: int, largura: int, altura: int) -> None:
         tipo = modulo.tipo_modulo
@@ -803,7 +1045,7 @@ class _Calculo:
             pivo=lado, seta="direita" if lado == "esquerda" else "esquerda",
             furacao=peca.furacao,
         )  # fmt: skip
-        self._composicao(composicao)
+        self._composicao(indice, composicao)
 
     def _bandeira(self) -> None:
         bandeira = self.e.bandeira
@@ -838,16 +1080,25 @@ class _Calculo:
                 papel="bandeira",
                 furacao="furos na beirada de baixo para prender o trilho" if embaixo else "",
             )  # fmt: skip
-        self._perfil("Perfil U de cima (bandeira)", self.e.largura, perfil="perfil_u")
-        self._perfil("Perfil U das laterais (bandeira)", faixa, 2, perfil="perfil_u")
-        if self.juncao == "tubo":
+        self._perfil(
+            "Perfil U de cima (bandeira)", self.e.largura, perfil="perfil_u", beirada=(-1, "cima")
+        )
+        for lado in ("esquerda", "direita"):
             self._perfil(
-                "Tubo 5 × 5 cm entre a bandeira e as peças de baixo",
-                self.e.largura,
-                perfil="tubo_50x50",
+                "Perfil U das laterais (bandeira)", faixa, perfil="perfil_u", beirada=(-1, lado)
             )
+        if self.juncao == "tubo":
+            if not bandeira.tubo_arrastado:  # o arrastado já entra na lista (A1...)
+                self._perfil(
+                    "Tubo 5 × 5 cm entre a bandeira e as peças de baixo",
+                    self.e.largura,
+                    perfil=PERFIL_TUBO,
+                )
             self._perfil(
-                "Perfil U de baixo da bandeira (em cima do tubo)", self.e.largura, perfil="perfil_u"
+                "Perfil U de baixo da bandeira (em cima do tubo)",
+                self.e.largura,
+                perfil="perfil_u",
+                beirada=(-1, "baixo"),
             )
         elif self.juncao == "ferragens":
             self._conectores()
@@ -856,7 +1107,7 @@ class _Calculo:
         """Ferragens que prendem cada vidro fixo de baixo na bandeira."""
         bandeira = self.e.bandeira
         fixos = {m.indice for m in self.r.modulos if m.tipo.chave == "fixo"}
-        for painel in self.r.paineis:
+        for indice_painel, painel in enumerate(self.r.paineis):
             if painel.modulo not in fixos:
                 continue
             n = bandeira.ferragens_por_vidro or quantos_conectores(painel.largura)
@@ -867,53 +1118,198 @@ class _Calculo:
                 passo = (painel.largura - 2 * borda) / (n - 1)
                 posicoes = [round(borda + i * passo) for i in range(n)]
             for posicao in posicoes:
-                self.r.conectores.append((painel.x + posicao, self.r.altura_modulos))
-            self._ferragem(bandeira.ferragem, n)
+                self._ferragem(
+                    painel.modulo,
+                    bandeira.ferragem,
+                    1,
+                    painel=indice_painel,
+                    x=painel.x + posicao,
+                    y=self.r.altura_modulos,
+                    na_bandeira=True,
+                )
 
+    # ---- colocados pela pessoa --------------------------------------------------------
     def _perfis_arrastados(self) -> None:
-        """Perfis que a pessoa arrastou para as beiradas das peças e da bandeira."""
-        e = self.e
-        altura = self.r.altura_modulos
-        beiradas: list[tuple[int, int, PerfilManual, tuple[int, int, int, bool], str]] = []
-        x = 0
-        for indice, (modulo, largura) in enumerate(zip(e.modulos, self.larguras, strict=True)):
-            for posicao, manual in enumerate(modulo.perfis):
-                beirada = _beirada(manual.lado, x, 0, largura, altura)
-                onde = f"{NOMES_LADO_PERFIL[manual.lado]} da peça {indice + 1}"
-                beiradas.append((indice, posicao, manual, beirada, onde))
-            x += largura
-        if e.bandeira:
-            base = altura + self.altura_tubo
-            for posicao, manual in enumerate(e.bandeira.perfis):
-                beirada = _beirada(manual.lado, 0, base, e.largura, e.altura - base)
-                onde = f"{NOMES_LADO_PERFIL[manual.lado]} da bandeira"
-                beiradas.append((-1, posicao, manual, beirada, onde))
-        numero_perfil = 0
-        for indice, posicao, manual, (x0, y0, tamanho, vertical), onde in beiradas:
-            comprimento = tamanho + manual.ajuste_mm
-            if comprimento <= 0:
-                continue
-            numero_perfil += 1
-            etiqueta = f"A{numero_perfil}"
-            descricao = f"{self.nome_perfil(manual.perfil)} {onde}"
-            self._perfil(
-                f"{etiqueta} · {descricao}", comprimento, perfil=manual.perfil, manual=True
-            )
-            self.r.perfis_colocados.append(
-                PerfilColocado(
-                    etiqueta,
-                    manual.perfil,
-                    descricao,
+        """Perfis que a pessoa arrastou para as beiradas (ou entre os vidros) das peças."""
+        donos = [(i, m.perfis) for i, m in enumerate(self.e.modulos)]
+        if self.e.bandeira:
+            donos.append((-1, self.e.bandeira.perfis))
+        for indice, perfis in donos:
+            beiradas = {(b.lado, b.encontro): b for b in beiradas_da_peca(self.r, indice)}
+            na_beirada: dict[tuple[str, int], int] = {}
+            for posicao, manual in enumerate(perfis):
+                nome = self.nome_perfil(manual.perfil)
+                onde = onde_fica(indice, manual.lado, manual.encontro)
+                lugar = (manual.lado, manual.encontro)
+                beirada = beiradas.get(lugar)
+                if beirada is None:
+                    self.r.avisos.append(
+                        Aviso(
+                            "atencao",
+                            f"{nome} {onde}: esse encontro não existe mais. Mude o lugar do "
+                            "perfil ou tire.",
+                        )
+                    )
+                    continue
+                comprimento = beirada.tamanho + manual.ajuste_mm
+                if comprimento <= 0:
+                    continue
+                y, grossura = beirada.y, 0
+                if indice == -1 and lugar == ("baixo", 0) and manual.perfil == PERFIL_TUBO:
+                    # O tubo da junção: fica embaixo do vidro da bandeira, do tamanho certo.
+                    y, grossura = self.r.altura_modulos, TUBO_BANDEIRA.altura_mm
+                    onde = "entre a bandeira e as peças de baixo"
+                    ordem = 0
+                else:
+                    ordem = na_beirada.get(lugar, 0)
+                    na_beirada[lugar] = ordem + 1
+                self.r.perfis_colocados.append(
+                    PerfilColocado(
+                        f"A{len(self.r.perfis_colocados) + 1}",
+                        manual.perfil,
+                        f"{nome} {onde}",
+                        indice,
+                        manual.lado,
+                        beirada.x,
+                        y,
+                        comprimento,
+                        beirada.tamanho,
+                        beirada.vertical,
+                        posicao,
+                        manual.encontro,
+                        ordem,
+                        grossura,
+                    )  # fmt: skip
+                )
+
+    def _ferragens_no_desenho(self) -> None:
+        """Dá um lugar no desenho para o puxador, a fechadura e o trinco automáticos."""
+        for m in self.r.modulos:
+            onde_fecha = fechos(self.r, m.indice)
+            usados: dict[str, int] = {}
+            for ferragem in self.automaticas:
+                familia = familia_da_ferragem(ferragem.ferragem)
+                if ferragem.modulo != m.indice or familia not in LUGAR_NO_FECHO or not onde_fecha:
+                    continue
+                vez = usados.get(familia, 0)
+                usados[familia] = vez + 1
+                quantos, qual = divmod(vez, len(onde_fecha))
+                ferragem.painel, ferragem.lado = onde_fecha[qual]
+                manual = ferragem_no_fecho(
+                    self.r, ferragem.ferragem, ferragem.painel, ferragem.lado, quantos
+                )
+                ferragem.x, ferragem.y = ponto_da_ferragem(self.r.paineis[ferragem.painel], manual)
+
+    def _ferragens_arrastadas(self) -> None:
+        """Ferragens que a pessoa colocou: cada uma toma o lugar de uma automática parecida."""
+        donos = [(i, m.ferragens) for i, m in enumerate(self.e.modulos)]
+        if self.e.bandeira:
+            donos.append((-1, self.e.bandeira.ferragens))
+        for indice, ferragens in donos:
+            vidros = self.r.vidros_da_peca(indice)
+            if not vidros:
+                continue  # a peça não coube no vão
+            for posicao, manual in enumerate(ferragens):
+                vidro = min(manual.vidro, len(vidros))
+                indice_painel = vidros[vidro - 1]
+                painel = self.r.paineis[indice_painel]
+                x, y = ponto_da_ferragem(painel, manual)
+                colocada = FerragemColocada(
+                    f"F{len(self.r.ferragens_colocadas) + 1}",
+                    manual.ferragem,
+                    self.nome_ferragem(manual.ferragem),
                     indice,
+                    vidro,
+                    indice_painel,
+                    x,
+                    y,
                     manual.lado,
-                    x0,
-                    y0,
-                    comprimento,
-                    tamanho,
-                    vertical,
+                    min(manual.distancia_mm, painel.largura),
+                    manual.base,
+                    min(manual.altura_mm, painel.altura),
                     posicao,
                 )  # fmt: skip
+                self._tomar_o_lugar(colocada)
+                self.r.ferragens_colocadas.append(colocada)
+                self._conferir_transpasse(colocada)
+        self._furos_das_colocadas()
+        self._conferir_conectores()
+
+    def _conferir_conectores(self) -> None:
+        """Conectores na junção com a bandeira, que continua com o perfil U: conta os dois."""
+        if self.juncao != "perfil_u" or self.e.aluminio == "manual":
+            return
+        fixos = [m for m in self.r.modulos if m.tipo.chave == "fixo"]
+        na_juncao = [
+            c.etiqueta
+            for c in self.r.ferragens_colocadas
+            if familia_da_ferragem(c.ferragem) == "conector"
+            and abs(c.y - self.r.altura_modulos) <= ENCOSTAR_MM
+            and any(m.x <= c.x <= m.x + m.largura for m in fixos)
+        ]
+        if na_juncao:
+            self.r.avisos.append(
+                Aviso(
+                    "info",
+                    f"{', '.join(na_juncao)}: conector entre o vidro fixo e a bandeira, onde "
+                    "também vai um perfil U (os dois entram na lista). Para prender só com "
+                    "conectores, clique na bandeira e escolha “Ferragens” na junção com as "
+                    "peças de baixo.",
+                )
             )
+
+    def _conferir_transpasse(self, colocada: FerragemColocada) -> None:
+        """Puxador na faixa em que um vidro passa por cima do outro: a folha bate nele."""
+        if familia_da_ferragem(colocada.ferragem) != "puxador":
+            return
+        for encontro in self.r.encontros_da_peca(colocada.modulo):
+            if encontro.transpasse and encontro.inicio < colocada.x < encontro.fim:
+                self.r.avisos.append(
+                    Aviso(
+                        "atencao",
+                        f"{colocada.etiqueta} · {colocada.nome} está na faixa do transpasse, onde "
+                        "um vidro passa na frente do outro: a folha pode bater nele. Confira o "
+                        "lugar antes de furar.",
+                    )
+                )
+
+    def _tomar_o_lugar(self, colocada: FerragemColocada) -> None:
+        """A ferragem colocada substitui a automática igual (ou da mesma família) mais
+        perto dela: arrastar o puxador para o lugar certo não conta dois puxadores."""
+        familia = familia_da_ferragem(colocada.ferragem)
+        candidatas = []
+        for ordem, ferragem in enumerate(self.automaticas):
+            if familia_da_ferragem(ferragem.ferragem) != familia:
+                continue
+            if ferragem.na_bandeira:  # os conectores ficam entre o vidro fixo e a bandeira
+                painel = self.r.paineis[ferragem.painel]
+                perto = (
+                    abs(colocada.y - ferragem.y) <= 200
+                    and painel.x - 50 <= colocada.x <= painel.x + painel.largura + 50
+                )
+                if not perto:
+                    continue
+            elif ferragem.modulo != colocada.modulo:
+                continue
+            distancia = (
+                math.hypot(ferragem.x - colocada.x, ferragem.y - colocada.y)
+                if ferragem.tem_lugar
+                else math.inf
+            )
+            candidatas.append((ferragem.ferragem != colocada.ferragem, distancia, ordem))
+        if candidatas:
+            del self.automaticas[min(candidatas)[2]]
+
+    def _furos_das_colocadas(self) -> None:
+        """Anota no vidro onde vai cada ferragem colocada: o temperado não se fura depois."""
+        por_painel: dict[int, list[str]] = {}
+        for colocada in self.r.ferragens_colocadas:
+            por_painel.setdefault(colocada.painel, []).append(colocada.furo)
+        for indice, textos in por_painel.items():
+            painel = self.r.paineis[indice]
+            partes = [painel.furacao.replace("sem furos (vidro preso no leito)", "vidro no leito")]
+            furacao = "; ".join(filter(None, [*partes, *textos]))
+            self.r.paineis[indice] = replace(painel, furacao=furacao)
 
     # ---- listas ---------------------------------------------------------------
     def _agrupar_pecas(self) -> None:
@@ -928,21 +1324,94 @@ class _Calculo:
                 Peca(codigo, nome, largura, altura, espessura, len(indices), furacao)
             )
             for i in indices:
-                painel = self.r.paineis[i]
-                self.r.paineis[i] = Painel(**{**painel.__dict__, "codigo": codigo})
+                self.r.paineis[i] = replace(self.r.paineis[i], codigo=codigo)
 
     def _listas(self) -> None:
+        self._lista_de_perfis()
+        self._lista_de_ferragens()
+
+    def _lista_de_perfis(self) -> None:
+        """Os automáticos (menos os que a pessoa trocou por um arrastado) e os arrastados."""
+        arrastados = {
+            (c.modulo, c.lado, _familia_do_perfil(c.perfil)) for c in self.r.perfis_colocados
+        }
         juntos: dict[tuple[str, int, str, int, bool], int] = {}
-        for item in self.perfis:
+
+        def juntar(item: ItemLista) -> None:
             chave = (item.descricao, item.comprimento, item.perfil, item.vias, item.manual)
             juntos[chave] = juntos.get(chave, 0) + item.quantidade
+
+        for item, beirada in self.perfis:
+            if beirada:
+                if (*beirada, _familia_do_perfil(item.perfil)) in arrastados:
+                    continue
+                onde = next(b for b in beiradas_da_peca(self.r, beirada[0]) if b.lado == beirada[1])
+                self.r.perfis_automaticos.append(
+                    PerfilColocado(
+                        "",
+                        item.perfil,
+                        item.descricao,
+                        onde.modulo,
+                        onde.lado,
+                        onde.x,
+                        onde.y,
+                        item.comprimento,
+                        onde.tamanho,
+                        onde.vertical,
+                    )
+                )
+            juntar(item)
+        for colocado in self.r.perfis_colocados:
+            juntar(
+                ItemLista(
+                    f"{colocado.etiqueta} · {colocado.descricao}",
+                    1,
+                    colocado.comprimento,
+                    colocado.perfil,
+                    manual=True,
+                )
+            )
         self.r.perfis = [
             ItemLista(d, q, c, p, vias=v, manual=m) for (d, c, p, v, m), q in juntos.items()
         ]
+
+    def _lista_de_ferragens(self) -> None:
+        """As automáticas que sobraram, as colocadas e o silicone PU."""
+        totais: dict[str, int] = {}
+        for ferragem in self.automaticas:
+            totais[ferragem.ferragem] = totais.get(ferragem.ferragem, 0) + 1
+            daqui = self.r.automaticas_da_peca.setdefault(ferragem.modulo, {})
+            daqui[ferragem.ferragem] = daqui.get(ferragem.ferragem, 0) + 1
+            if ferragem.na_bandeira:
+                self.r.conectores.append((ferragem.x, ferragem.y))
+            elif ferragem.tem_lugar:
+                self.r.ferragens_automaticas.append(self._automatica_colocada(ferragem))
+        for colocada in self.r.ferragens_colocadas:
+            totais[colocada.ferragem] = totais.get(colocada.ferragem, 0) + 1
+        if self.r.colagens and self.p.pu_metros_por_tubo > 0:
+            tubos = math.ceil(self.r.metros_de_pu / self.p.pu_metros_por_tubo - 1e-9)
+            totais[FERRAGEM_PU] = totais.get(FERRAGEM_PU, 0) + tubos
         self.r.ferragens = [
-            ItemLista(self.nome_ferragem(chave), q, ferragem=chave)
-            for chave, q in self.ferragens.items()
+            ItemLista(self.nome_ferragem(chave), q, ferragem=chave) for chave, q in totais.items()
         ]
+
+    def _automatica_colocada(self, ferragem: _Automatica) -> FerragemColocada:
+        painel = self.r.paineis[ferragem.painel]
+        na_esquerda = ferragem.lado == "esquerda"
+        return FerragemColocada(
+            "",
+            ferragem.ferragem,
+            self.nome_ferragem(ferragem.ferragem),
+            ferragem.modulo,
+            self.r.vidros_da_peca(ferragem.modulo).index(ferragem.painel) + 1,
+            ferragem.painel,
+            ferragem.x,
+            ferragem.y,
+            ferragem.lado,
+            ferragem.x - painel.x if na_esquerda else painel.x + painel.largura - ferragem.x,
+            "baixo",
+            ferragem.y - painel.y,
+        )  # fmt: skip
 
     # ---- parafusos e verificações ----------------------------------------------
     def _fixacoes(self) -> None:
@@ -1367,6 +1836,26 @@ class _Calculo:
             Verificacao(self._titulo(m, "Pivô"), situacao, resumo, tuple(linhas), m.indice)
         )
 
+    def _parafusos_no_vento(
+        self, comprimento: int, q: float, espacamento: int, borda: int, capacidade: float
+    ) -> tuple[int, int, tuple[int, ...], float]:
+        """Parafusos de um perfil que só segura vento e empurrão (``q`` em kgf por mm).
+
+        Pelo espaçamento e, se a força pedir, mais. Devolve a quantidade, o espaçamento,
+        as posições e quantos mm do perfil cada parafuso segura.
+        """
+        p = self.p
+        n, passo, posicoes = distribuir_parafusos(comprimento, espacamento, borda)
+        if n == 1:
+            return n, passo, posicoes, comprimento
+        faixa = max(passo, passo / 2 + borda)
+        while p.fator_seguranca * q * faixa > capacidade and passo > p.espacamento_minimo:
+            n += 1
+            posicoes = _posicoes_com_quantidade(comprimento, n, borda)
+            passo = round((posicoes[-1] - posicoes[0]) / (n - 1))
+            faixa = max(passo, passo / 2 + borda)
+        return n, passo, posicoes, faixa
+
     def _perfil_de_cima(
         self,
         m: ModuloCalculado,
@@ -1375,7 +1864,14 @@ class _Calculo:
     ) -> None:
         """Perfil U de cima do vidro fixo: só vento/empurrão (o peso fica no piso)."""
         p, substrato = self.p, substrato or self.cima
-        n, passo, posicoes = distribuir_parafusos(m.largura, p.espacamento_cima, p.borda_trilho)
+        altura = max((pa.altura for pa in self.r.paineis_do_modulo(m.indice)), default=m.altura)
+        capacidade = self._capacidade(substrato)
+        q = p.pressao_kgf_m2 / 1_000_000 * altura / 2  # kgf por mm do perfil
+        n, passo, posicoes, faixa = self._parafusos_no_vento(
+            m.largura, q, p.espacamento_cima, p.borda_trilho, capacidade
+        )
+        forca = q * faixa
+        passa = p.fator_seguranca * forca <= capacidade
         self.r.fixacoes.append(
             Fixacao(
                 local,
@@ -1392,95 +1888,222 @@ class _Calculo:
                 f"espaçamento máximo de {centimetros(p.espacamento_cima)}",
             )  # fmt: skip
         )
+        resumo = f"{n} parafusos a cada {centimetros(passo)} em cima"
+        self.r.verificacoes.append(
+            Verificacao(
+                self._titulo(m, "Perfil U de cima"),
+                OK if passa else NAO_PASSA,
+                resumo if passa else f"NÃO PASSA com {resumo}: troque a fixação",
+                (
+                    f"Perfil de {numero(m.largura / 1000, 2)} m preso em "
+                    f"{substrato.nome.lower()}, {substrato.fixador}. Só segura vento e empurrão: "
+                    "o peso do vidro fica no piso.",
+                    f"Cada parafuso recebe {numero(forca)} kgf "
+                    f"(× {numero(p.fator_seguranca)} = {numero(p.fator_seguranca * forca)} kgf; "
+                    f"limite {numero(capacidade, 0)} kgf).",
+                ),
+                m.indice,
+            )
+        )
 
     def _piso(self, m: ModuloCalculado) -> None:
-        p = self.p
+        """O trilho ou perfil de baixo: parafusos, silicone PU ou nada."""
         if m.tipo.chave == "pivotante":
             return  # o pivô de baixo é chumbado no piso
+        paineis = self.r.paineis_do_modulo(m.indice)
+        if not paineis:
+            return
+        observacao = ""
         if m.tipo.chave.startswith("janela"):
-            local = "Trilho de baixo (peitoril)"
+            local, trechos = "Trilho de baixo (peitoril)", [(m.x, 0, m.largura)]
         elif m.tipo.chave == "light_holder":
-            local = "Trilho de baixo (7 mm)"
+            local, trechos = "Trilho de baixo (7 mm)", [(m.x, 0, m.largura)]
+        elif m.tipo.correr:
+            # Na porta o perfil do piso só vai embaixo da folha fixa.
+            paineis = [painel for painel in paineis if painel.papel == "fixo"]
+            local = "Perfil U de piso (folha fixa)"
+            trechos = [(painel.x, 0, painel.largura) for painel in paineis]
+            observacao = "A folha que corre fica na guia de piso, presa à parte."
         else:
-            local = "Perfil U de piso"
-        n, passo, posicoes = distribuir_parafusos(m.largura, p.espacamento_piso, p.borda_trilho)
-        self.r.fixacoes.append(
-            Fixacao(
-                local,
-                m.indice,
-                PISO,
-                n,
-                passo,
-                p.borda_trilho,
-                m.x,
-                0,
-                m.largura,
-                False,
-                posicoes,
-                f"espaçamento máximo de {centimetros(p.espacamento_piso)}",
-            )  # fmt: skip
+            local, trechos = "Perfil U de piso", [(m.x, 0, m.largura)]
+        self._prender(
+            "baixo",
+            self._titulo(m, "Embaixo"),
+            m,
+            local,
+            trechos,
+            max(painel.altura for painel in paineis) / 2,
+            PISO,
+            self.e.fixar_baixo,
+            # Vidro que pesa neste perfil: as folhas penduradas em cima não contam.
+            sum(pa.peso_kg for pa in paineis if pa.papel != "movel" or not m.peso_em_cima),
+            observacao,
         )
 
     def _laterais(self) -> None:
+        """Os perfis encostados nas paredes: parafusos, silicone PU ou nada."""
         if not self.r.modulos:
             return
-        p, substrato = self.p, self.lateral
-        capacidade = self._capacidade(substrato)
         for lado, m in (("esquerda", self.r.modulos[0]), ("direita", self.r.modulos[-1])):
             if m.tipo.chave == "pivotante":
                 continue  # porta encostada na parede: só o batente/fechadura
-            paineis = self.r.paineis_do_modulo(m.indice)
-            if not paineis:
+            vidros = self.r.vidros_da_peca(m.indice)
+            if not vidros:
                 continue
-            painel = (
-                min(paineis, key=lambda pa: pa.x)
-                if lado == "esquerda"
-                else max(paineis, key=lambda pa: pa.x + pa.largura)
+            painel = self.r.paineis[vidros[0] if lado == "esquerda" else vidros[-1]]
+            self._prender(
+                "laterais",
+                f"Lateral {lado} – módulo {m.indice + 1} ({m.tipo.nome})",
+                m,
+                f"Lateral {lado}",
+                [(0 if lado == "esquerda" else self.e.largura, 0, m.altura)],
+                painel.largura / 2,
+                self.lateral,
+                self.e.fixar_laterais,
             )
-            n, passo, posicoes = distribuir_parafusos(
-                m.altura, p.espacamento_lateral, p.borda_lateral
+
+    def _prender(
+        self,
+        onde: str,
+        titulo: str,
+        m: ModuloCalculado | None,
+        local: str,
+        trechos: list[tuple[int, int, int]],
+        empurra: float,
+        substrato: Substrato,
+        escolhida: str,
+        peso_kg: float = 0.0,
+        observacao: str = "",
+        borda: int | None = None,
+    ) -> None:
+        """Prende um perfil que só segura vento e empurrão, do jeito escolhido.
+
+        Faz a conta dos três jeitos (com parafusos, só com silicone PU e sem nada), para
+        a pessoa ver se a estrutura aguenta com e sem parafuso.
+
+        ``onde``: "baixo", "laterais" ou "bandeira" (as laterais dela).
+        ``trechos``: x, y e comprimento de cada pedaço do perfil.
+        ``empurra``: quantos mm de vidro empurram cada mm do perfil (metade do vidro).
+        ``peso_kg``: o vidro que pesa em cima do perfil (só segura pelo atrito).
+        """
+        p = self.p
+        em_pe = onde != "baixo"
+        espacamento = p.espacamento_lateral if em_pe else p.espacamento_piso
+        if borda is None:
+            borda = p.borda_lateral if em_pe else p.borda_trilho
+        comprimento = sum(tamanho for _, _, tamanho in trechos)
+        if comprimento <= 0:
+            return
+        indice = m.indice if m else -1
+        pressao = p.pressao_kgf_m2
+        q = pressao / 1_000_000 * empurra  # kgf por mm do perfil
+        forca = q * comprimento
+        # kgf que cada mm precisa segurar para cada kgf/m² de vento (com o fator)
+        por_pressao = max(p.fator_seguranca * empurra / 1_000_000, 1e-12)
+
+        # 1) Com parafusos
+        capacidade = self._capacidade(substrato)
+        grupos = [
+            self._parafusos_no_vento(tamanho, q, espacamento, borda, capacidade)
+            for _, _, tamanho in trechos
+        ]
+        n = sum(grupo[0] for grupo in grupos)
+        pior = max(grupos, key=lambda grupo: grupo[3])
+        passo, faixa = pior[1], pior[3]
+        com_parafuso = capacidade / (por_pressao * faixa)
+        # 2) Só com silicone PU
+        area_cm2 = p.pu_cordao * comprimento / 100
+        segura_pu = area_cm2 * p.pu_empurrao_kgf_cm2
+        com_pu = segura_pu / (por_pressao * comprimento)
+        # 3) Sem nada: só o atrito do vidro que pesa em cima
+        sem_nada = p.atrito * peso_kg / (por_pressao * comprimento)
+
+        def situacao(aguenta: float) -> str:
+            return OK if aguenta >= pressao - 1e-9 else NAO_PASSA
+
+        def veredito(aguenta: float) -> str:
+            passa = "passa" if situacao(aguenta) == OK else "NÃO PASSA"
+            return f"{passa}, aguenta até {numero(aguenta, 0)} kgf/m²"
+
+        metros = f"{numero(comprimento / 1000, 2)} m"
+        parafusos = f"{n} a cada {centimetros(passo)}" if passo else f"{n}"
+        comparacao = ComparacaoFixacao(
+            onde,
+            titulo,
+            escolhida,
+            (
+                OpcaoFixacao("parafuso", situacao(com_parafuso), parafusos, com_parafuso),
+                OpcaoFixacao("pu", situacao(com_pu), f"{metros} de cordão", com_pu),
+                OpcaoFixacao("nada", ATENCAO, "beirada solta")
+                if em_pe
+                else OpcaoFixacao("nada", situacao(sem_nada), "só o atrito", sem_nada),
+            ),
+            indice,
+        )
+        self.r.comparacoes.append(comparacao)
+
+        fator = p.fator_seguranca
+        linhas = [
+            f"{local}, {metros}, {NOMES_FIXAR[escolhida]}. Recebe metade do vento e do empurrão "
+            f"no vidro: {numero(pressao, 0)} kgf/m² × {numero(empurra / 1000, 2)} m × {metros} = "
+            f"{numero(forca)} kgf (× {numero(fator)} = {numero(fator * forca)} kgf).",
+            f"Com parafusos: {parafusos} ({substrato.nome.lower()}, {substrato.fixador}, até "
+            f"{numero(capacidade, 0)} kgf). Cada um recebe {numero(q * faixa)} kgf "
+            f"(× {numero(fator)} = {numero(fator * q * faixa)} kgf): {veredito(com_parafuso)}.",
+            f"Só com silicone PU: cordão de {p.pu_cordao} mm × {metros} = "
+            f"{numero(area_cm2, 0)} cm² × {numero(p.pu_empurrao_kgf_cm2)} kgf/cm² = "
+            f"{numero(segura_pu, 0)} kgf: {veredito(com_pu)}.",
+        ]
+        if em_pe:
+            linhas.append(
+                "Sem nada: a beirada fica solta e o vidro só fica preso em cima e embaixo (as "
+                "contas de lá já contam o empurrão inteiro). Balança mais e passa vento e água."
             )
-            # Vento/empurrão: metade da largura do vidro encostado na parede.
-            q = p.pressao_kgf_m2 / 1_000_000 * painel.largura / 2  # kgf/mm de altura
-            forca = q * max(passo, passo / 2 + p.borda_lateral)
-            while p.fator_seguranca * forca > capacidade and passo > p.espacamento_minimo:
-                n += 1
-                posicoes = _posicoes_com_quantidade(m.altura, n, p.borda_lateral)
-                passo = round((posicoes[-1] - posicoes[0]) / (n - 1))
-                forca = q * max(passo, passo / 2 + p.borda_lateral)
-            x = 0 if lado == "esquerda" else self.e.largura
-            situacao = OK if p.fator_seguranca * forca <= capacidade else NAO_PASSA
-            self.r.fixacoes.append(
-                Fixacao(
-                    f"Lateral {lado}",
-                    m.indice,
-                    substrato,
-                    n,
-                    passo,
-                    p.borda_lateral,
-                    x,
-                    0,
-                    m.altura,
-                    True,
-                    posicoes,
-                    f"espaçamento máximo de {centimetros(p.espacamento_lateral)}",
-                )  # fmt: skip
+        elif peso_kg:
+            linhas.append(
+                f"Sem nada: só o atrito de {numero(peso_kg)} kg de vidro (× {numero(p.atrito)} = "
+                f"{numero(p.atrito * peso_kg)} kgf): {veredito(sem_nada)}."
             )
-            self.r.verificacoes.append(
-                Verificacao(
-                    f"Lateral {lado} – módulo {m.indice + 1} ({m.tipo.nome})",
-                    situacao,
-                    f"{n} parafusos a cada {centimetros(passo)} na parede",
-                    (
-                        f"Perfil da lateral {lado} ({numero(m.altura / 1000, 2)} m) preso em "
-                        f"{substrato.nome.lower()}, {substrato.fixador}.",
-                        f"Cada parafuso recebe {numero(forca)} kgf de vento/empurrão "
-                        f"(× {numero(p.fator_seguranca)} = {numero(p.fator_seguranca * forca)} "
-                        f"kgf; limite {numero(capacidade, 0)} kgf).",
-                    ),
-                    m.indice,
+        else:
+            linhas.append("Sem nada: nenhum vidro pesa em cima deste perfil, então nada segura.")
+        if observacao:
+            linhas.append(observacao)
+
+        opcao = comparacao.opcao(escolhida)
+        aguenta = f"{numero(opcao.aguenta or 0, 0)} kgf/m² (precisa de {numero(pressao, 0)})"
+        if escolhida == "parafuso":
+            resumo = f"{n} parafusos{f' a cada {centimetros(passo)}' if passo else ''} " + (
+                "na parede" if em_pe else "no piso"
+            )
+            resumo = _resumo(opcao, resumo, "com ")
+            for (x, y, tamanho), (quantos, cada, posicoes, _) in zip(trechos, grupos, strict=True):
+                self.r.fixacoes.append(
+                    Fixacao(
+                        local,
+                        indice,
+                        substrato,
+                        quantos,
+                        cada,
+                        borda,
+                        x,
+                        y,
+                        tamanho,
+                        em_pe,
+                        posicoes,
+                        f"espaçamento máximo de {centimetros(espacamento)}",
+                    )  # fmt: skip
                 )
-            )
+        elif escolhida == "pu":
+            resumo = _resumo(opcao, f"só com silicone PU: aguenta {aguenta}")
+            for x, y, tamanho in trechos:
+                self.r.colagens.append(Colagem(local, indice, x, y, tamanho, em_pe))
+        elif em_pe:
+            resumo = "Sem nada: o vidro fica preso só em cima e embaixo"
+        else:
+            resumo = _resumo(opcao, f"sem nada: o atrito segura {aguenta}")
+        self.r.verificacoes.append(
+            Verificacao(titulo, opcao.situacao, resumo, tuple(linhas), indice)
+        )
 
     def _apoio_no_fixo(self, x: int) -> str:
         for m in self.r.modulos:
@@ -1698,10 +2321,18 @@ class _Calculo:
             if m.apoio in ("pontas", "bandeira")
         )
         resto = max(peso - sobre_trilhos, 0.0)
+        cargas = {
+            lado: resto / 2 + self.carga_bandeira_lateral.get(lado, 0.0)
+            for lado in ("esquerda", "direita")
+        }
+        if self.juncao == "tubo":
+            cargas = {lado: 0.0 for lado in cargas}
+        if self.e.fixar_laterais != "parafuso" and max(cargas.values()) < 0.5:
+            self._laterais_da_bandeira_sem_peso(peso, base, faixa)
+            return
         capacidade = self._capacidade(self.lateral)
         linhas = [f"Bandeira: {numero(peso)} kg de vidro."]
         if self.juncao == "tubo":
-            resto = 0.0
             linhas.append(
                 "O peso fica no tubo 5 × 5 embaixo dela (veja a conta do tubo): as laterais só "
                 "seguram o vento."
@@ -1714,7 +2345,7 @@ class _Calculo:
         quantidades = []
         borda = min(p.borda_lateral, faixa // 4)
         for lado, x in (("esquerda", 0), ("direita", self.e.largura)):
-            carga = resto / 2 + self.carga_bandeira_lateral.get(lado, 0.0)
+            carga = cargas[lado]
             n, passo, posicoes = distribuir_parafusos(faixa, p.espacamento_lateral, borda)
             pela_carga = math.ceil(p.fator_seguranca * carga / capacidade - 1e-9)
             motivo = f"espaçamento máximo de {centimetros(p.espacamento_lateral)}"
@@ -1751,8 +2382,67 @@ class _Calculo:
                 "A parede não segura tanto peso só pelas laterais da bandeira: use "
                 "cantoneira de apoio com chumbador, bucha química, ou prenda o trilho no teto."
             )
+        carga = max(cargas.values())
+        if carga >= 0.5:
+            self._comparar_com_peso(carga, faixa, situacao, quantidades)
+            area_cm2 = p.pu_cordao * faixa / 100
+            linhas.append(
+                f"Só com silicone PU não passa: {p.pu_cordao} mm × {centimetros(faixa)} × "
+                f"{numero(p.pu_peso_kgf_cm2, 2)} kgf/cm² = {numero(area_cm2 * p.pu_peso_kgf_cm2)} "
+                f"kgf de peso, e precisa de {numero(p.fator_seguranca * carga)} kgf. A cola não "
+                "segura peso pendurado o tempo todo."
+                if area_cm2 * p.pu_peso_kgf_cm2 < p.fator_seguranca * carga
+                else "Mesmo com silicone PU, aqui vão parafusos: a cola não segura peso pendurado "
+                "o tempo todo."
+            )
+            if self.e.fixar_laterais != "parafuso":
+                linhas.append(
+                    f"Nas laterais você escolheu {NOMES_FIXAR[self.e.fixar_laterais]}, mas nas da "
+                    "bandeira continuam os parafusos, porque o peso fica pendurado neles."
+                )
         resumo = f"{numero(peso)} kg; parafusos nas laterais: {quantidades[0]} e {quantidades[1]}"
         self.r.verificacoes.append(Verificacao("Bandeira", situacao, resumo, tuple(linhas), -1))
+
+    def _comparar_com_peso(
+        self, carga: float, faixa: int, situacao: str, quantidades: list[int]
+    ) -> None:
+        """Laterais que seguram a bandeira pendurada: só parafuso serve."""
+        self.r.comparacoes.append(
+            ComparacaoFixacao(
+                "bandeira",
+                "Laterais da bandeira",
+                "parafuso",
+                (
+                    OpcaoFixacao(
+                        "parafuso",
+                        situacao,
+                        f"{quantidades[0]} de cada lado"
+                        if quantidades[0] == quantidades[1]
+                        else f"{quantidades[0]} à esquerda e {quantidades[1]} à direita",
+                    ),
+                    OpcaoFixacao("pu", NAO_PASSA, "não segura o peso"),
+                    OpcaoFixacao("nada", NAO_PASSA, "não segura o peso"),
+                ),
+            )
+        )
+
+    def _laterais_da_bandeira_sem_peso(self, peso: float, base: int, faixa: int) -> None:
+        """O peso da bandeira está no tubo ou nos trilhos: as laterais só seguram o vento."""
+        vidros = self.r.vidros_da_peca(-1)
+        for lado, x in (("esquerda", 0), ("direita", self.e.largura)):
+            painel = self.r.paineis[vidros[0] if lado == "esquerda" else vidros[-1]]
+            self._prender(
+                "bandeira",
+                f"Lateral {lado} da bandeira",
+                None,
+                f"Lateral {lado} (bandeira)",
+                [(x, base, faixa)],
+                painel.largura / 2,
+                self.lateral,
+                self.e.fixar_laterais,
+                observacao=f"A bandeira pesa {numero(peso)} kg, mas o peso não fica nas laterais.",
+                borda=min(self.p.borda_lateral, faixa // 4),
+            )
 
     # ---- vidros ---------------------------------------------------------------
     def _conferir_vidros(self) -> None:
@@ -1828,6 +2518,22 @@ class _Calculo:
                     "uma viga ou travessa para parafusar o trilho.",
                 )
             )
+        if self.r.colagens:
+            self.r.avisos.append(
+                Aviso(
+                    "info",
+                    "Silicone PU: a conta é de referência e só vale para vento e empurrão. O peso "
+                    "do vidro fica no piso, com calço. Confira a ficha do fabricante.",
+                )
+            )
+        if self.e.espessura >= 10 and self.e.aluminio == "auto" and self.fecha_no_perfil_u:
+            self.r.avisos.append(
+                Aviso(
+                    "atencao",
+                    f"Vidro de {self.e.espessura} mm: o perfil U de 10 mm onde a porta fecha fica "
+                    "sem folga. Veja com o fornecedor um mais largo.",
+                )
+            )
         if self.cima.observacao and any(m.tipo.correr for m in self.r.modulos):
             self.r.avisos.append(Aviso("info", f"Em cima: {self.cima.observacao}"))
 
@@ -1856,15 +2562,16 @@ def quantos_conectores(largura: int) -> int:
     return 2 if largura <= 1000 else math.ceil(largura / 1000) + 1
 
 
-def _beirada(lado: str, x: int, y: int, largura: int, altura: int) -> tuple[int, int, int, bool]:
-    """Início (x, y), tamanho e se é em pé, da beirada de um retângulo."""
-    if lado == "cima":
-        return x, y + altura, largura, False
-    if lado == "baixo":
-        return x, y, largura, False
-    if lado == "esquerda":
-        return x, y, altura, True
-    return x + largura, y, altura, True
+def _resumo(opcao: OpcaoFixacao, texto: str, ligacao: str = "") -> str:
+    """O texto com maiúscula ou, se não aguenta, depois de um "NÃO PASSA"."""
+    if opcao.situacao == NAO_PASSA:
+        return f"NÃO PASSA {ligacao}{texto}"
+    return f"{texto[:1].upper()}{texto[1:]}"
+
+
+def _familia_do_perfil(chave: str) -> str:
+    """O perfil U de 8 e o de 10 mm são a mesma coisa em tamanhos diferentes."""
+    return "perfil_u" if chave in PERFIS_U else chave
 
 
 def _amostra(itens: list, maximo: int) -> list:

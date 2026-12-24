@@ -142,6 +142,15 @@ class Parametros:
     flecha_divisor: int = 500  # flecha máxima do trilho: vão / 500 ...
     flecha_maxima: float = 4.0  # ... e nunca mais que 4 mm
     tensao_aluminio: float = 70  # N/mm², tensão admissível no perfil
+    # Silicone PU (selante de poliuretano, tipo PU 40). Resistência na ficha: uns 10 kgf/cm²
+    # até rasgar. Para o empurrão (que vem e passa) conta 1/7 disso; para peso pendurado o
+    # tempo todo, quase nada, porque a cola vai escorrendo: a mesma proporção usada nas
+    # fachadas de vidro colado com silicone estrutural (20 e 1 psi).
+    pu_cordao: int = 8  # mm, largura colada do cordão
+    pu_empurrao_kgf_cm2: float = 1.4
+    pu_peso_kgf_cm2: float = 0.07
+    pu_metros_por_tubo: float = 8  # cordão de 8 mm com um tubo de 300 ml
+    atrito: float = 0.3  # perfil solto no piso: quanto do peso segura para o lado
     vidro_lado_maior: int = 3600  # mm, maior peça que a temperadora faz
     vidro_lado_menor: int = 2400
 
@@ -172,6 +181,11 @@ ROTULOS_PARAMETROS: dict[str, tuple[str, str]] = {
     "capacidade_light_holder_kg": ("Peso máximo por folha (Light Holder)", "kg"),
     "capacidade_pivo_kg": ("Peso máximo da porta (kit pivô)", "kg"),
     "distancia_pivo": ("Do eixo do pivô até a borda da porta", "mm"),
+    "pu_cordao": ("Largura do cordão de silicone PU", "mm"),
+    "pu_empurrao_kgf_cm2": ("Silicone PU: quanto segura de empurrão", "kgf/cm²"),
+    "pu_peso_kgf_cm2": ("Silicone PU: quanto segura de peso", "kgf/cm²"),
+    "pu_metros_por_tubo": ("Metros de cordão por tubo de silicone PU", "m"),
+    "atrito": ("Perfil solto no piso: atrito", "× o peso"),
 }
 
 

@@ -3,10 +3,11 @@
 Para cada estrutura do projeto:
 
 * uma página com o desenho de frente em escala, com as cotas, os vidros (código
-  e medida de corte), as folhas que correm (setas), a porta pivotante, o tubo e
-  as ferragens da bandeira, os perfis arrastados (A1, A2...) e os parafusos
-  marcados (P1, P2...); ao lado, a lista de corte dos vidros, a tabela de
-  parafusos e o resumo das verificações;
+  e medida de corte), o transpasse das folhas, as que correm (setas), a porta
+  pivotante, o tubo e as ferragens da bandeira, os perfis arrastados (A1, A2...),
+  as ferragens colocadas (F1, F2...), o silicone PU e os parafusos marcados (P1,
+  P2...); ao lado, o que não passou, a lista de corte dos vidros, o lugar de cada
+  ferragem no vidro, a tabela de parafusos e a conta com e sem parafuso;
 * depois, a memória de cálculo (cada verificação explicada), perfis, ferragens
   e os parâmetros usados.
 
@@ -26,13 +27,17 @@ from motor.estrutura.calculo import (
     ATENCAO,
     NAO_PASSA,
     OK,
+    Encontro,
+    FerragemColocada,
     Fixacao,
     Painel,
+    PerfilColocado,
     ResultadoEstrutura,
     ResultadoProjeto,
     centimetros,
     numero,
 )
+from motor.estrutura.lugares import familia_da_ferragem
 from motor.estrutura.projeto import Projeto
 from motor.estrutura.tipos import (
     ROTULOS_PARAMETROS,
@@ -55,6 +60,7 @@ ESCALAS = (5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250)
 
 AZUL_VIDRO: Cor = (0.83, 0.92, 0.98)
 AZUL_FRENTE: Cor = (0.69, 0.84, 0.95)
+AZUL_TRANSPASSE: Cor = (0.47, 0.69, 0.86)  # onde um vidro passa por cima do outro
 AZUL_LINHA: Cor = (0.11, 0.32, 0.55)
 VERMELHO: Cor = (0.80, 0.10, 0.10)
 VERDE: Cor = (0.08, 0.50, 0.22)
@@ -65,6 +71,8 @@ CINZA_PAREDE: Cor = (0.80, 0.80, 0.80)
 CINZA_LINHA: Cor = (0.70, 0.70, 0.70)
 ALUMINIO: Cor = (0.62, 0.64, 0.66)
 ARRASTADO: Cor = (0.56, 0.14, 0.67)  # perfis arrastados (A1, A2...), roxo
+FERRAGEM: Cor = (0.00, 0.40, 0.36)  # ferragens colocadas (F1, F2...), verde-azulado
+COLA: Cor = (0.90, 0.49, 0.05)  # silicone PU, laranja
 
 COR_SITUACAO = {OK: VERDE, ATENCAO: AMARELO, NAO_PASSA: VERMELHO}
 TEXTO_SITUACAO = {OK: "OK", ATENCAO: "ATENÇÃO", NAO_PASSA: "NÃO PASSA"}
@@ -205,7 +213,14 @@ class _Fluxo:
             y -= tamanho * 1.3
         self.y -= altura
 
-    def tabela(self, colunas: list[Coluna], linhas: list[list[str]], tamanho: float = 7) -> None:
+    def tabela(
+        self,
+        colunas: list[Coluna],
+        linhas: list[list[str]],
+        tamanho: float = 7,
+        cores: dict[tuple[int, int], Cor] | None = None,
+    ) -> None:
+        """``cores``: (linha, coluna) → cor do texto, em negrito."""
         total = sum(c.largura for c in colunas)
         escala = self.largura / total
         larguras = [c.largura * escala for c in colunas]
@@ -234,22 +249,21 @@ class _Fluxo:
                     self.x, self.y - altura, self.largura, altura, None, (0.97,) * 3
                 )
             x = self.x
-            for coluna, largura, partes in zip(colunas, larguras, celulas, strict=True):
+            for numero_coluna, (coluna, largura, partes) in enumerate(
+                zip(colunas, larguras, celulas, strict=True)
+            ):
+                cor = (cores or {}).get((numero_linha, numero_coluna))
                 y = self.y - tamanho - 0.5
                 for parte in partes:
-                    self._celula(x, y, largura, parte, tamanho, False, coluna.alinhar)
+                    self._celula(x, y, largura, parte, tamanho, bool(cor), coluna.alinhar, cor)
                     y -= entrelinha
                 x += largura
             self.y -= altura
             self.pagina.linha(self.x, self.y, self.x + self.largura, self.y, 0.3, CINZA_LINHA)
 
-    def _celula(self, x, y, largura, texto, tamanho, negrito, alinhar) -> None:
-        if alinhar == "direita":
-            self.pagina.texto(x + largura - 2, y, texto, tamanho, negrito, alinhar="direita")
-        elif alinhar == "centro":
-            self.pagina.texto(x + largura / 2, y, texto, tamanho, negrito, alinhar="centro")
-        else:
-            self.pagina.texto(x + 2, y, texto, tamanho, negrito)
+    def _celula(self, x, y, largura, texto, tamanho, negrito, alinhar, cor=None) -> None:
+        ponto = {"direita": x + largura - 2, "centro": x + largura / 2}.get(alinhar, x + 2)
+        self.pagina.texto(ponto, y, texto, tamanho, negrito, cor or PRETO, alinhar)
 
 
 # ---------------------------------------------------------------------------
@@ -290,7 +304,7 @@ class _Desenho:
         self.titulo = titulo or "VISTA DE FRENTE"
         x0, y0, x1, y1 = caixa
         self.caixa = caixa
-        esquerda, direita, embaixo, emcima = 44, 50 if self.e.bandeira else 24, 52, 34
+        esquerda, direita, embaixo, emcima = 44, 50 if self.e.bandeira else 24, 60, 34
         largura_real = max(
             [self.e.largura]
             + [m.x + m.largura for m in resultado.modulos]
@@ -328,19 +342,24 @@ class _Desenho:
         self._tubo()
         self._paineis()
         self._conectores()
-        self._perfis_arrastados()
+        self._perfis()
+        self._silicone()
         self._parafusos()
+        self._medidas_do_transpasse()
+        self._etiquetas_dos_perfis()
+        self._ferragens()
         self._cotas()
         self._titulo_e_legenda()
 
     def _tubo(self) -> None:
         """Tubo 5 × 5 entre a bandeira e as peças de baixo."""
         bandeira = self.e.bandeira
-        if not bandeira or bandeira.juncao != "tubo":
+        if not bandeira or bandeira.juncao_usada != "tubo":
             return
         x0, y0 = self.ponto(0, self.r.altura_modulos)
         x1, y1 = self.ponto(self.e.largura, self.r.altura_modulos + TUBO_BANDEIRA.altura_mm)
-        self.pagina.retangulo(x0, y0, x1 - x0, y1 - y0, PRETO, ALUMINIO, 0.5)
+        cor = ARRASTADO if bandeira.tubo_arrastado else ALUMINIO
+        self.pagina.retangulo(x0, y0, x1 - x0, y1 - y0, PRETO, cor, 0.5)
         if y1 - y0 >= 5:
             tamanho = min(5.5, (y1 - y0) * 0.8)
             self.pagina.texto((x0 + x1) / 2, y0 + (y1 - y0 - tamanho * 0.7) / 2, "TUBO 5 × 5",
@@ -352,25 +371,105 @@ class _Desenho:
             px, py = self.ponto(x, y)
             self.pagina.retangulo(px - 2.2, py - 2.2, 4.4, 4.4, (1, 1, 1), PRETO, 0.4)
 
-    def _perfis_arrastados(self) -> None:
+    def _linha_do_perfil(self, perfil: PerfilColocado, afastar: float):
+        """As pontas do perfil no desenho, ``afastar`` pontos para dentro da peça."""
+        x0, y0 = self.ponto(perfil.x, perfil.y)
+        tamanho = perfil.tamanho * self.k
+        if perfil.lado == "entre":  # em cima do encontro, um de cada lado
+            x0 += (perfil.ordem + 1) // 2 * (3.2 if perfil.ordem % 2 else -3.2)
+        elif perfil.vertical:
+            x0 += afastar if perfil.lado == "esquerda" else -afastar
+        else:
+            y0 += afastar if perfil.lado == "baixo" else -afastar
+        return (x0, y0, x0, y0 + tamanho) if perfil.vertical else (x0, y0, x0 + tamanho, y0)
+
+    def _perfis(self) -> None:
+        """Os perfis das beiradas (os automáticos em cinza) e o puxador e a fechadura
+        que a pessoa ainda não pôs no lugar."""
         pg = self.pagina
+        for ferragem in self.r.ferragens_automaticas:
+            self._ferragem(ferragem, CINZA)
+        for perfil in self.r.perfis_automaticos:
+            pg.linha(*self._linha_do_perfil(perfil, 1.0), 1.4, ALUMINIO)
         for perfil in self.r.perfis_colocados:
-            x0, y0 = self.ponto(perfil.x, perfil.y)
-            if perfil.vertical:
-                x1, y1 = x0, y0 + perfil.tamanho * self.k
-                dentro = 1.6 if perfil.lado == "esquerda" else -1.6
-                x0 += dentro
-                x1 += dentro
+            if not perfil.grossura:  # o tubo da junção já foi desenhado (_tubo)
+                x0, y0, x1, y1 = self._linha_do_perfil(perfil, 1.6 + 3.2 * perfil.ordem)
+                pg.linha(x0, y0, x1, y1, 2.4, ARRASTADO)
+
+    def _etiqueta(self, x: float, y: float, texto: str, cor: Cor, negrito: bool = True) -> None:
+        """Etiqueta (A1, F1, a medida do transpasse) centrada no ponto."""
+        tamanho = 6 if negrito else 5.5
+        largura = largura_texto(texto, tamanho, negrito) + 3.5
+        self.pagina.retangulo(x - largura / 2, y - 3.6, largura, 7.4, cor, (1, 1, 1), 0.5)
+        self.pagina.texto(x, y - 2, texto, tamanho, negrito, cor, "centro")
+
+    def _etiquetas_dos_perfis(self) -> None:
+        """As da mesma beirada, uma embaixo da outra (ou uma ao lado da outra)."""
+        for perfil in self.r.perfis_colocados:
+            self._etiqueta(*self._meio_da_etiqueta(perfil), perfil.etiqueta, ARRASTADO)
+
+    def _meio_da_etiqueta(self, perfil: PerfilColocado) -> tuple[float, float]:
+        if perfil.grossura:  # no começo do tubo: o nome dele fica no meio
+            x, y = self.ponto(perfil.x, perfil.y + perfil.grossura / 2)
+            return x + 14, y
+        x0, y0, x1, y1 = self._linha_do_perfil(perfil, 1.6 + 3.2 * perfil.ordem)
+        x, y = (x0 + x1) / 2, (y0 + y1) / 2
+        return (x, y - 9 * perfil.ordem) if perfil.vertical else (x + 15 * perfil.ordem, y)
+
+    def _silicone(self) -> None:
+        """Onde o perfil é preso só com silicone PU: um cordão laranja."""
+        pg = self.pagina
+        for cola in self.r.colagens:
+            x, y = self.ponto(cola.x, cola.y)
+            tamanho = cola.comprimento * self.k
+            if cola.vertical:
+                na_esquerda = cola.x <= self.largura_real / 2
+                x += -1.2 if na_esquerda else 1.2
+                pg.linha(x, y, x, y + tamanho, 1.8, COLA)
+                xt, lado = (x - 11, "direita") if na_esquerda else (x + 11, "esquerda")
+                pg.texto(xt, y + tamanho / 2 - 2, "PU", 6.5, True, COLA, lado)
             else:
-                x1, y1 = x0 + perfil.tamanho * self.k, y0
-                dentro = -1.6 if perfil.lado == "cima" else 1.6
-                y0 += dentro
-                y1 += dentro
-            pg.linha(x0, y0, x1, y1, 2.4, ARRASTADO)
-            xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
-            largura = largura_texto(perfil.etiqueta, 6, True) + 3
-            pg.retangulo(xm - largura / 2, ym - 3.6, largura, 7.2, ARRASTADO, (1, 1, 1), 0.5)
-            pg.texto(xm, ym - 2.1, perfil.etiqueta, 6, True, ARRASTADO, "centro")
+                pg.linha(x, y - 1.2, x + tamanho, y - 1.2, 1.8, COLA)
+                # no meio do primeiro vidro, longe do transpasse
+                vidro = min(
+                    (p.largura for p in self.r.paineis if p.modulo == cola.modulo),
+                    default=cola.comprimento,
+                )
+                xt = x + min(tamanho, vidro * self.k) / 2
+                pg.texto(xt, y + 6, "PU", 6.5, True, COLA, "centro")
+
+    def _ferragens(self) -> None:
+        """O que a pessoa colocou nos vidros (F1, F2...)."""
+        for ferragem in self.r.ferragens_colocadas:
+            self._ferragem(ferragem, FERRAGEM)
+
+    def _ferragem(self, ferragem: FerragemColocada, cor: Cor) -> None:
+        pg = self.pagina
+        x, y = self.ponto(ferragem.x, ferragem.y)
+        familia = familia_da_ferragem(ferragem.ferragem)
+        largura, altura = {
+            "puxador": (2.6, 15.0),
+            "fechadura": (5.0, 7.5),
+            "trinco": (5.0, 7.5),
+        }.get(familia, (4.6, 4.6))
+        dentro = cor if ferragem.etiqueta else (1.0, 1.0, 1.0)
+        pg.retangulo(x - largura / 2, y - altura / 2, largura, altura, cor, dentro, 0.6)
+        if not ferragem.etiqueta:
+            return
+        # a etiqueta fica para o lado de dentro do vidro
+        meio = largura / 2 + 3.2 + largura_texto(ferragem.etiqueta, 6, True) / 2
+        x += meio if ferragem.lado == "esquerda" else -meio
+        self._etiqueta(x, y, ferragem.etiqueta, cor)
+
+    def _livre(self, x: float, y: float) -> bool:
+        """Cabe uma etiqueta de parafuso com o meio aqui? As A1 e F1 têm lugar certo."""
+        for ferragem in self.r.ferragens_colocadas:
+            xf, yf = self.ponto(ferragem.x, ferragem.y)
+            xf += 6 if ferragem.lado == "esquerda" else -6  # a ferragem e a etiqueta dela
+            if abs(x - xf) < 18 and abs(y - yf) < 12:
+                return False
+        meios = [self._meio_da_etiqueta(perfil) for perfil in self.r.perfis_colocados]
+        return all(abs(x - xa) >= 13 or abs(y - ya) >= 8 for xa, ya in meios)
 
     # ---- partes -----------------------------------------------------------------
     def _paredes(self) -> None:
@@ -408,8 +507,38 @@ class _Desenho:
         paineis = sorted(self.r.paineis, key=lambda p: (p.frente, p.papel == "bandeira"))
         for painel in paineis:
             self._vidro(painel)
+        for encontro in self._transpasses():
+            self._transpasse(encontro)
         for painel in paineis:
             self._rotulo(painel)
+
+    def _transpasses(self) -> list[Encontro]:
+        encontros = [e for m in self.r.modulos for e in self.r.encontros_da_peca(m.indice)]
+        return [encontro for encontro in encontros if encontro.transpasse]
+
+    def _transpasse(self, encontro: Encontro) -> None:
+        """A faixa em que um vidro passa por cima do outro."""
+        pg = self.pagina
+        x0, y0 = self.ponto(encontro.inicio, encontro.y)
+        x1, y1 = self.ponto(encontro.fim, encontro.y + encontro.altura)
+        pg.retangulo(x0, y0, x1 - x0, y1 - y0, None, AZUL_TRANSPASSE)
+        # a beirada do vidro da frente é cheia e a do de trás, tracejada
+        vidros = self.r.vidros_da_peca(encontro.modulo)
+        frente_na_direita = self.r.paineis[vidros[encontro.numero]].frente
+        for x, da_direita in ((x0, True), (x1, False)):
+            tracejado = None if da_direita == frente_na_direita else (2.5, 1.5)
+            pg.linha(x, y0, x, y1, 0.8, AZUL_LINHA, tracejado)
+
+    def _medidas_do_transpasse(self) -> None:
+        for encontro in self._transpasses():
+            x, y = self.ponto(encontro.x, encontro.y + encontro.altura * 0.8)
+            if encontro.altura * self.k < 24:
+                continue
+            texto = f"transpasse {encontro.transpasse}"
+            folha = min(p.largura for p in self.r.paineis_do_modulo(encontro.modulo)) * self.k
+            if largura_texto(texto, 5.5) > folha - 12:
+                texto = str(encontro.transpasse)
+            self._etiqueta(x, y, texto, AZUL_LINHA, negrito=False)
 
     def _vidro(self, painel: Painel) -> None:
         pg = self.pagina
@@ -485,12 +614,11 @@ class _Desenho:
                 pg.texto(pontos[0][0] + 11, y - 2, etiqueta, 6.5, True, VERMELHO)
             return
         x, y = pontos[0]
-        if len(pontos) > 1:
-            x = (pontos[0][0] + pontos[1][0]) / 2
-        if fixacao.y <= 0:  # piso
-            pg.texto(x, y + 3, etiqueta, 6.5, True, VERMELHO, "centro")
-        else:
-            pg.texto(x, y - 8.5, etiqueta, 6.5, True, VERMELHO, "centro")
+        y += 3 if fixacao.y <= 0 else -8.5  # em cima do piso ou embaixo do trilho
+        if len(pontos) > 1:  # entre os dois primeiros, ou no primeiro espaço livre
+            vagas = [(a[0] + b[0]) / 2 for a, b in zip(pontos, pontos[1:], strict=False)]
+            x = next((vaga for vaga in vagas if self._livre(vaga, y + 2)), vagas[0])
+        pg.texto(x, y, etiqueta, 6.5, True, VERMELHO, "centro")
 
     def _cotas(self) -> None:
         pg, e = self.pagina, self.e
@@ -521,18 +649,70 @@ class _Desenho:
             7,
             cor=CINZA,
         )
-        # legenda
-        y = y0 + 4
-        x = x0
-        pg.circulo(x + 3, y + 2.3, 1.6, (1, 1, 1), VERMELHO, 0.3)
-        x += 8 + pg.texto(x + 8, y, "parafuso (P1, P2...: tabela ao lado)", 6.5, cor=CINZA) + 10
-        pg.seta(x, y + 2.3, x + 16, y + 2.3, 0.9, AZUL_LINHA, 4)
-        x += 20 + pg.texto(x + 20, y, "folha que corre", 6.5, cor=CINZA) + 10
-        pg.linha(x, y, x + 14, y + 4.5, 0.6, AZUL_LINHA, (3, 1.5))
-        x += 18 + pg.texto(x + 18, y, "porta que abre (bico no lado do pivô)", 6.5, cor=CINZA) + 10
-        if self.r.perfis_colocados:
-            pg.linha(x, y + 2.3, x + 14, y + 2.3, 2.4, ARRASTADO)
-            pg.texto(x + 18, y, "alumínio arrastado (A1...: lista)", 6.5, cor=CINZA)
+        self._legenda(x0, y0 + 4, x1)
+
+    def _legenda(self, inicio: float, y: float, fim: float) -> None:
+        """Só o que aparece neste desenho, em quantas linhas precisar."""
+        pg, r = self.pagina, self.r
+        itens: list[tuple[bool, str, float, Callable[[float, float], None]]] = [
+            (
+                bool(r.fixacoes),
+                "parafuso (P1...: tabela ao lado)",
+                6,
+                lambda x, y: pg.circulo(x + 3, y, 1.6, (1, 1, 1), VERMELHO, 0.3),
+            ),
+            (
+                bool(r.colagens),
+                "silicone PU, sem parafuso",
+                14,
+                lambda x, y: pg.linha(x, y, x + 14, y, 1.8, COLA),
+            ),
+            (
+                bool(r.ferragens_colocadas),
+                "ferragem (F1...: tabela ao lado)",
+                5,
+                lambda x, y: pg.retangulo(x, y - 2.3, 4.6, 4.6, FERRAGEM, FERRAGEM, 0.6),
+            ),
+            (
+                bool(r.ferragens_automaticas),
+                "puxador ou fechadura no lugar de costume: confirme antes de furar",
+                3,
+                lambda x, y: pg.retangulo(x, y - 3.2, 2.6, 6.4, CINZA, (1, 1, 1), 0.6),
+            ),
+            (
+                bool(r.perfis_colocados),
+                "alumínio arrastado (A1...: lista)",
+                14,
+                lambda x, y: pg.linha(x, y, x + 14, y, 2.4, ARRASTADO),
+            ),
+            (
+                any(p.papel == "movel" for p in r.paineis),
+                "folha que corre",
+                16,
+                lambda x, y: pg.seta(x, y, x + 16, y, 0.9, AZUL_LINHA, 4),
+            ),
+            (
+                any(p.papel == "porta" for p in r.paineis),
+                "porta que abre (bico no lado do pivô)",
+                14,
+                lambda x, y: pg.linha(x, y - 2.3, x + 14, y + 2.3, 0.6, AZUL_LINHA, (3, 1.5)),
+            ),
+        ]
+        linhas = [[]]
+        x = inicio
+        for aparece, texto, largura, desenhar in itens:
+            if not aparece:
+                continue
+            tamanho = largura + 3 + largura_texto(texto, 6)
+            if x > inicio and x + tamanho > fim:
+                x = inicio
+                linhas.append([])
+            linhas[-1].append((x, texto, largura, desenhar))
+            x += tamanho + 10
+        for altura, linha in enumerate(reversed(linhas)):
+            for x, texto, largura, desenhar in linha:
+                desenhar(x, y + 9 * altura + 2.1)
+                pg.texto(x + largura + 3, y + 9 * altura, texto, 6, cor=CINZA)
 
 
 # ---------------------------------------------------------------------------
@@ -615,8 +795,9 @@ class _Prancha:
         )
         self._resumo(fluxo)
         self._vidros(fluxo)
+        self._ferragens_no_vidro(fluxo)
         self._tabela_parafusos(fluxo)
-        self._verificacoes(fluxo)
+        self._com_e_sem_parafuso(fluxo)
         self._avisos(fluxo)
         if fluxo.pagina is primeira:
             fluxo.quebrar_pagina()
@@ -745,14 +926,26 @@ class _Prancha:
         )
         pagina.texto(fluxo.x + 70, fluxo.y - 13, FRASE_SITUACAO[situacao], 7.5, True, cor)
         pecas = sum(p.quantidade for p in self.r.pecas)
-        pagina.texto(
-            fluxo.x + 70,
-            fluxo.y - 25,
-            f"{pecas} vidros  ·  {numero(self.r.area_total_m2, 2)} m²  ·  "
-            f"{numero(self.r.peso_total_kg)} kg de vidro  ·  {self.r.parafusos_total} parafusos",
-            7.5,
-        )
-        fluxo.espaco(altura + 10)
+        partes = [
+            f"{pecas} vidros",
+            f"{numero(self.r.area_total_m2, 2)} m²",
+            f"{numero(self.r.peso_total_kg)} kg",
+            f"{self.r.parafusos_total} parafusos",
+        ]
+        if self.r.colagens:
+            partes.append(f"{numero(self.r.metros_de_pu)} m de PU")
+        pagina.texto(fluxo.x + 70, fluxo.y - 25, "  ·  ".join(partes), 7.5)
+        fluxo.espaco(altura + 6)
+        ruins = [v for v in self.r.verificacoes if v.situacao != OK]
+        for verificacao in sorted(ruins, key=lambda v: v.situacao != NAO_PASSA):
+            fluxo.paragrafo(
+                f"{verificacao.titulo}: {verificacao.resumo}",
+                7,
+                cor=COR_SITUACAO[verificacao.situacao],
+                recuo=8,
+                marcador="•",
+            )
+        fluxo.espaco(6)
 
     def _vidros(self, fluxo: _Fluxo) -> None:
         cor_vidro = f" {self.e.cor_vidro.lower()}" if self.e.cor_vidro else ""
@@ -763,7 +956,14 @@ class _Prancha:
             return
         linhas = []
         for peca in self.r.pecas:
-            nome = peca.nome + (f" – {peca.furacao}" if peca.furacao else "")
+            furacao = peca.furacao
+            etiquetas: dict[str, list[str]] = {}  # a posição está na tabela das ferragens
+            for ferragem in self.r.ferragens_colocadas:
+                if self.r.paineis[ferragem.painel].codigo == peca.codigo:
+                    etiquetas.setdefault(ferragem.furo, []).append(ferragem.etiqueta)
+            for furo, quais in etiquetas.items():
+                furacao = furacao.replace(furo, "/".join(quais), 1)
+            nome = peca.nome + (f" – {furacao}" if furacao else "")
             linhas.append(
                 [
                     peca.codigo,
@@ -794,6 +994,65 @@ class _Prancha:
                 Coluna("kg cada", 36, "direita"),
             ],
             linhas,
+        )
+        fluxo.espaco(10)
+
+    def _ferragens_no_vidro(self, fluxo: _Fluxo) -> None:
+        """Onde vai cada ferragem que a pessoa colocou: o vidro é furado na fábrica."""
+        if not self.r.ferragens_colocadas:
+            return
+        fluxo.titulo("Ferragens no vidro (F1, F2...: marcadas no desenho)")
+        fluxo.tabela(
+            [
+                Coluna("", 18),
+                Coluna("Ferragem", 104),
+                Coluna("Vidro", 28, "centro"),
+                Coluna("Do canto do vidro ao meio dela", 126),
+            ],
+            [
+                [f.etiqueta, f.nome, self.r.paineis[f.painel].codigo, f.lugar]
+                for f in self.r.ferragens_colocadas
+            ],
+        )
+        fluxo.espaco(10)
+
+    def _com_e_sem_parafuso(self, fluxo: _Fluxo) -> None:
+        """Cada lugar preso com parafusos, só com silicone PU e sem nada."""
+        comparacoes = self.r.com_e_sem_parafuso
+        if not comparacoes:
+            return
+        pressao = numero(self.r.parametros.pressao_kgf_m2, 0)
+        fluxo.titulo("Com e sem parafuso")
+        fluxo.paragrafo(
+            f"Quanto cada jeito aguenta de vento e empurrão, já com a folga de segurança "
+            f"(precisa de {pressao} kgf/m²). O escolhido vai com um asterisco (*).",
+            6.5,
+            cor=CINZA,
+        )
+        fluxo.espaco(3)
+        nomes = {"parafuso": "Parafusos", "pu": "Silicone PU", "nada": "Nada"}
+        linhas, cores = [], {}
+        for comparacao in comparacoes:
+            for opcao in comparacao.opcoes:
+                escolhida = opcao.chave == comparacao.escolhida
+                cores[(len(linhas), 3)] = COR_SITUACAO[opcao.situacao]
+                linhas.append(
+                    [
+                        comparacao.titulo if opcao is comparacao.opcoes[0] else "",
+                        f"{'* ' if escolhida else ''}{nomes[opcao.chave]}: {opcao.texto}",
+                        "–" if opcao.aguenta is None else numero(opcao.aguenta, 0),
+                        TEXTO_SITUACAO[opcao.situacao],
+                    ]
+                )
+        fluxo.tabela(
+            [
+                Coluna("Onde", 66),
+                Coluna("Preso com", 124),
+                Coluna("kgf/m²", 32, "centro"),
+                Coluna("Aguenta?", 54, "centro"),
+            ],
+            linhas,
+            cores=cores,
         )
         fluxo.espaco(10)
 
@@ -844,14 +1103,6 @@ class _Prancha:
             )
         fluxo.espaco(8)
 
-    def _verificacoes(self, fluxo: _Fluxo) -> None:
-        fluxo.titulo("Verificações (detalhes na memória de cálculo)")
-        if not self.r.verificacoes:
-            fluxo.paragrafo("Nada para verificar ainda.")
-        for verificacao in self.r.verificacoes:
-            fluxo.etiqueta(verificacao.situacao, verificacao.titulo, verificacao.resumo)
-        fluxo.espaco(8)
-
     def _avisos(self, fluxo: _Fluxo) -> None:
         if not self.r.avisos:
             return
@@ -875,9 +1126,16 @@ class _Prancha:
             cor=CINZA,
         )
         fluxo.espaco(6)
+        contas: dict[tuple[str, ...], str] = {}
         for verificacao in self.r.verificacoes:
             fluxo.etiqueta(verificacao.situacao, verificacao.titulo, verificacao.resumo)
-            for linha in verificacao.linhas:
+            # A lateral direita costuma ser igual à esquerda: a conta não se repete.
+            conta = tuple(li.replace("direita", "esquerda") for li in verificacao.linhas)
+            igual = contas.setdefault(conta, verificacao.titulo) if conta else verificacao.titulo
+            linhas = verificacao.linhas
+            if igual != verificacao.titulo:
+                linhas = (f"A mesma conta de “{igual}”.",)
+            for linha in linhas:
                 fluxo.paragrafo(linha, 7, recuo=52, marcador="–")
             fluxo.espaco(6)
         if not self.r.verificacoes:
@@ -983,33 +1241,31 @@ class _Prancha:
     def _parametros(self, fluxo: _Fluxo) -> None:
         fluxo.titulo("Parâmetros usados")
         p = self.r.parametros
-        cima = obter_substrato(self.e.fixacao_cima)
-        lateral = obter_substrato(self.e.fixacao_lateral)
-        linhas = [
-            [
-                "Em cima (teto/verga)",
-                f"{cima.nome}: {cima.fixador}, {numero(cima.carga_kgf, 0)} kgf por parafuso",
-            ],
-            [
-                "Laterais (paredes)",
-                f"{lateral.nome}: {lateral.fixador}, {numero(lateral.carga_kgf, 0)} kgf por "
-                "parafuso",
-            ],
-        ]
         if any(m.apoio == "pontas" for m in self.r.modulos):
             perfil = obter_perfil(self.e.perfil_trilho)
-            linhas.append(
-                [
-                    "Trilho no vão livre",
-                    f"{perfil.nome} (I = {numero(perfil.inercia_cm4)} cm4, "
-                    f"W = {numero(perfil.modulo_cm3)} cm³)",
-                ]
+            fluxo.paragrafo(
+                f"Trilho no vão livre: {perfil.nome} (I = {numero(perfil.inercia_cm4)} cm4, "
+                f"W = {numero(perfil.modulo_cm3)} cm³).",
+                7,
             )
+            fluxo.espaco(3)
+        celulas = []
         for chave, (rotulo, unidade) in ROTULOS_PARAMETROS.items():
-            valor = getattr(p, chave)
-            casas = 1 if isinstance(valor, float) and valor != int(valor) else 0
-            linhas.append([rotulo, f"{numero(valor, casas)} {unidade}"])
-        fluxo.tabela([Coluna("Parâmetro", 150), Coluna("Valor", 130)], linhas)
+            valor = numero(getattr(p, chave), 2)
+            celulas.append([rotulo, f"{valor.rstrip('0').rstrip(',')} {unidade}"])
+        if len(celulas) % 2:
+            celulas.append(["", ""])
+        metade = len(celulas) // 2  # duas colunas de parâmetros
+        fluxo.tabela(
+            [
+                Coluna("Parâmetro", 146),
+                Coluna("Valor", 44),
+                Coluna("Parâmetro", 146),
+                Coluna("Valor", 44),
+            ],
+            [a + b for a, b in zip(celulas[:metade], celulas[metade:], strict=True)],
+            6.5,
+        )
         fluxo.espaco(10)
 
     def _observacoes(self, fluxo: _Fluxo) -> None:
@@ -1019,11 +1275,11 @@ class _Prancha:
                 fluxo.paragrafo(linha or " ", 7.5)
             fluxo.espaco(8)
         fluxo.titulo("Importante")
-        fluxo.paragrafo(AVISO_LEGAL, 7.5)
+        fluxo.paragrafo(AVISO_LEGAL, 7)
         fluxo.paragrafo(
             "Confira as medidas do vão na obra (prumo, nível e esquadro) antes de pedir os "
             "vidros: vidro temperado não pode ser cortado nem furado depois de pronto.",
-            7.5,
+            7,
         )
 
 

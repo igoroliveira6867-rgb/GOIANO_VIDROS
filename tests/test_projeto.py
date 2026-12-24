@@ -162,7 +162,7 @@ def test_barra_curta_demais_da_erro_no_projeto():
 def test_junta_com_perfil_u_como_antes():
     resultado = calcular_estrutura(_sala())
     descricoes = _descricoes(resultado)
-    assert descricoes.count("Perfil U de junção com a bandeira (vidro fixo)") == 1
+    assert descricoes.count("Perfil U 8 mm de junção com a bandeira (vidro fixo)") == 1
     assert not any("Tubo" in d for d in descricoes)
     assert not resultado.conectores
 
@@ -174,8 +174,8 @@ def test_tubo_5x5_entre_a_bandeira_e_as_pecas():
     tubo = [i for i in resultado.perfis if i.perfil == "tubo_50x50"]
     assert len(tubo) == 1 and tubo[0].comprimento == sala.largura
     descricoes = _descricoes(resultado)
-    assert "Perfil U de baixo da bandeira (em cima do tubo)" in descricoes
-    assert "Perfil U de cima (vidro fixo, preso no tubo)" in descricoes
+    assert "Perfil U 8 mm de baixo da bandeira (em cima do tubo)" in descricoes
+    assert "Perfil U 8 mm de cima (vidro fixo, preso no tubo)" in descricoes
     # a bandeira fica em cima do tubo: o vidro é mais baixo
     sem_tubo = calcular_estrutura(_sala())
     alto = max(p.altura for p in resultado.paineis if p.papel == "bandeira")
@@ -212,7 +212,7 @@ def test_ferragens_ligam_o_vidro_fixo_na_bandeira():
     assert all(y == resultado.altura_modulos for _, y in resultado.conectores)
     conector = [f for f in resultado.ferragens if f.ferragem == "conector_bandeira"]
     assert conector and conector[0].quantidade == esperado
-    assert "Perfil U de junção com a bandeira (vidro fixo)" not in _descricoes(resultado)
+    assert not any("junção com a bandeira" in d for d in _descricoes(resultado))
 
     sala.bandeira.ferragens_por_vidro = 4
     sala.bandeira.ferragem = "minha_ferragem"
@@ -371,7 +371,7 @@ def test_prancha_com_duas_estruturas():
         "ESTRUTURAS DO PROJETO",
         "TUBO 5 × 5",
         "A1",
-        "Conector de vidro (vidro fixo com bandeira)",
+        "Conector de vidro",
         "FERRAGENS DO PROJETO",
         "Entregar sexta.",
     ):

@@ -20,8 +20,9 @@ Para criar um modelo novo: escreva a função que calcula os vidros (veja
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from motor.composicao import MEDIDAS, ComposicaoModelo, ferragem, perfil
 from motor.erros import ErroDeCalculo
@@ -140,10 +141,12 @@ class Modelo:
         medidas: Mapping[str, int],
         ajustes: Mapping[str, int] | None = None,
         composicao: ComposicaoModelo | None = None,
+        espessura: int = 0,
     ) -> Composicao:
         """Calcula peças, perfis e ferragens para as medidas informadas.
 
         ``composicao``: os perfis e ferragens da empresa (sem ela, os do modelo).
+        ``espessura`` do vidro: no de 10 mm o perfil U é o de 10 mm (0 = não troca).
         """
         validas = self.validar_medidas(medidas)
         vidros = self.formula(validas, self.parametros_com_ajustes(ajustes))
@@ -158,6 +161,7 @@ class Modelo:
             medidas_de_referencia(validas, vidros),
             contagem_de_folhas(vidros.pecas),
         )
+        perfis = tuple(perfil_no_vidro(trecho, espessura) for trecho in perfis)
         return Composicao(vidros.pecas, perfis, ferragens, vidros.referencias)
 
     def medidas_disponiveis(self) -> list[str]:
@@ -222,6 +226,29 @@ def aplicar_composicao(
         if quantidade > 0:
             ferragens.append(UsoFerragem(linha.ferragem, quantidade))
     return tuple(perfis), tuple(ferragens)
+
+
+# Perfil U (o "PU"): chave -> a espessura do vidro que entra nele, em mm.
+PERFIS_U = {"perfil_u": 8, "perfil_u_10": 10}
+
+
+def perfil_u_do_vidro(chave: str, espessura: int) -> str:
+    """O vidro de 10 mm não entra no perfil U de 8 mm: nele vai o de 10 mm."""
+    return "perfil_u_10" if chave == "perfil_u" and espessura >= 10 else chave
+
+
+def descricao_do_perfil(descricao: str, chave: str) -> str:
+    """Põe a medida certa do perfil U: "Perfil U na base" -> "Perfil U 8 mm na base"."""
+    medida = PERFIS_U.get(chave)
+    if not medida:
+        return descricao
+    return re.sub(r"^Perfil U(?: \d+ mm)?(?= |$)", f"Perfil U {medida} mm", descricao)
+
+
+def perfil_no_vidro(trecho: TrechoPerfil, espessura: int) -> TrechoPerfil:
+    """O trecho com o perfil U que serve no vidro e a medida dele na descrição."""
+    chave = perfil_u_do_vidro(trecho.perfil, espessura)
+    return replace(trecho, perfil=chave, descricao=descricao_do_perfil(trecho.descricao, chave))
 
 
 # ---------------------------------------------------------------------------
@@ -404,6 +431,9 @@ _PORTA_CORRER = (
     perfil("transpasse", "Perfil de transpasse (encontro da fixa com a móvel)",
            "altura_folha_movel", 1, "folha_movel"),
 )  # fmt: skip
+# Onde a porta encosta para fechar vai o de 10 mm, mesmo com vidro de 8: sobra folga para a
+# folha entrar. Ele tampa o vão em cima e embaixo da fechadura.
+_PERFIL_FECHAMENTO = perfil("perfil_u_10", "Perfil U 10 mm onde a porta fecha", "altura")
 _FERRAGENS_PORTA_CORRER = (
     ferragem("roldana", 2, "folha_movel"),
     ferragem("fechadura_correr", 1),
@@ -495,7 +525,7 @@ _MODELOS: tuple[Modelo, ...] = (
         formula=_porta_correr(folhas_moveis=1),
         espessura_padrao=10,
         parametros=_PARAMETROS_PORTA_CORRER,
-        composicao=ComposicaoModelo(_PORTA_CORRER, _FERRAGENS_PORTA_CORRER),
+        composicao=ComposicaoModelo((*_PORTA_CORRER, _PERFIL_FECHAMENTO), _FERRAGENS_PORTA_CORRER),
     ),
     Modelo(
         chave="porta_correr_4f",

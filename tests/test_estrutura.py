@@ -250,6 +250,9 @@ def test_light_holder_tem_o_peso_embaixo():
     assert all("sem furos" in f.furacao for f in folhas)
     assert not resultado.modulos[0].peso_em_cima
     assert _verificacao(resultado, "Trilho de cima").situacao == OK
+    assert _verificacao(resultado, "Embaixo").situacao == OK  # colado com silicone PU
+    estrutura.fixar_baixo = "parafuso"
+    resultado = calcular_estrutura(estrutura)
     assert _fixacao(resultado, "Trilho de baixo (7 mm)").substrato.chave == "piso"
     # sem peso pendurado, o forro de gesso continua fraco para o empurrão
     estrutura.fixacao_cima = "forro"

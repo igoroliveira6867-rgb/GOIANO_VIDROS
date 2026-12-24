@@ -36,10 +36,19 @@ ESPESSURAS = (6, 8, 10, 12)
 CORTES_ALUMINIO = ("medidas", "barras")
 # Perfis: "auto" = o aplicativo põe (mais os arrastados); "manual" = só os arrastados.
 MODOS_ALUMINIO = ("auto", "manual")
-# Beiradas de uma peça (ou da bandeira) onde se arrasta um perfil.
-LADOS_PERFIL = ("cima", "baixo", "esquerda", "direita")
+# Ferragens: o mesmo.
+MODOS_FERRAGENS = ("auto", "manual")
+# Beiradas de uma peça (ou da bandeira) onde se arrasta um perfil. "entre" = no encontro
+# de dois vidros da peça (a mão amiga do Light Holder).
+LADOS_PERFIL = ("cima", "baixo", "esquerda", "direita", "entre")
+# De que beirada do vidro se mede a altura de uma ferragem.
+BASES_FERRAGEM = ("baixo", "cima")
+# Como o trilho (ou perfil) de baixo e os das laterais são presos: parafuso, só silicone
+# PU ou nada.
+FIXAR = ("parafuso", "pu", "nada")
 # Como a bandeira encontra as peças de baixo.
 JUNCOES_BANDEIRA = ("perfil_u", "ferragens", "tubo")
+PERFIL_TUBO = "tubo_50x50"  # o tubo 5 × 5 da junção
 
 
 def _agora() -> str:
@@ -80,18 +89,26 @@ class PerfilManual:
     """Perfil que a pessoa arrastou para uma beirada de uma peça ou da bandeira."""
 
     perfil: str  # chave do perfil (aba Preços)
-    lado: str = "cima"  # "cima", "baixo", "esquerda" ou "direita"
+    lado: str = "cima"  # "cima", "baixo", "esquerda", "direita" ou "entre" (dois vidros)
     ajuste_mm: int = 0  # somado ao comprimento da beirada (negativo = desconto)
+    encontro: int = 0  # "entre": 1 = entre o 1º e o 2º vidro, 2 = entre o 2º e o 3º...
 
     def para_dict(self) -> dict[str, Any]:
-        return {"perfil": self.perfil, "lado": self.lado, "ajuste_mm": self.ajuste_mm}
+        return {
+            "perfil": self.perfil,
+            "lado": self.lado,
+            "ajuste_mm": self.ajuste_mm,
+            "encontro": self.encontro,
+        }
 
     @classmethod
     def de_dict(cls, dados: dict[str, Any]) -> PerfilManual:
+        lado = _escolha(dados.get("lado"), LADOS_PERFIL, "cima")
         return cls(
             perfil=str(dados.get("perfil") or ""),
-            lado=_escolha(dados.get("lado"), LADOS_PERFIL, "cima"),
+            lado=lado,
             ajuste_mm=_inteiro(dados.get("ajuste_mm"), 0),
+            encontro=max(1, _inteiro(dados.get("encontro"), 1)) if lado == "entre" else 0,
         )
 
 
@@ -100,6 +117,59 @@ def _perfis_manuais(dados: Any) -> list[PerfilManual]:
         return []
     perfis = [PerfilManual.de_dict(d) for d in dados if isinstance(d, dict)]
     return [p for p in perfis if p.perfil]
+
+
+@dataclass
+class FerragemManual:
+    """Ferragem que a pessoa colocou num vidro (puxador, fechadura, conector...).
+
+    O lugar é medido nas beiradas do vidro, para ela ir junto quando a medida do vão
+    muda: um puxador a 60 mm da beirada direita continua a 60 mm dela.
+    """
+
+    ferragem: str  # chave da ferragem (aba Preços)
+    vidro: int = 1  # qual vidro da peça (ou da bandeira), da esquerda para a direita
+    lado: str = "esquerda"  # a beirada do vidro de onde sai a distância
+    distancia_mm: int = 60  # dessa beirada até o meio da ferragem
+    base: str = "baixo"  # a altura sai da beirada de baixo ou da de cima do vidro
+    altura_mm: int = 1000  # dessa beirada até o meio da ferragem
+
+    @property
+    def lugar(self) -> str:
+        """ "60 mm da direita e 1000 mm de baixo"; 0 mm = "na beirada de cima"."""
+        de_lado = (self.distancia_mm, f"da {self.lado}", f"na beirada {self.lado}")
+        de_base = (self.altura_mm, f"de {self.base}", f"na beirada de {self.base}")
+        medidas = [f"{mm} mm {de}" for mm, de, _ in (de_lado, de_base) if mm]
+        encostada = [beirada for mm, _, beirada in (de_lado, de_base) if not mm]
+        return ", ".join(filter(None, [" e ".join(medidas), *encostada]))
+
+    def para_dict(self) -> dict[str, Any]:
+        return {
+            "ferragem": self.ferragem,
+            "vidro": self.vidro,
+            "lado": self.lado,
+            "distancia_mm": self.distancia_mm,
+            "base": self.base,
+            "altura_mm": self.altura_mm,
+        }
+
+    @classmethod
+    def de_dict(cls, dados: dict[str, Any]) -> FerragemManual:
+        return cls(
+            ferragem=str(dados.get("ferragem") or ""),
+            vidro=max(1, _inteiro(dados.get("vidro"), 1)),
+            lado=_escolha(dados.get("lado"), LADOS, "esquerda"),
+            distancia_mm=max(0, _inteiro(dados.get("distancia_mm"), 60)),
+            base=_escolha(dados.get("base"), BASES_FERRAGEM, "baixo"),
+            altura_mm=max(0, _inteiro(dados.get("altura_mm"), 1000)),
+        )
+
+
+def _ferragens_manuais(dados: Any) -> list[FerragemManual]:
+    if not isinstance(dados, list):
+        return []
+    ferragens = [FerragemManual.de_dict(d) for d in dados if isinstance(d, dict)]
+    return [f for f in ferragens if f.ferragem]
 
 
 @dataclass
@@ -113,6 +183,8 @@ class Modulo:
     peso: str = "auto"  # folhas que correm: "cima" (penduradas), "baixo" ou "auto"
     transpasse: int | None = None  # mm entre folhas que correm; None = o do modelo
     perfis: list[PerfilManual] = field(default_factory=list)  # arrastados para as beiradas
+    ferragens: list[FerragemManual] = field(default_factory=list)  # arrastadas para os vidros
+    sem_ferragens: list[str] = field(default_factory=list)  # automáticas que a pessoa tirou
 
     @property
     def tipo_modulo(self):
@@ -135,6 +207,8 @@ class Modulo:
             "peso": self.peso,
             "transpasse": self.transpasse,
             "perfis": [perfil.para_dict() for perfil in self.perfis],
+            "ferragens": [ferragem.para_dict() for ferragem in self.ferragens],
+            "sem_ferragens": list(self.sem_ferragens),
         }
 
     @classmethod
@@ -150,6 +224,8 @@ class Modulo:
             peso=_escolha(dados.get("peso"), PESOS, "auto"),
             transpasse=_transpasse(dados.get("transpasse")),
             perfis=_perfis_manuais(dados.get("perfis")),
+            ferragens=_ferragens_manuais(dados.get("ferragens")),
+            sem_ferragens=[str(chave) for chave in dados.get("sem_ferragens") or [] if chave],
         )
 
 
@@ -163,6 +239,23 @@ class Bandeira:
     ferragem: str = "conector_bandeira"  # a ferragem da junção "ferragens"
     ferragens_por_vidro: int = 0  # em cada vidro fixo de baixo; 0 = automático
     perfis: list[PerfilManual] = field(default_factory=list)  # arrastados para as beiradas
+    ferragens: list[FerragemManual] = field(default_factory=list)  # arrastadas para os vidros
+
+    @property
+    def tubo_arrastado(self) -> bool:
+        """A pessoa pôs o tubo 5 × 5 embaixo da bandeira: ele é a junção."""
+        return any(p.perfil == PERFIL_TUBO and p.lado == "baixo" for p in self.perfis)
+
+    @property
+    def juncao_usada(self) -> str:
+        """A junção que vale na conta: o tubo arrastado manda mais que a escolhida."""
+        return "tubo" if self.tubo_arrastado else self.juncao
+
+    def trocar_juncao(self, juncao: str) -> None:
+        """Escolhe outra junção; o tubo arrastado sai, se não for a do tubo."""
+        self.juncao = juncao
+        if juncao != "tubo":
+            self.perfis = [p for p in self.perfis if (p.perfil, p.lado) != (PERFIL_TUBO, "baixo")]
 
     def para_dict(self) -> dict[str, Any]:
         return {
@@ -172,6 +265,7 @@ class Bandeira:
             "ferragem": self.ferragem,
             "ferragens_por_vidro": self.ferragens_por_vidro,
             "perfis": [perfil.para_dict() for perfil in self.perfis],
+            "ferragens": [ferragem.para_dict() for ferragem in self.ferragens],
         }
 
     @classmethod
@@ -183,6 +277,7 @@ class Bandeira:
             ferragem=str(dados.get("ferragem") or "conector_bandeira"),
             ferragens_por_vidro=max(0, _inteiro(dados.get("ferragens_por_vidro"), 0)),
             perfis=_perfis_manuais(dados.get("perfis")),
+            ferragens=_ferragens_manuais(dados.get("ferragens")),
         )
 
 
@@ -198,8 +293,11 @@ class Estrutura:
     cor_perfis: str = "Preto"
     fixacao_cima: str = "concreto"  # onde entram os parafusos de cima
     fixacao_lateral: str = "tijolo_macico"  # e os das laterais
+    fixar_baixo: str = "pu"  # embaixo: "parafuso", "pu" (só silicone PU) ou "nada"
+    fixar_laterais: str = "parafuso"  # nas laterais: o mesmo
     perfil_trilho: str = "kit"  # para o trilho preso só nas pontas
     aluminio: str = "auto"  # perfis: "auto" (o aplicativo põe) ou "manual" (só os arrastados)
+    modo_ferragens: str = "auto"  # ferragens: "auto" ou "manual" (só as arrastadas)
     bandeira: Bandeira | None = None
     modulos: list[Modulo] = field(default_factory=list)
     parametros: dict[str, float] = field(default_factory=dict)  # troca os padrões
@@ -216,8 +314,11 @@ class Estrutura:
             "cor_perfis": self.cor_perfis,
             "fixacao_cima": self.fixacao_cima,
             "fixacao_lateral": self.fixacao_lateral,
+            "fixar_baixo": self.fixar_baixo,
+            "fixar_laterais": self.fixar_laterais,
             "perfil_trilho": self.perfil_trilho,
             "aluminio": self.aluminio,
+            "modo_ferragens": self.modo_ferragens,
             "bandeira": self.bandeira.para_dict() if self.bandeira else None,
             "modulos": [modulo.para_dict() for modulo in self.modulos],
             "parametros": dict(self.parametros),
@@ -242,8 +343,12 @@ class Estrutura:
             cor_perfis=str(dados.get("cor_perfis") or padrao.cor_perfis),
             fixacao_cima=substrato("fixacao_cima", padrao.fixacao_cima),
             fixacao_lateral=substrato("fixacao_lateral", padrao.fixacao_lateral),
+            # Projetos salvos até a 0.5 não têm estas chaves: embaixo a empresa só usa cola.
+            fixar_baixo=_escolha(dados.get("fixar_baixo"), FIXAR, padrao.fixar_baixo),
+            fixar_laterais=_escolha(dados.get("fixar_laterais"), FIXAR, padrao.fixar_laterais),
             perfil_trilho=str(dados.get("perfil_trilho") or padrao.perfil_trilho),
             aluminio=_escolha(dados.get("aluminio"), MODOS_ALUMINIO, "auto"),
+            modo_ferragens=_escolha(dados.get("modo_ferragens"), MODOS_FERRAGENS, "auto"),
             bandeira=Bandeira.de_dict(bandeira) if isinstance(bandeira, dict) else None,
             modulos=[Modulo.de_dict(m) for m in dados.get("modulos") or [] if isinstance(m, dict)],
             parametros={

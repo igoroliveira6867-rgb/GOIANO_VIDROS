@@ -216,8 +216,10 @@ def test_projeto_com_corte_em_barras_tem_plano_e_sai_na_prancha():
 
 def test_plano_de_corte_junta_todas_as_estruturas_do_projeto():
     """As sobras de uma estrutura servem para a outra: o plano é do projeto todo."""
-    sala = Estrutura(nome="Sala", largura=3000, altura=2400, modulos=[Modulo("fixo")])
-    quarto = Estrutura(nome="Quarto", largura=2500, altura=2400, modulos=[Modulo("fixo")])
+    # Sala: 2 × 4000 e 2 × 2400 = 3 barras, com sobras de 2 m, 2 m e 1,2 m. Os 4 pedaços
+    # de 900 do quarto cabem nelas.
+    sala = Estrutura(nome="Sala", largura=4000, altura=2400, modulos=[Modulo("fixo", folhas=2)])
+    quarto = Estrutura(nome="Quarto", largura=900, altura=900, modulos=[Modulo("fixo")])
     projeto = Projeto(estruturas=[sala, quarto], corte_aluminio="barras", barra_mm=6000)
     juntos = calcular_projeto(projeto)
     separados = [

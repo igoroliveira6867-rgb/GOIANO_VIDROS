@@ -27,7 +27,8 @@ PERFIS: dict[str, str] = {
     "trilho_superior": "Trilho superior",
     "trilho_inferior": "Trilho inferior",
     "capa": "Capa do trilho",
-    "perfil_u": "Perfil U",
+    "perfil_u": "Perfil U 8 mm",
+    "perfil_u_10": "Perfil U 10 mm",
     "cadeirinha": "Cadeirinha",
     "mao_amiga": "Mão amiga",
     "transpasse": "Perfil de transpasse",
@@ -51,7 +52,8 @@ FERRAGENS: dict[str, str] = {
     "dobradica": "Dobradiça para vidro",
     "rodizio_lh": "Rodízio Light Holder",
     "guia_lh": "Guia superior Light Holder (holder)",
-    "conector_bandeira": "Conector de vidro (vidro fixo com bandeira)",
+    "conector_bandeira": "Conector de vidro",
+    "silicone_pu": "Silicone PU (tubo)",
 }
 
 
@@ -186,6 +188,10 @@ class TabelaPrecos:
         if antigo is not None:
             aluminio.setdefault("trilho_superior", dict(antigo))
             aluminio.setdefault("trilho_inferior", dict(antigo))
+        # Até a 0.5 havia um "Perfil U" só: o de 10 mm começa com o preço que a empresa
+        # tinha nele (melhor que o de exemplo).
+        if "perfil_u" in aluminio:
+            aluminio.setdefault("perfil_u_10", dict(aluminio["perfil_u"]))
         # Perfis e ferragens novos (de versões futuras do app) entram com o preço de exemplo.
         for perfil, precos in base.aluminio.items():
             aluminio.setdefault(perfil, dict(precos))
@@ -233,6 +239,7 @@ def tabela_exemplo() -> TabelaPrecos:
             "trilho_inferior": _cores(34, 41, 38, 40),
             "capa": _cores(12, 15, 14, 14),
             "perfil_u": _cores(14, 17, 16, 16),
+            "perfil_u_10": _cores(16, 19, 18, 18),
             "cadeirinha": _cores(22, 27, 25, 25),
             "mao_amiga": _cores(18, 22, 20, 21),
             "transpasse": _cores(20, 24, 22, 23),
@@ -254,6 +261,7 @@ def tabela_exemplo() -> TabelaPrecos:
             "rodizio_lh": _d(35),
             "guia_lh": _d(22),
             "conector_bandeira": _d(28),
+            "silicone_pu": _d(30),
         },
         mao_de_obra_m2=_d(60),
         mao_de_obra_minima=_d(80),

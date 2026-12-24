@@ -1,15 +1,12 @@
-"""As telas sem o Flutter: abrir, salvar, voltar e desfazer, com uma página de mentira."""
+"""As telas sem o Flutter: abrir, salvar, voltar e desfazer (a página é a do conftest)."""
 
 import asyncio
 from datetime import date
-from types import SimpleNamespace
 
 import flet as ft
-import pytest
 
 from aplicativo import atualizacao
 from aplicativo.app import AppGoiano
-from aplicativo.armazenamento import Armazenamento
 from aplicativo.atualizacao import NOVA, Busca
 from aplicativo.tela_agenda import EditorServico, TelaAgenda
 from aplicativo.tela_orcamentos import EditorOrcamento
@@ -17,38 +14,6 @@ from motor import Cliente, ItemOrcamento, Orcamento
 from motor.agenda import Servico, servico_do_orcamento
 
 HOJE = date.today()
-
-
-class PaginaDeMentira:
-    """O pedaço da página do Flet que as telas usam, sem abrir janela nenhuma."""
-
-    web = False
-    width, height = 412, 880
-
-    def __init__(self) -> None:
-        self.views = ["a tela das abas"]
-        self.appbar = ft.AppBar(title=ft.Text(""))
-        self.navigation_bar = SimpleNamespace(selected_index=0)
-        self.floating_action_button = None
-        self.janelinhas: list[ft.DialogControl] = []
-
-    def update(self, *controles) -> None:
-        pass
-
-    def show_dialog(self, janelinha: ft.DialogControl) -> None:
-        async def tirar_da_lista(e) -> None:
-            pass
-
-        janelinha.open = True
-        janelinha.on_dismiss = tirar_da_lista  # o Flet põe a função dele aqui
-        self.janelinhas.append(janelinha)
-
-
-@pytest.fixture
-def app(tmp_path, monkeypatch) -> AppGoiano:
-    for servico_do_celular in ("Share", "UrlLauncher", "Clipboard", "FilePicker"):
-        monkeypatch.setattr(ft, servico_do_celular, object)  # só funcionam com o app aberto
-    return AppGoiano(PaginaDeMentira(), Armazenamento(tmp_path))
 
 
 def da_frente(app: AppGoiano):

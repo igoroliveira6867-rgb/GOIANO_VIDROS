@@ -263,7 +263,7 @@ class EditorComposicao:
                 "O que este modelo leva de alumínio e de ferragem. Vale para os orçamentos "
                 "e para os projetos. Cada perfil tem o comprimento de uma medida (ex.: "
                 "largura do vão) mais o que você somar, e a quantidade pode ser no total "
-                "ou por folha."
+                "ou por folha. Com vidro de 10 mm, o perfil U de 8 vira o de 10 sozinho."
             ),
             cartao(
                 self.coluna_perfis,

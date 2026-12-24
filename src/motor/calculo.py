@@ -166,6 +166,7 @@ def calcular_item(item: ItemOrcamento, tabela: TabelaPrecos, regras: Regras) -> 
             item.medidas,
             regras.ajustes_do_modelo(modelo.chave),
             regras.composicao_do_modelo(modelo.chave),
+            item.espessura,
         )
         aluminio_mm = {}
         for trecho in composicao.perfis:
