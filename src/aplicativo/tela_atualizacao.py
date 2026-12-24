@@ -38,7 +38,8 @@ class Atualizador:
         if atualizacao.pode_instalar_sozinho():
             explicacao = (
                 "Procura a versão mais nova no GitHub. Se houver, o aplicativo baixa, "
-                "fecha, instala e abre de novo sozinho. Os orçamentos e preços continuam."
+                "fecha, instala e abre de novo sozinho. Os orçamentos, a agenda e os preços "
+                "continuam."
             )
         else:
             explicacao = "Procura a versão mais nova no GitHub e abre a página para baixar."
@@ -102,6 +103,7 @@ class Atualizador:
                 action="Ver",
                 on_action=lambda e: self.mostrar_nova(busca),
                 duration=10000,
+                persist=False,  # some sozinho; o ícone amarelo continua na barra de cima
             )
         )
         self.app.page.update()
@@ -139,7 +141,7 @@ class Atualizador:
             conteudo.append(
                 texto_ajuda(
                     "O aplicativo vai baixar a versão nova (uns 30 MB), fechar, instalar "
-                    "e abrir de novo sozinho. Os orçamentos e preços continuam."
+                    "e abrir de novo sozinho. Os orçamentos, a agenda e os preços continuam."
                 )
             )
             acoes.append(

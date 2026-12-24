@@ -666,7 +666,7 @@ class EditorOrcamento:
                         "Marcar na agenda", icon=ft.Icons.EVENT, on_click=self._marcar_na_agenda
                     ),
                 ]
-        elif not servicos:
+        elif self.orc.situacao == SITUACOES[0] and not servicos:
             controles.append(texto_ajuda("Quando aprovar, o serviço vai para a agenda."))
         self.agenda.controls = controles
 

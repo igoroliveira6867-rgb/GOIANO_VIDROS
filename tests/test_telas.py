@@ -7,8 +7,10 @@ from types import SimpleNamespace
 import flet as ft
 import pytest
 
+from aplicativo import atualizacao
 from aplicativo.app import AppGoiano
 from aplicativo.armazenamento import Armazenamento
+from aplicativo.atualizacao import NOVA, Busca
 from aplicativo.tela_agenda import EditorServico, TelaAgenda
 from aplicativo.tela_orcamentos import EditorOrcamento
 from motor import Cliente, ItemOrcamento, Orcamento
@@ -74,6 +76,20 @@ def test_todas_as_abas_montam(app):
     agenda.modo.selected = ["fases"]
     agenda.construir()
     assert agenda.filtro.options[0].text == "Em andamento (2)"
+
+
+def test_aviso_de_versao_nova_some_sozinho_e_o_icone_fica(app, monkeypatch):
+    async def sem_esperar(segundos: float) -> None:
+        pass
+
+    monkeypatch.setattr(asyncio, "sleep", sem_esperar)
+    monkeypatch.setattr(atualizacao, "procurar", lambda: Busca(NOVA, versao="9.9.9"))
+    asyncio.run(app.atualizador.procurar_ao_abrir())
+    aviso = app.page.janelinhas[-1]
+    assert ultimo_aviso(app) == "Versão nova 9.9.9 disponível."
+    # Com botão, o aviso do Flet só some sozinho se pedir (senão cobre o fim da tela).
+    assert (aviso.action, aviso.persist) == ("Ver", False)
+    assert app.page.appbar.actions[0].tooltip == "Versão 9.9.9 disponível"
 
 
 # ---------------------------------------------------------------------------
