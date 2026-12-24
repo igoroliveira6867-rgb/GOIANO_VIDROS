@@ -18,12 +18,13 @@ barra: o plano de corte junta os pedaços de todas as estruturas).
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from motor.estrutura.tipos import SUBSTRATOS, TIPOS_MODULO
+from motor.estrutura.tipos import SUBSTRATOS, TIPOS_MODULO, parametro_no_limite
 
 LADOS = ("esquerda", "direita")
 ABERTURAS_LIGHT_HOLDER = ("esquerda", "direita", "centro")
@@ -352,9 +353,9 @@ class Estrutura:
             bandeira=Bandeira.de_dict(bandeira) if isinstance(bandeira, dict) else None,
             modulos=[Modulo.de_dict(m) for m in dados.get("modulos") or [] if isinstance(m, dict)],
             parametros={
-                str(chave): float(valor)
+                str(chave): parametro_no_limite(str(chave), float(valor))
                 for chave, valor in (dados.get("parametros") or {}).items()
-                if isinstance(valor, (int, float))
+                if isinstance(valor, (int, float)) and math.isfinite(valor)
             },
         )
 

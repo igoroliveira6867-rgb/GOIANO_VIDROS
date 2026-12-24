@@ -104,7 +104,7 @@ Como o app monta a estrutura e conta os parafusos (`src/motor/estrutura`).
 
 Um **projeto** é a obra (cliente, local, observações) e tem uma ou mais **estruturas**: cada vão da obra (a sala, a cozinha, o box...), escolhido nas abas em cima do desenho. Cada estrutura tem o vão, o vidro, as paredes e as peças dela; o plano de corte do alumínio e o orçamento são do projeto todo. Os projetos salvos antes desta versão (uma estrutura só) abrem como um projeto com a "Estrutura 1".
 
-> ⚠️ Os números desta seção são **valores de referência** para uma conferência rápida na vidraçaria, **não um cálculo de engenheiro**. Confira sempre o catálogo do kit, da bucha e do perfil. Todos podem ser trocados em cada projeto, em **Parâmetros do cálculo**.
+> ⚠️ Os números desta seção são **valores de referência** para uma conferência rápida na vidraçaria, **não um cálculo de engenheiro**. Confira sempre o catálogo do kit, da bucha e do perfil. Todos podem ser trocados em cada projeto, em **Parâmetros do cálculo** (cada um tem um limite: um número digitado errado, como 0,4 ou 40 num espaçamento em milímetros, é recusado com um aviso).
 
 ### 6.1 Medidas e vidros
 

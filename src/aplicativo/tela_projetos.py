@@ -65,6 +65,7 @@ from motor.agenda import Servico
 from motor.estrutura import (
     ESPESSURAS,
     FIXAR,
+    LIMITES_PARAMETROS,
     NAO_PASSA,
     OK,
     PERFIS_TRILHO,
@@ -193,6 +194,11 @@ def _inteiro_com_sinal(texto: str | None) -> int | None:
     if numero_lido is None:
         return None
     return -numero_lido if negativo else numero_lido
+
+
+def _curto(valor: float) -> str:
+    """Para um campo: até duas casas e sem o ponto de milhar, que seria lido como decimal."""
+    return numero(valor, 2).replace(".", "").rstrip("0").rstrip(",")
 
 
 def _opcoes(itens: dict[str, str]) -> list[ft.DropdownOption]:
@@ -867,7 +873,7 @@ class EditorProjeto:
         padroes = Parametros()
         for chave, (rotulo, unidade) in ROTULOS_PARAMETROS.items():
             valor = self.e.parametros.get(chave, getattr(padroes, chave))
-            campo = campo_decimal(rotulo, numero(valor, 2).rstrip("0").rstrip(","), sufixo=unidade)
+            campo = campo_decimal(rotulo, _curto(valor), sufixo=unidade)
             campo.on_blur = campo.on_submit = lambda ev, c=chave: self._mudar_parametro(c)
             self.campos_parametros[chave] = campo
         self.parametros_visiveis = ft.Column(
@@ -1067,8 +1073,7 @@ class EditorProjeto:
         self.titulo.value = projeto.nome
         padroes = Parametros()
         for chave, campo in self.campos_parametros.items():
-            valor = e.parametros.get(chave, getattr(padroes, chave))
-            campo.value = numero(valor, 2).rstrip("0").rstrip(",")
+            campo.value = _curto(e.parametros.get(chave, getattr(padroes, chave)))
 
     # ---- mudanças -----------------------------------------------------------------
     def _mudar(self, acao: Callable[[], None], selecionar: int | None | str = "manter") -> None:
@@ -1282,13 +1287,20 @@ class EditorProjeto:
     def _mudar_parametro(self, chave: str) -> None:
         campo = self.campos_parametros[chave]
         padrao = getattr(Parametros(), chave)
+        texto = (campo.value or "").strip()
         try:
-            valor = float(ler_numero(campo.value or ""))
+            valor = float(ler_numero(texto))
         except ValueError:
             valor = None
         atual = self.e.parametros.get(chave, padrao)
-        if valor is None or valor <= 0:
-            campo.value = numero(atual, 2).rstrip("0").rstrip(",")
+        minimo, maximo = LIMITES_PARAMETROS[chave]
+        if valor is None or not minimo <= valor <= maximo:
+            campo.value = _curto(atual)
+            if texto:
+                rotulo, unidade = ROTULOS_PARAMETROS[chave]
+                self.app.avisar(
+                    f"{rotulo}: use de {_curto(minimo)} a {_curto(maximo)} {unidade}.", erro=True
+                )
             return
         if valor == atual:
             return
@@ -2435,7 +2447,7 @@ class EditorProjeto:
             controles.append(ft.Text(rp.erro_aluminio, color=COR_ERRO, size=12))
         elif rp and rp.planos_de_corte:
             barras = sum(len(plano.barras) for plano in rp.planos_de_corte)
-            metros = numero(self.projeto.barra_mm / 1000, 2).rstrip("0").rstrip(",")
+            metros = _curto(self.projeto.barra_mm / 1000)
             todas = " (todas as estruturas)" if len(self.projeto.estruturas) > 1 else ""
             controles.append(
                 ft.Text(
@@ -2601,7 +2613,7 @@ class EditorProjeto:
         if not self._conferir_projeto():
             return
         projeto = self.projeto
-        metros = numero(projeto.barra_mm / 1000, 2).rstrip("0").rstrip(",")
+        metros = _curto(projeto.barra_mm / 1000)
         escolha = ft.RadioGroup(
             value="barra" if projeto.corte_aluminio == "barras" else "kit",
             content=ft.Column(

@@ -9,8 +9,10 @@ import pytest
 from motor import ErroDeCalculo
 from motor.estrutura import (
     ATENCAO,
+    LIMITES_PARAMETROS,
     NAO_PASSA,
     OK,
+    ROTULOS_PARAMETROS,
     TIPOS_MODULO,
     Bandeira,
     Estrutura,
@@ -178,6 +180,32 @@ def test_projeto_antigo_ou_estragado_abre_com_padroes():
     assert estrutura.parametros == {}
 
 
+def test_parametro_absurdo_no_arquivo_volta_para_o_limite():
+    """0,4 mm entre parafusos dava divisão por zero, e um fator enorme travava a tela."""
+    estrutura = Estrutura(largura=3000, altura=2400, modulos=[Modulo("correr_4f")])
+    dados = estrutura.para_dict()
+    dados["parametros"] = {
+        "espacamento_cima": 0.4,
+        "fator_seguranca": 1e12,
+        "pressao_kgf_m2": float("nan"),
+        "de_uma_versao_futura": 0.5,
+    }
+    aberta = Estrutura.de_dict(dados)
+    assert aberta.parametros == {
+        "espacamento_cima": 100,
+        "fator_seguranca": 10,
+        "de_uma_versao_futura": 0.5,
+    }
+    estrutura.parametros = dados["parametros"]  # sem passar pelo arquivo dá no mesmo
+    for e in (aberta, estrutura):
+        p = calcular_estrutura(e).parametros
+        assert (p.espacamento_cima, p.fator_seguranca, p.pressao_kgf_m2) == (100, 10, 30)
+    # medida em mm é inteira; o resto guarda a vírgula
+    estrutura.parametros = {"espacamento_cima": 350.9, "pu_metros_por_tubo": 7.5}
+    p = calcular_estrutura(estrutura).parametros
+    assert (p.espacamento_cima, p.pu_metros_por_tubo) == (350, 7.5)
+
+
 def test_copiar_muda_id_e_nome():
     original = Estrutura(nome="Box")
     copia = original.copiar()
@@ -299,6 +327,32 @@ def test_qualquer_combinacao_calcula_ou_explica():
         assert all(p.comprimento > 0 and p.quantidade > 0 for p in r.perfis)
         assert all(v.largura > 0 and v.altura > 0 for v in r.paineis)
     assert calculadas > 150
+
+
+def test_peca_larga_demais_e_recusada_na_hora():
+    lh = Modulo("light_holder", largura=99_999_999)
+    with pytest.raises(ErroDeCalculo, match="Peça 1: a largura vai até 20000 mm"):
+        calcular_estrutura(Estrutura(largura=3000, altura=2400, modulos=[lh]))
+
+
+def test_parametros_nos_limites_ainda_calculam():
+    """O menor e o maior valor que o aplicativo aceita em cada parâmetro."""
+    assert LIMITES_PARAMETROS.keys() == ROTULOS_PARAMETROS.keys()
+    pecas = [
+        ([Modulo("correr_4f"), Modulo("fixo")], None),
+        ([Modulo("correr_2f", largura=620), Modulo("pivotante")], Bandeira(400)),
+        ([Modulo("light_holder", folhas=2, peso="cima")], Bandeira(400, juncao="tubo")),
+        ([Modulo("correr_4f", apoio="pontas")], None),
+    ]
+    for chave, limites in LIMITES_PARAMETROS.items():
+        for valor in limites:
+            for modulos, bandeira in pecas:
+                estrutura = Estrutura(largura=2600, altura=2600, modulos=modulos, bandeira=bandeira)
+                estrutura.fixar_baixo = "parafuso"
+                estrutura.parametros[chave] = valor
+                r = calcular_estrutura(estrutura)
+                assert getattr(r.parametros, chave) == valor
+                assert 0 < r.parafusos_total < 3000, (chave, valor)
 
 
 def test_vidro_mais_pesado_nunca_pede_menos_parafusos():

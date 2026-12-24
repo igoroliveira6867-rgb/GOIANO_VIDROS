@@ -773,6 +773,10 @@ class _Calculo:
         if e.espessura <= 0:
             raise ErroDeCalculo("Escolha a espessura do vidro.")
         for indice, modulo in enumerate(e.modulos):
+            if (modulo.largura or 0) > LARGURA_MAXIMA_VAO:
+                raise ErroDeCalculo(
+                    f"Peça {indice + 1}: a largura vai até {LARGURA_MAXIMA_VAO} mm."
+                )
             if modulo.transpasse is not None and not 0 <= modulo.transpasse <= 500:
                 raise ErroDeCalculo(f"Peça {indice + 1}: o transpasse vai de 0 a 500 mm.")
         if e.bandeira:
@@ -1595,6 +1599,7 @@ class _Calculo:
     ) -> None:
         """Trilho parafusado em cima: no teto/verga ou no tubo da bandeira."""
         p, substrato = self.p, substrato or self.cima
+        borda = min(p.borda_trilho, m.largura // 4)  # sempre cabem dois parafusos
         capacidade = self._capacidade(substrato)
         folhas = self.folhas_moveis.get(m.indice, [])
         paineis = self.r.paineis_do_modulo(m.indice)
@@ -1605,18 +1610,18 @@ class _Calculo:
         q_horizontal = p.pressao_kgf_m2 / 1_000_000 * altura_folhas / 2  # kgf por mm de trilho
 
         def forcas(n: int) -> tuple[tuple[int, ...], float, float, float]:
-            posicoes = _posicoes_com_quantidade(m.largura, n, p.borda_trilho)
+            posicoes = _posicoes_com_quantidade(m.largura, n, borda)
             passo = (posicoes[-1] - posicoes[0]) / (n - 1)
             vertical = max(reacoes_nos_parafusos(posicoes, grupos, q_trilho, m.largura))
-            horizontal = q_horizontal * max(passo, passo / 2 + p.borda_trilho)
+            horizontal = q_horizontal * max(passo, passo / 2 + borda)
             return posicoes, passo, vertical, horizontal
 
-        n_minimo, _, _ = distribuir_parafusos(m.largura, p.espacamento_cima, p.borda_trilho)
+        n_minimo, _, _ = distribuir_parafusos(m.largura, p.espacamento_cima, borda)
         n = n_minimo
         posicoes, passo, vertical, horizontal = forcas(n)
         anterior = None
         while p.fator_seguranca * math.hypot(vertical, horizontal) > capacidade:
-            if (m.largura - 2 * p.borda_trilho) / n < p.espacamento_minimo:
+            if (m.largura - 2 * borda) / n < p.espacamento_minimo:
                 break
             anterior = (n, vertical, horizontal)
             n += 1
@@ -1678,7 +1683,7 @@ class _Calculo:
                 substrato,
                 n,
                 round(passo),
-                p.borda_trilho,
+                borda,
                 m.x,
                 m.altura,
                 m.largura,

@@ -11,6 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 CENTAVO = Decimal("0.01")
 ZERO = Decimal("0")
 CEM = Decimal("100")
+MAIOR_NUMERO = Decimal(1_000_000_000)  # acima disso é dedo preso no teclado
 
 Numero = Decimal | int | float | str
 
@@ -37,6 +38,8 @@ def ler_numero(texto: str) -> Decimal:
         raise ValueError(f"Número inválido: {texto.strip()!r}.") from None
     if not numero.is_finite():
         raise ValueError(f"Número inválido: {texto.strip()!r}.")
+    if abs(numero) >= MAIOR_NUMERO:
+        raise ValueError("Número grande demais.")
     return numero
 
 

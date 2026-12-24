@@ -1,5 +1,6 @@
 """A tela de montar projetos sem o Flutter: arrastar, deslizar, janelinhas e desfazer."""
 
+import time
 from collections.abc import Iterator
 from types import SimpleNamespace
 
@@ -339,6 +340,51 @@ def test_escolher_como_prender_embaixo_e_nas_laterais(app, abrir):
         "Lateral esquerda",
         "Lateral direita",
     }
+
+
+def test_parametro_digitado_errado_avisa_e_fica_como_estava(app, abrir):
+    editor = abrir(Modulo("correr_4f"))
+    campo = editor.campos_parametros["espacamento_cima"]
+    parafusos = editor.resultado.parafusos_total
+    for errado in ("0,4", "40", "99999999", "quarenta"):  # 40 cm digitado em metros, em cm...
+        campo.value = errado
+        campo.on_blur(None)
+        assert aviso(app) == "Espaçamento máximo dos parafusos de cima: use de 100 a 2000 mm."
+        assert (campo.value, editor.e.parametros) == ("400", {})
+    campo.value = "1000"
+    campo.on_blur(None)
+    assert editor.resultado.parafusos_total < parafusos
+    # sair do campo sem mexer não muda nada ("1.000" seria lido como 1)
+    editor._atualizar_campos()
+    campo.on_blur(None)
+    assert (campo.value, editor.e.parametros) == ("1000", {"espacamento_cima": 1000})
+    assert salvo(app).parametros == {"espacamento_cima": 1000}
+
+
+@pytest.mark.parametrize("escolhida", [0, 1, -1])
+def test_numero_estranho_em_qualquer_campo_nao_quebra_a_tela(app, abrir, escolhida):
+    """Zero a mais, vírgula no lugar errado, letra: nenhum campo pode parar ou demorar."""
+    editor = abrir(
+        Modulo("light_holder", folhas=2, peso="cima"), Modulo("fixo"), bandeira=Bandeira(400)
+    )
+    editor.selecionar(escolhida)
+
+    def campos() -> list[ft.TextField]:
+        return [c for c in dentro_de(editor.corpo, ft.TextField) if not c.read_only]
+
+    assert len(campos()) > 20
+    comeco = time.perf_counter()
+    for n in range(len(campos())):
+        for texto in ("0,4", "99999999", "x"):
+            campo = campos()[n]
+            certo = campo.value
+            for valor in (texto, certo):
+                campo.value = valor
+                for ao_mudar in (campo.on_change, campo.on_submit or campo.on_blur):
+                    if ao_mudar:
+                        ao_mudar(SimpleNamespace(control=campo, data=valor))
+    assert time.perf_counter() - comeco < 20  # leva 2 s; um número que trava leva muito mais
+    assert editor.resultado is not None
 
 
 def test_trocar_as_pecas_de_lugar(app, abrir):

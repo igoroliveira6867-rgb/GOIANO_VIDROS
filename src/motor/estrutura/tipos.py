@@ -8,6 +8,7 @@ trocados no projeto (parâmetros) sem mexer no código.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, fields
 
 from motor.modelos import CATALOGO, Parametro
@@ -161,11 +162,10 @@ class Parametros:
         for campo in fields(cls):
             if ajustes and campo.name in ajustes:
                 try:
-                    valor = float(ajustes[campo.name])
+                    valor = parametro_no_limite(campo.name, float(ajustes[campo.name]))
                 except (TypeError, ValueError):
                     continue
-                padrao = getattr(cls, campo.name)
-                valores[campo.name] = int(valor) if isinstance(padrao, int) else valor
+                valores[campo.name] = int(valor) if campo.type == "int" else valor
         return cls(**valores)
 
 
@@ -187,6 +187,35 @@ ROTULOS_PARAMETROS: dict[str, tuple[str, str]] = {
     "pu_metros_por_tubo": ("Metros de cordão por tubo de silicone PU", "m"),
     "atrito": ("Perfil solto no piso: atrito", "× o peso"),
 }
+
+# Fora disto o número foi digitado errado (0,4 ou 40 num espaçamento em mm, por exemplo) e a
+# conta sairia sem sentido, ou nem sairia.
+LIMITES_PARAMETROS: dict[str, tuple[float, float]] = {
+    "fator_seguranca": (1, 10),
+    "espacamento_cima": (100, 2000),
+    "espacamento_lateral": (100, 2000),
+    "espacamento_piso": (100, 2000),
+    "borda_trilho": (10, 500),
+    "pressao_kgf_m2": (1, 1000),
+    "distancia_roldana": (10, 1000),
+    "capacidade_roldanas_kg": (1, 5000),
+    "capacidade_light_holder_kg": (1, 5000),
+    "capacidade_pivo_kg": (1, 5000),
+    "distancia_pivo": (10, 500),
+    "pu_cordao": (1, 100),
+    "pu_empurrao_kgf_cm2": (0.01, 50),
+    "pu_peso_kgf_cm2": (0.01, 10),
+    "pu_metros_por_tubo": (0.5, 100),
+    "atrito": (0.01, 1),
+}
+
+
+def parametro_no_limite(chave: str, valor: float) -> float:
+    """O valor, trazido para dentro do limite. ``ValueError`` se não for um número."""
+    if not math.isfinite(valor):
+        raise ValueError(f"{chave}: {valor}")
+    minimo, maximo = LIMITES_PARAMETROS.get(chave, (-math.inf, math.inf))
+    return min(max(valor, minimo), maximo)
 
 
 # ---------------------------------------------------------------------------

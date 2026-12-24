@@ -76,6 +76,7 @@ from motor.estrutura.projeto import (
     Projeto,
 )
 from motor.estrutura.tipos import (
+    LIMITES_PARAMETROS,
     PERFIS_TRILHO,
     ROTULOS_PARAMETROS,
     SUBSTRATOS,
@@ -96,6 +97,7 @@ __all__ = [
     "LADOS",
     "LADOS_PERFIL",
     "MODOS_ALUMINIO",
+    "LIMITES_PARAMETROS",
     "MODOS_FERRAGENS",
     "NAO_PASSA",
     "NOMES_FIXAR",

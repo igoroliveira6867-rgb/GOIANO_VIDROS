@@ -29,7 +29,7 @@ def test_ler_numero_aceita_formatos_brasileiros(texto, esperado):
     assert ler_numero(texto) == Decimal(esperado)
 
 
-@pytest.mark.parametrize("texto", ["", "abc", "1,2,3", "NaN"])
+@pytest.mark.parametrize("texto", ["", "abc", "1,2,3", "NaN", "1" * 40, "-1e30"])
 def test_ler_numero_recusa_texto_invalido(texto):
     with pytest.raises(ValueError):
         ler_numero(texto)
