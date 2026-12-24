@@ -1,5 +1,6 @@
 """O aplicativo de verdade com uma página de mentira, para testar as telas sem o Flutter."""
 
+from collections.abc import Iterator
 from types import SimpleNamespace
 
 import flet as ft
@@ -7,6 +8,16 @@ import pytest
 
 from aplicativo.app import AppGoiano
 from aplicativo.armazenamento import Armazenamento
+
+
+def dentro_de(controle: ft.Control, tipo: type) -> Iterator:
+    """Os controles de um tipo, de cima para baixo."""
+    if isinstance(controle, tipo):
+        yield controle
+    filhos = [*(getattr(controle, "controls", None) or []), getattr(controle, "content", None)]
+    for filho in filhos:
+        if isinstance(filho, ft.Control):
+            yield from dentro_de(filho, tipo)
 
 
 class PaginaDeMentira:

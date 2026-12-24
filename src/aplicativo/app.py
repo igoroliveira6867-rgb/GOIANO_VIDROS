@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ PLATAFORMAS_DE_COMPUTADOR = (
     ft.PagePlatform.MACOS,
     ft.PagePlatform.LINUX,
 )
+TOQUE_DUPLO = 0.4  # segundos entre os dois toques, no máximo
 
 
 class AppGoiano:
@@ -58,6 +60,7 @@ class AppGoiano:
         self._abertas: list[tuple[Callable[[], None] | None, Any]] = []
         self.conteudo = ft.Container(expand=True)
         self._letra_das_abas = 0.0
+        self._ultimo_toque = float("-inf")  # em um botão de ``um_toque``
 
     # ---- início e navegação -------------------------------------------------
     def iniciar(self) -> None:
@@ -288,7 +291,16 @@ class AppGoiano:
 
         Depois de um toque, o Flet só atualiza a tela sozinho se nada foi atualizado no
         meio, e abrir uma janelinha conta: sem isto, o que mudou na tela não aparecia.
+
+        Cuida também do toque duplo. Se o segundo chega ao botão, a janelinha já fechou e ele
+        não faz mais nada ("Pôr" colocava duas ferragens). Se cai no fundo escuro, que ainda
+        está sumindo, o Flet entendia "voltar" e saía da tela de baixo: por isso ``modal``
+        (só os botões e o voltar do Android fecham).
         """
+        if hasattr(dialogo, "modal"):  # os avisos não têm
+            dialogo.modal = True
+        for botao in getattr(dialogo, "actions", ()):
+            botao.on_click = _com_ela_aberta(dialogo, botao.on_click)
         self.page.update()
         self.page.show_dialog(dialogo)
 
@@ -302,7 +314,7 @@ class AppGoiano:
         (``page.pop_dialog`` fecha a última que abriu, que pode ser um aviso, e não esta.)
         """
         if not dialogo.open:
-            return  # toque duplo no botão
+            return
         if depois is not None:
             ao_sumir = dialogo.on_dismiss  # do Flet: tira a janelinha da lista dele
 
@@ -314,6 +326,19 @@ class AppGoiano:
             dialogo.on_dismiss = sumiu
         dialogo.open = False
         self.page.update()
+
+    def um_toque(self, ao_tocar: Callable[[Any], None]) -> Callable[[Any], None]:
+        """Para o botão que tira uma linha da lista ou passa de fase: toque duplo vale por um.
+
+        Quando chega o segundo toque, a linha de baixo (ou a outra fase) já está no lugar.
+        """
+
+        def tocar(e) -> None:
+            if time.monotonic() - self._ultimo_toque > TOQUE_DUPLO:
+                ao_tocar(e)
+                self._ultimo_toque = time.monotonic()
+
+        return tocar
 
     def avisar(
         self, mensagem: str, erro: bool = False, desfazer: Callable[[], None] | None = None
@@ -346,6 +371,12 @@ class AppGoiano:
             await self.servico_links.launch_url(url)
         except Exception:
             self.avisar("Não foi possível abrir o WhatsApp.", erro=True)
+
+
+def _com_ela_aberta(
+    janelinha: ft.DialogControl, ao_tocar: Callable[[Any], Any]
+) -> Callable[[Any], Any]:
+    return lambda e: ao_tocar(e) if janelinha.open else None
 
 
 def main(page: ft.Page) -> None:

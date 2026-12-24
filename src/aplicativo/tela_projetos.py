@@ -391,23 +391,20 @@ class TelaProjetos:
 
     def _confirmar_exclusao(self, projeto: Projeto) -> None:
         def excluir(e) -> None:
-            self.app.page.pop_dialog()
             self.app.dados.excluir_projeto(projeto.id)
             self._preencher()
             self.app.avisar("Projeto excluído.")
+            self.app.fechar_dialogo(dialogo)
 
-        self.app.page.show_dialog(
-            ft.AlertDialog(
-                title="Excluir projeto?",
-                content=ft.Text(f"“{projeto.nome}” será apagado. Isso não pode ser desfeito."),
-                actions=[
-                    ft.TextButton("Cancelar", on_click=lambda e: self.app.page.pop_dialog()),
-                    ft.TextButton(
-                        "Excluir", on_click=excluir, style=ft.ButtonStyle(color=COR_ERRO)
-                    ),
-                ],
-            )
+        dialogo = ft.AlertDialog(
+            title="Excluir projeto?",
+            content=ft.Text(f"“{projeto.nome}” será apagado. Isso não pode ser desfeito."),
+            actions=[
+                ft.TextButton("Cancelar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
+                ft.TextButton("Excluir", on_click=excluir, style=ft.ButtonStyle(color=COR_ERRO)),
+            ],
         )
+        self.app.abrir_dialogo(dialogo)
 
 
 # ---------------------------------------------------------------------------
@@ -1255,8 +1252,6 @@ class EditorProjeto:
             return
 
         def excluir(ev=None) -> None:
-            self.page.pop_dialog()
-
             def aplicar() -> None:
                 del self.projeto.estruturas[self.indice]
                 self.indice = max(0, self.indice - 1)
@@ -1264,19 +1259,17 @@ class EditorProjeto:
             self._mudar(aplicar, None)
             self._atualizar_campos()
             self.app.avisar("Estrutura excluída (dá para desfazer).")
+            self.app.fechar_dialogo(dialogo)
 
-        self.page.show_dialog(
-            ft.AlertDialog(
-                title="Excluir estrutura?",
-                content=ft.Text(f"“{self.e.nome}” sai do projeto."),
-                actions=[
-                    ft.TextButton("Cancelar", on_click=lambda ev: self.page.pop_dialog()),
-                    ft.TextButton(
-                        "Excluir", on_click=excluir, style=ft.ButtonStyle(color=COR_ERRO)
-                    ),
-                ],
-            )
+        dialogo = ft.AlertDialog(
+            title="Excluir estrutura?",
+            content=ft.Text(f"“{self.e.nome}” sai do projeto."),
+            actions=[
+                ft.TextButton("Cancelar", on_click=lambda ev: self.app.fechar_dialogo(dialogo)),
+                ft.TextButton("Excluir", on_click=excluir, style=ft.ButtonStyle(color=COR_ERRO)),
+            ],
         )
+        self.app.abrir_dialogo(dialogo)
 
     def _mudar_vao(self, largura: int | None = None, altura: int | None = None) -> None:
         if largura is not None and largura != self.e.largura:
@@ -1843,8 +1836,8 @@ class EditorProjeto:
     def _por_de_volta(self, alvo: int, chave: str) -> None:
         self._mudar(lambda: self.e.modulos[alvo].sem_ferragens.remove(chave), alvo)
 
-    @staticmethod
     def _linha_colocada(
+        self,
         etiqueta: str,
         cor: str,
         nome: str,
@@ -1882,7 +1875,7 @@ class EditorProjeto:
                     icone,
                     tooltip=dica,
                     icon_color=COR_ERRO if icone == ft.Icons.DELETE_OUTLINE else None,
-                    on_click=ao_tocar,
+                    on_click=self.app.um_toque(ao_tocar),
                 ),
             ],
             spacing=0,
@@ -2523,20 +2516,19 @@ class EditorProjeto:
         )
 
     def _mostrar_conta(self, verificacao) -> None:
-        self.page.show_dialog(
-            ft.AlertDialog(
-                title=ft.Text(verificacao.titulo, size=16),
-                content=ft.Column(
-                    [ft.Text(verificacao.resumo, weight=ft.FontWeight.BOLD)]
-                    + [ft.Text(f"• {linha}", size=13) for linha in verificacao.linhas],
-                    tight=True,
-                    spacing=6,
-                    width=520,
-                    scroll=ft.ScrollMode.AUTO,
-                ),
-                actions=[ft.TextButton("Fechar", on_click=lambda e: self.page.pop_dialog())],
-            )
+        dialogo = ft.AlertDialog(
+            title=ft.Text(verificacao.titulo, size=16),
+            content=ft.Column(
+                [ft.Text(verificacao.resumo, weight=ft.FontWeight.BOLD)]
+                + [ft.Text(f"• {linha}", size=13) for linha in verificacao.linhas],
+                tight=True,
+                spacing=6,
+                width=520,
+                scroll=ft.ScrollMode.AUTO,
+            ),
+            actions=[ft.TextButton("Fechar", on_click=lambda e: self.app.fechar_dialogo(dialogo))],
         )
+        self.app.abrir_dialogo(dialogo)
 
     # ---- desenho -------------------------------------------------------------------
     def tamanho_do_desenho(self) -> tuple[float, float]:

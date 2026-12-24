@@ -165,7 +165,7 @@ class Atualizador:
                     "Abrir página para baixar", icon=ft.Icons.OPEN_IN_NEW, on_click=abrir_pagina
                 )
             )
-        page.show_dialog(
+        self.app.abrir_dialogo(
             ft.AlertDialog(
                 title=ft.Text(f"Atualização {busca.versao}"),
                 content=ft.Column(conteudo, tight=True, spacing=12, width=420),
@@ -175,11 +175,11 @@ class Atualizador:
 
     async def _baixar_e_instalar(self, busca: Busca) -> None:
         page = self.app.page
-        page.pop_dialog()
         arquivo = busca.instalador
         if arquivo is None or self.ocupado:
-            return
+            return  # toque duplo no botão
         self.ocupado = True
+        page.pop_dialog()
         barra = ft.ProgressBar(value=0, color=COR_PRINCIPAL)
         situacao = ft.Text("Baixando...")
         dialogo = ft.AlertDialog(

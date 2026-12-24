@@ -1,7 +1,6 @@
 """A tela de montar projetos sem o Flutter: arrastar, deslizar, janelinhas e desfazer."""
 
 import time
-from collections.abc import Iterator
 from types import SimpleNamespace
 
 import flet as ft
@@ -9,16 +8,7 @@ import pytest
 
 from aplicativo.tela_projetos import EditorProjeto
 from motor.estrutura import NAO_PASSA, OK, Bandeira, Estrutura, Modulo, PerfilManual, Projeto
-
-
-def dentro_de(controle: ft.Control, tipo: type) -> Iterator:
-    """Os controles de um tipo, de cima para baixo."""
-    if isinstance(controle, tipo):
-        yield controle
-    filhos = [*(getattr(controle, "controls", None) or []), getattr(controle, "content", None)]
-    for filho in filhos:
-        if isinstance(filho, ft.Control):
-            yield from dentro_de(filho, tipo)
+from tests.conftest import dentro_de
 
 
 def textos(controle: ft.Control) -> list[str]:
@@ -206,6 +196,9 @@ def test_tirar_a_automatica_e_por_de_volta(app, abrir):
     botao("Tirar desta peça").on_click(None)  # a última: a fechadura
     assert salvo(app).modulos[0].sem_ferragens == ["fechadura_correr"]
     assert "fechadura_correr" not in {f.ferragem for f in editor.resultado.ferragens}
+    botao("Pôr de volta").on_click(None)  # toque duplo: o botão apareceu no mesmo lugar
+    assert salvo(app).modulos[0].sem_ferragens == ["fechadura_correr"]
+    app._ultimo_toque -= 1  # agora sim, um segundo depois
     botao("Pôr de volta").on_click(None)
     assert salvo(app).modulos[0].sem_ferragens == []
 
@@ -257,6 +250,30 @@ def test_janelinha_da_ferragem_acerta_a_medida_e_tira(app, abrir):
     editor.abrir_ferragem(0, 0)
     botao_da_janelinha(app, "Tirar").on_click(None)
     assert salvo(app).modulos[0].ferragens == []
+
+
+def test_toque_duplo_na_janelinha_vale_por_um(app, abrir):
+    def tocar_duas_vezes(texto: str) -> None:
+        botao = botao_da_janelinha(app, texto)
+        botao.on_click(None)
+        botao.on_click(None)  # chega depois de a janelinha fechar
+
+    editor = abrir(light_holder())
+    for abrir_janelinha in (editor.abrir_perfil, editor.abrir_ferragem):
+        for _ in range(3):
+            abrir_janelinha(0)
+            tocar_duas_vezes("Pôr")
+        abrir_janelinha(0, 0)
+        tocar_duas_vezes("Tirar")
+    peca = salvo(app).modulos[0]
+    assert (len(peca.perfis), len(peca.ferragens)) == (2, 2)
+
+    editor._duplicar_estrutura()
+    editor._duplicar_estrutura()
+    editor._confirmar_exclusao_estrutura()
+    tocar_duas_vezes("Excluir")
+    (projeto,) = app.dados.listar_projetos()
+    assert len(projeto.estruturas) == 2
 
 
 def test_por_aluminio_pela_janelinha(app, abrir):

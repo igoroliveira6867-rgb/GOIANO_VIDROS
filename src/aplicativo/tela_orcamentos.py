@@ -414,7 +414,9 @@ class EditorOrcamento:
                                     ),
                                     ft.TextButton(
                                         "Remover",
-                                        on_click=lambda e, i=indice: self._remover_item(i),
+                                        on_click=self.app.um_toque(
+                                            lambda e, i=indice: self._remover_item(i)
+                                        ),
                                     ),
                                 ],
                                 wrap=True,
@@ -771,8 +773,7 @@ class EditorOrcamento:
         self._salvar()
 
     def _confirmar_exclusao(self, e=None) -> None:
-        def excluir(e=None):
-            self.app.page.pop_dialog()
+        def excluir() -> None:
             self.excluido = True
             if self.orc.numero:
                 self.app.dados.excluir_orcamento(self.orc.numero)
@@ -782,18 +783,19 @@ class EditorOrcamento:
         texto = "Essa ação não pode ser desfeita."
         if self._servicos():
             texto += " O serviço marcado na agenda continua lá."
-        self.app.page.show_dialog(
-            ft.AlertDialog(
-                title="Excluir orçamento?",
-                content=ft.Text(texto),
-                actions=[
-                    ft.TextButton("Cancelar", on_click=lambda e: self.app.page.pop_dialog()),
-                    ft.TextButton(
-                        "Excluir", on_click=excluir, style=ft.ButtonStyle(color=COR_ERRO)
-                    ),
-                ],
-            )
+        dialogo = ft.AlertDialog(
+            title="Excluir orçamento?",
+            content=ft.Text(texto),
+            actions=[
+                ft.TextButton("Cancelar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
+                ft.TextButton(
+                    "Excluir",
+                    on_click=lambda e: self.app.fechar_dialogo(dialogo, excluir),
+                    style=ft.ButtonStyle(color=COR_ERRO),
+                ),
+            ],
         )
+        self.app.abrir_dialogo(dialogo)
 
     def _pronto_para_enviar(self) -> bool:
         self._ler_campos()

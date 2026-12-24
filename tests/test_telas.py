@@ -1,17 +1,24 @@
 """As telas sem o Flutter: abrir, salvar, voltar e desfazer (a página é a do conftest)."""
 
 import asyncio
+from collections.abc import Callable
 from datetime import date
 
 import flet as ft
+import pytest
 
 from aplicativo import atualizacao
 from aplicativo.app import AppGoiano
 from aplicativo.atualizacao import NOVA, Busca
 from aplicativo.tela_agenda import EditorServico, TelaAgenda
+from aplicativo.tela_modelos import EditorComposicao
 from aplicativo.tela_orcamentos import EditorOrcamento
-from motor import Cliente, ItemOrcamento, Orcamento
+from aplicativo.tela_precos import TelaPrecos
+from aplicativo.tela_projetos import TelaProjetos
+from motor import CATALOGO, Cliente, ItemOrcamento, Orcamento
 from motor.agenda import Servico, servico_do_orcamento
+from motor.estrutura import Projeto
+from tests.conftest import dentro_de
 
 HOJE = date.today()
 
@@ -195,3 +202,101 @@ def test_mandar_para_a_tempera_pergunta_o_pedido_e_a_previsao(app):
     pergunta.actions[-1].on_click(None)
     servico = app.dados.listar_servicos()[0]
     assert (servico.fase, servico.pedido_tempera) == ("na_tempera", "PED-77")
+
+
+# ---------------------------------------------------------------------------
+# Toque duplo: quando chega o segundo, a linha de baixo já está no mesmo lugar
+# ---------------------------------------------------------------------------
+
+
+def itens_do_orcamento(app: AppGoiano) -> tuple[Callable[[], ft.Control], Callable[[], list]]:
+    orcamento = orcamento_salvo(app)
+    orcamento.itens += [
+        ItemOrcamento("janela_2f", {"largura": n, "altura": 900}) for n in (800, 900)
+    ]
+    app.abrir_orcamento(app.dados.salvar_orcamento(orcamento))
+    return da_frente(app).view, lambda: app.dados.obter_orcamento(1).itens
+
+
+def cores_do_vidro(app: AppGoiano) -> tuple[Callable[[], ft.Control], Callable[[], list]]:
+    precos = next(tela for tela in app.telas if isinstance(tela, TelaPrecos))
+    tela = precos.construir()
+    return lambda: tela, lambda: precos.cores
+
+
+def ferragens_do_modelo(app: AppGoiano) -> tuple[Callable[[], ft.Control], Callable[[], list]]:
+    editor = EditorComposicao(app, CATALOGO["porta_correr_2f"])
+    return lambda: editor.coluna_ferragens, lambda: editor.linhas_ferragens
+
+
+@pytest.mark.parametrize("lista", [itens_do_orcamento, cores_do_vidro, ferragens_do_modelo])
+def test_toque_duplo_em_remover_nao_leva_a_linha_de_baixo(app, lista):
+    tela, linhas = lista(app)
+
+    def tocar() -> None:
+        textos = [b for b in dentro_de(tela(), ft.TextButton) if b.content == "Remover"]
+        icones = [b for b in dentro_de(tela(), ft.IconButton) if b.icon == ft.Icons.DELETE_OUTLINE]
+        [*textos, *icones][0].on_click(None)  # o da primeira linha que ainda está lá
+
+    antes = list(linhas())
+    for quantas in (1, 2):
+        tocar()
+        tocar()
+        assert linhas() == antes[quantas:]
+        app._ultimo_toque -= 1  # um segundo depois
+
+
+def test_toque_duplo_passa_uma_fase_so(app):
+    app.dados.salvar_servico(Servico(cliente=Cliente("Ana"), data=HOJE, fase="na_tempera"))
+    agenda = next(tela for tela in app.telas if isinstance(tela, TelaAgenda))
+
+    def proxima(tela: ft.Control, tipo: type) -> ft.Control:
+        return next(b for b in dentro_de(tela, tipo) if b.icon == ft.Icons.ARROW_FORWARD)
+
+    for _ in range(2):
+        proxima(agenda.construir(), ft.TextButton).on_click(None)
+    (servico,) = app.dados.listar_servicos()
+    assert servico.fase == "pronto_retirar"
+    app._ultimo_toque -= 1
+    app.abrir_servico(servico)
+    depois = servico.proxima_fase
+    for _ in range(2):
+        proxima(da_frente(app).view(), ft.FilledButton).on_click(None)
+    assert app.dados.listar_servicos()[0].fase == depois
+
+
+def test_excluir_orcamento_e_projeto_apaga_um_so(app):
+    app.abrir_orcamento(orcamento_salvo(app))
+    da_frente(app)._confirmar_exclusao()
+    pergunta = app.page.janelinhas[-1]
+    pergunta.actions[-1].on_click(None)
+    pergunta.actions[-1].on_click(None)
+    asyncio.run(pergunta.on_dismiss(None))  # a janelinha sumiu da tela
+    assert (app.dados.listar_orcamentos(), app._abertas) == ([], [])
+    assert ultimo_aviso(app) == "Orçamento excluído."
+
+    fica, sai = Projeto(nome="Fica"), Projeto(nome="Sai")
+    app.dados.salvar_projeto(fica)
+    app.dados.salvar_projeto(sai)
+    projetos = next(tela for tela in app.telas if isinstance(tela, TelaProjetos))
+    projetos.construir()
+    projetos._confirmar_exclusao(sai)
+    pergunta = app.page.janelinhas[-1]
+    pergunta.actions[-1].on_click(None)
+    assert not pergunta.open
+    assert [p.nome for p in app.dados.listar_projetos()] == ["Fica"]
+
+
+def test_enter_duas_vezes_cria_uma_cor_sem_reclamar(app):
+    precos = next(tela for tela in app.telas if isinstance(tela, TelaPrecos))
+    precos.construir()
+    precos._nova_cor()
+    janelinha = app.page.janelinhas[-1]
+    campo = janelinha.content
+    campo.on_submit(None)
+    assert janelinha.open and campo.error == "Preencha este campo"
+    campo.value = " Jateado "
+    campo.on_submit(None)
+    campo.on_submit(None)
+    assert precos.cores.count("Jateado") == 1
+    assert app.page.janelinhas == [janelinha] and not janelinha.open  # nenhum aviso de erro

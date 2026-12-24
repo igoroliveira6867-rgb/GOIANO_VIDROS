@@ -474,7 +474,7 @@ class TelaAgenda:
                     FASES[proxima].nome,
                     icon=ft.Icons.ARROW_FORWARD,
                     tooltip=f"Passar para: {FASES[proxima].nome}",
-                    on_click=lambda e: self._mudar_fase(servico, proxima),
+                    on_click=self.app.um_toque(lambda e: self._mudar_fase(servico, proxima)),
                 )
             )
         linhas.append(
@@ -807,7 +807,7 @@ class EditorServico:
                 ft.FilledButton(
                     f"Passar para: {FASES[proxima].nome}",
                     icon=ft.Icons.ARROW_FORWARD,
-                    on_click=lambda e: self._mudar_fase(proxima),
+                    on_click=self.app.um_toque(lambda e: self._mudar_fase(proxima)),
                 )
             )
         if not servico.usa_vidro and not servico.encerrado:

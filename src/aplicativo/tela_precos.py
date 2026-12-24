@@ -194,7 +194,9 @@ class TelaPrecos:
                                 ft.IconButton(
                                     ft.Icons.DELETE_OUTLINE,
                                     tooltip=f"Remover {cor}",
-                                    on_click=lambda e, c=cor: self._remover_cor(c),
+                                    on_click=self.app.um_toque(
+                                        lambda e, c=cor: self._remover_cor(c)
+                                    ),
                                 ),
                             ]
                         ),
@@ -224,7 +226,9 @@ class TelaPrecos:
                     ft.IconButton(
                         ft.Icons.DELETE_OUTLINE,
                         tooltip=f"Apagar {self.nomes_perfis[perfil]}",
-                        on_click=lambda e, chave=perfil: self._remover_perfil(chave),
+                        on_click=self.app.um_toque(
+                            lambda e, chave=perfil: self._remover_perfil(chave)
+                        ),
                     )
                 )
             linhas.append(
@@ -256,7 +260,9 @@ class TelaPrecos:
                             ft.IconButton(
                                 ft.Icons.DELETE_OUTLINE,
                                 tooltip=f"Apagar {self.nomes_ferragens[chave]}",
-                                on_click=lambda e, c=chave: self._remover_ferragem(c),
+                                on_click=self.app.um_toque(
+                                    lambda e, c=chave: self._remover_ferragem(c)
+                                ),
                             ),
                         ],
                         spacing=0,
@@ -282,21 +288,20 @@ class TelaPrecos:
             if not valor:
                 campo.error = "Preencha este campo"
                 return
-            self.app.page.pop_dialog()
-            ao_confirmar(valor)
-            self.app.page.update()
+            if dialogo.open:  # Enter duas vezes
+                ao_confirmar(valor)
+                self.app.fechar_dialogo(dialogo)
 
         campo.on_submit = confirmar
-        self.app.page.show_dialog(
-            ft.AlertDialog(
-                title=titulo,
-                content=campo,
-                actions=[
-                    ft.TextButton("Cancelar", on_click=lambda e: self.app.page.pop_dialog()),
-                    ft.TextButton("Adicionar", on_click=confirmar),
-                ],
-            )
+        dialogo = ft.AlertDialog(
+            title=titulo,
+            content=campo,
+            actions=[
+                ft.TextButton("Cancelar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
+                ft.TextButton("Adicionar", on_click=confirmar),
+            ],
         )
+        self.app.abrir_dialogo(dialogo)
 
     def _nova_cor(self, e=None) -> None:
         def adicionar(cor: str) -> None:
