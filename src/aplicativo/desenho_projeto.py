@@ -864,7 +864,7 @@ class DesenhoDoVao:
 
     @staticmethod
     def _dica(perfil: PerfilColocado) -> str:
-        return f"{perfil.etiqueta}: {perfil.descricao} ({perfil.comprimento} mm)"
+        return f"{perfil.etiqueta}: {perfil.descricao} ({perfil.medida})"
 
     def _etiquetas_do_aluminio(self) -> list[ft.Control]:
         """A1, A2...: por elas o alumínio se move ou abre a janelinha."""

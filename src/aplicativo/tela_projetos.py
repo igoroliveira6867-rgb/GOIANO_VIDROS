@@ -88,10 +88,16 @@ from motor.estrutura import (
     calcular_projeto,
     distribuir_larguras,
     ferragem_de_costume,
+    medida_do_perfil,
     numero,
     orcamento_do_projeto,
 )
-from motor.estrutura.calculo import FERRAGEM_PU, centimetros, quantos_conectores
+from motor.estrutura.calculo import (
+    FERRAGEM_PU,
+    centimetros,
+    nome_com_vias,
+    quantos_conectores,
+)
 from motor.estrutura.prancha import gerar_prancha, nome_arquivo_prancha
 from motor.estrutura.projeto import PERFIL_TUBO
 from motor.estrutura.tipos import TUBO_BANDEIRA
@@ -729,7 +735,7 @@ class EditorProjeto:
         """Os alumínios que dá para colocar: os cadastrados e os criados pela empresa."""
         tabela = self.app.tabela
         chaves = [*PRIMEIROS_PERFIS, *tabela.nomes_perfis, *PERFIS, *tabela.aluminio]
-        return {chave: tabela.nome_perfil(chave) for chave in dict.fromkeys(chaves)}
+        return {chave: self.nome_do_perfil(chave) for chave in dict.fromkeys(chaves)}
 
     def _ferragens(self) -> dict[str, str]:
         """As ferragens que dá para colocar (o silicone PU sai da fixação escolhida)."""
@@ -740,7 +746,8 @@ class EditorProjeto:
         return nomes
 
     def nome_do_perfil(self, chave: str) -> str:
-        return self.app.tabela.nome_perfil(chave)
+        # O preço do trilho do Light Holder é por via, mas ele se põe inteiro na peça.
+        return self.app.tabela.nome_perfil(chave).replace(" (por via)", "")
 
     def nome_da_ferragem(self, chave: str) -> str:
         return self.app.tabela.nome_ferragem(chave)
@@ -1885,12 +1892,13 @@ class EditorProjeto:
         for posicao, manual in enumerate(lista):
             colocado = colocados.get(posicao)
             onde = self._nome_do_lugar(manual)
-            medida = f"{colocado.comprimento} mm" if colocado else "não cabe mais: mude o lugar"
+            medida = colocado.medida if colocado else "não cabe mais: mude o lugar"
+            vias = colocado.vias if colocado else 1
             controles.append(
                 self._linha_colocada(
                     colocado.etiqueta if colocado else "–",
                     ARRASTADO,
-                    self.nome_do_perfil(manual.perfil),
+                    nome_com_vias(self.nome_do_perfil(manual.perfil), vias),
                     f"{onde} · {medida}",
                     (
                         ft.Icons.DELETE_OUTLINE,
@@ -2042,10 +2050,13 @@ class EditorProjeto:
 
         def mostrar_medida(ev=None) -> None:
             beirada = beiradas.get(campo_onde.value)
-            tamanho = (
-                beirada.tamanho + (_inteiro_com_sinal(campo_ajuste.value) or 0) if beirada else 0
-            )
-            medida.value = f"Medida: {tamanho} mm" if tamanho > 0 else "Escolha outro lugar"
+            medida.value = "Escolha outro lugar"
+            if beirada:
+                ajuste = _inteiro_com_sinal(campo_ajuste.value) or 0
+                leva = medida_do_perfil(r, campo_perfil.value, beirada, ajuste)
+                if leva.comprimento > 0:
+                    vias = f", {leva.vias} vias" if leva.vias > 1 else ""
+                    medida.value = f"Medida: {leva.texto}{vias}"
 
         def trocou_perfil(ev) -> None:
             if novo:  # cada alumínio tem o lugar em que costuma ir

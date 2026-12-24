@@ -47,10 +47,16 @@ from motor.erros import ErroDeCalculo
 from motor.estrutura.lugares import (
     ENCOSTAR_MM,
     LUGAR_NO_FECHO,
+    PERFIS_DE_BAIXO,
+    PERFIS_DEITADOS,
+    PERFIS_EM_PE,
+    Medida,
     beiradas_da_peca,
     familia_da_ferragem,
     fechos,
     ferragem_no_fecho,
+    fica_no_lugar,
+    medida_do_perfil,
     onde_fica,
     ponto_da_ferragem,
 )
@@ -72,6 +78,7 @@ from motor.estrutura.tipos import (
 from motor.modelos import (
     CATALOGO,
     PERFIS_U,
+    TrechoPerfil,
     descricao_do_perfil,
     largura_folha_correr,
     perfil_u_do_vidro,
@@ -200,13 +207,20 @@ class PerfilColocado:
     lado: str
     x: int
     y: int
-    comprimento: int  # medida de corte (com o ajuste)
+    comprimento: int  # medida de corte de cada pedaço (com o ajuste)
     tamanho: int  # tamanho da beirada no desenho
     vertical: bool
     posicao: int = 0  # índice em ``Modulo.perfis`` (ou ``Bandeira.perfis``)
     encontro: int = 0  # lado "entre": 1 = entre o 1º e o 2º vidro da peça
     ordem: int = 0  # quantos arrastados já estão nesta beirada (desenhar lado a lado)
     grossura: int = 0  # mm, quando ocupa lugar no vão (o tubo da junção); 0 = só uma linha
+    quantidade: int = 1  # pedaços (o leito do Light Holder: um por folha)
+    vias: int = 1  # do trilho do Light Holder: uma por folha
+
+    @property
+    def medida(self) -> str:
+        """ "3000 mm" ou "4 × 787 mm"."""
+        return Medida(self.quantidade, self.comprimento).texto
 
 
 @dataclass(frozen=True)
@@ -676,6 +690,19 @@ class _Automatica:
         return self.painel >= 0
 
 
+@dataclass(frozen=True, eq=False)
+class _PerfilAutomatico:
+    """Um pedaço de perfil que o aplicativo põe e a beirada dele.
+
+    ``lado`` vazio: não dá para saber onde vai (ex.: um perfil criado pela empresa).
+    """
+
+    item: ItemLista
+    modulo: int
+    lado: str = ""
+    encontro: int = 0
+
+
 class _Calculo:
     def __init__(
         self,
@@ -700,8 +727,7 @@ class _Calculo:
             estrutura, self.p, altura_modulos=estrutura.altura - self.altura_bandeira
         )
         self.folhas_moveis: dict[int, list[FolhaMovel]] = {}
-        # Cada perfil com a beirada dele (peça, lado), quando ocupa uma beirada inteira.
-        self.perfis: list[tuple[ItemLista, tuple[int, str] | None]] = []
+        self.perfis: list[_PerfilAutomatico] = []
         self.automaticas: list[_Automatica] = []
         self.fecha_no_perfil_u = False  # alguma porta fecha dentro de um perfil U
 
@@ -837,19 +863,20 @@ class _Calculo:
         quantidade: int = 1,
         perfil: str = "",
         vias: int = 1,
-        beirada: tuple[int, str] | None = None,
+        *,
+        beirada: tuple[int, str] | tuple[int, str, int],
     ) -> None:
         """Um perfil automático. Fica de fora se a pessoa escolheu "só os que eu arrastar".
 
-        ``beirada`` (peça, lado): se a pessoa arrastar o mesmo perfil para lá, o
-        arrastado fica no lugar deste (``_listas``).
+        ``beirada`` (peça, lado[, encontro]): se a pessoa puser o mesmo perfil lá, o dela
+        fica no lugar deste (``_tirar_trocados``).
         """
         if self.e.aluminio == "manual" or comprimento <= 0 or quantidade <= 0:
             return
         perfil = perfil_u_do_vidro(perfil, self.e.espessura)
         descricao = descricao_do_perfil(descricao, perfil)
-        item = ItemLista(descricao, quantidade, comprimento, perfil, vias=vias)
-        self.perfis.append((item, beirada))
+        item = ItemLista(descricao, 1, comprimento, perfil, vias=vias)
+        self.perfis += [_PerfilAutomatico(item, *beirada) for _ in range(quantidade)]
 
     def _modulo(self, indice: int, modulo: Modulo, x: int, largura: int) -> None:
         tipo = modulo.tipo_modulo
@@ -961,26 +988,53 @@ class _Calculo:
     def _composicao(self, indice: int, composicao, altura: int = 0, fecha: str = "") -> None:
         """Perfis e ferragens que a composição do modelo deu.
 
-        ``fecha``: a lateral em que a porta de 2 folhas encosta para fechar. Os perfis U
-        da altura da peça ficam nas laterais: o de 10 mm onde ela fecha, o outro na
-        folha fixa; se são dois, um em cada lateral.
+        ``fecha``: a lateral em que a porta de 2 folhas encosta para fechar.
         """
         for trecho in composicao.perfis:
             descricao = trecho.descricao or self.nome_perfil(trecho.perfil)
-            lados: tuple[str, ...] = ()
-            if trecho.perfil in PERFIS_U and trecho.comprimento_mm == altura:
-                if trecho.quantidade == 2:
-                    lados = ("esquerda", "direita")
-                elif trecho.quantidade == 1 and fecha:
-                    fixa = "direita" if fecha == "esquerda" else "esquerda"
-                    lados = (fecha if trecho.perfil == "perfil_u_10" else fixa,)
-                    self.fecha_no_perfil_u |= lados == (fecha,)
-            for lado in lados:
-                self._perfil(descricao, altura, perfil=trecho.perfil, beirada=(indice, lado))
-            if not lados:
-                self._perfil(descricao, trecho.comprimento_mm, trecho.quantidade, trecho.perfil)
+            for lado, encontro in self._lugares_do_perfil(indice, trecho, altura, fecha):
+                if fecha and lado == fecha and trecho.perfil == "perfil_u_10":
+                    self.fecha_no_perfil_u = True
+                self._perfil(
+                    descricao,
+                    trecho.comprimento_mm,
+                    perfil=trecho.perfil,
+                    beirada=(indice, lado, encontro),
+                )
         for uso in composicao.ferragens:
             self._ferragem(indice, uso.ferragem, uso.quantidade)
+
+    def _lugares_do_perfil(
+        self, indice: int, trecho: TrechoPerfil, altura: int, fecha: str
+    ) -> list[tuple[str, int]]:
+        """A beirada (lado, encontro) de cada pedaço de um perfil da composição.
+
+        Os perfis U da altura da peça ficam nas laterais: o de 10 mm onde a porta fecha,
+        o outro na folha fixa; se são dois, um em cada lateral. Os da largura de um vidro,
+        embaixo. A cadeirinha vai onde as folhas que correm fecham no meio; a mão amiga e o
+        transpasse, nos outros encontros. Lado "" = não dá para saber.
+        """
+        n = trecho.quantidade
+        vidros = [self.r.paineis[i] for i in self.r.vidros_da_peca(indice)]
+        if trecho.perfil in PERFIS_U:
+            if trecho.comprimento_mm == altura:
+                if n == 2:
+                    return [("esquerda", 0), ("direita", 0)]
+                if n == 1 and fecha:
+                    fixa = "direita" if fecha == "esquerda" else "esquerda"
+                    return [(fecha if trecho.perfil == "perfil_u_10" else fixa, 0)]
+            elif trecho.comprimento_mm in (self.r.larguras[indice], *(v.largura for v in vidros)):
+                return [("baixo", 0)] * n
+        elif trecho.perfil in PERFIS_DEITADOS:
+            return [("baixo" if trecho.perfil in PERFIS_DE_BAIXO else "cima", 0)] * n
+        elif trecho.perfil in PERFIS_EM_PE and len(vidros) > 1:
+            no_meio, outros = [], []
+            for numero_encontro, (a, b) in enumerate(zip(vidros, vidros[1:], strict=False), 1):
+                fecham = a.papel == b.papel == "movel"
+                (no_meio if fecham else outros).append(numero_encontro)
+            ordem = no_meio + outros if trecho.perfil == "cadeirinha" else outros + no_meio
+            return [("entre", ordem[i % len(ordem)]) for i in range(n)]
+        return [("", 0)] * n
 
     def _light_holder(self, indice: int, modulo: Modulo, x: int, largura: int, altura: int):
         tipo = modulo.tipo_modulo
@@ -1006,13 +1060,25 @@ class _Calculo:
             folhas.append(FolhaMovel(folha, peso, 0, largura - folha, x_fechada=posicao))
         self.folhas_moveis[indice] = folhas
         self._perfil(
-            f"Trilho superior Light Holder ({n} vias)", largura, perfil="lh_superior", vias=n
+            f"Trilho superior Light Holder ({n} vias)",
+            largura,
+            perfil="lh_superior",
+            vias=n,
+            beirada=(indice, "cima"),
         )
         self._perfil(
-            f"Trilho inferior Light Holder 7 mm ({n} vias)", largura, perfil="lh_inferior", vias=n
+            f"Trilho inferior Light Holder 7 mm ({n} vias)",
+            largura,
+            perfil="lh_inferior",
+            vias=n,
+            beirada=(indice, "baixo"),
         )
         self._perfil(
-            "Leito Light Holder para vidro (embaixo de cada folha)", folha, n, perfil="lh_leito"
+            "Leito Light Holder para vidro (embaixo de cada folha)",
+            folha,
+            n,
+            perfil="lh_leito",
+            beirada=(indice, "baixo"),
         )
         if modulo.abertura != "centro":  # fecha na parede do outro lado
             fecha = "direita" if modulo.abertura == "esquerda" else "esquerda"
@@ -1093,6 +1159,7 @@ class _Calculo:
                     "Tubo 5 × 5 cm entre a bandeira e as peças de baixo",
                     self.e.largura,
                     perfil=PERFIL_TUBO,
+                    beirada=(-1, "baixo"),
                 )
             self._perfil(
                 "Perfil U de baixo da bandeira (em cima do tubo)",
@@ -1151,8 +1218,8 @@ class _Calculo:
                         )
                     )
                     continue
-                comprimento = beirada.tamanho + manual.ajuste_mm
-                if comprimento <= 0:
+                medida = medida_do_perfil(self.r, manual.perfil, beirada, manual.ajuste_mm)
+                if medida.comprimento <= 0:
                     continue
                 y, grossura = beirada.y, 0
                 if indice == -1 and lugar == ("baixo", 0) and manual.perfil == PERFIL_TUBO:
@@ -1167,18 +1234,20 @@ class _Calculo:
                     PerfilColocado(
                         f"A{len(self.r.perfis_colocados) + 1}",
                         manual.perfil,
-                        f"{nome} {onde}",
+                        f"{nome_com_vias(nome, medida.vias)} {onde}",
                         indice,
                         manual.lado,
                         beirada.x,
                         y,
-                        comprimento,
+                        medida.comprimento,
                         beirada.tamanho,
                         beirada.vertical,
                         posicao,
                         manual.encontro,
                         ordem,
                         grossura,
+                        medida.quantidade,
+                        medida.vias,
                     )  # fmt: skip
                 )
 
@@ -1276,10 +1345,9 @@ class _Calculo:
     def _tomar_o_lugar(self, colocada: FerragemColocada) -> None:
         """A ferragem colocada substitui a automática igual (ou da mesma família) mais
         perto dela: arrastar o puxador para o lugar certo não conta dois puxadores."""
-        familia = familia_da_ferragem(colocada.ferragem)
         candidatas = []
         for ordem, ferragem in enumerate(self.automaticas):
-            if familia_da_ferragem(ferragem.ferragem) != familia:
+            if not fica_no_lugar(colocada.ferragem, ferragem.ferragem):
                 continue
             if ferragem.na_bandeira:  # os conectores ficam entre o vidro fixo e a bandeira
                 painel = self.r.paineis[ferragem.painel]
@@ -1332,48 +1400,81 @@ class _Calculo:
 
     def _lista_de_perfis(self) -> None:
         """Os automáticos (menos os que a pessoa trocou por um arrastado) e os arrastados."""
-        arrastados = {
-            (c.modulo, c.lado, _familia_do_perfil(c.perfil)) for c in self.r.perfis_colocados
-        }
+        automaticos = list(self.perfis)
+        for colocado in self.r.perfis_colocados:
+            self._tirar_trocados(automaticos, colocado)
         juntos: dict[tuple[str, int, str, int, bool], int] = {}
 
         def juntar(item: ItemLista) -> None:
             chave = (item.descricao, item.comprimento, item.perfil, item.vias, item.manual)
             juntos[chave] = juntos.get(chave, 0) + item.quantidade
 
-        for item, beirada in self.perfis:
-            if beirada:
-                if (*beirada, _familia_do_perfil(item.perfil)) in arrastados:
-                    continue
-                onde = next(b for b in beiradas_da_peca(self.r, beirada[0]) if b.lado == beirada[1])
-                self.r.perfis_automaticos.append(
-                    PerfilColocado(
-                        "",
-                        item.perfil,
-                        item.descricao,
-                        onde.modulo,
-                        onde.lado,
-                        onde.x,
-                        onde.y,
-                        item.comprimento,
-                        onde.tamanho,
-                        onde.vertical,
-                    )
-                )
-            juntar(item)
+        for automatico in automaticos:
+            self._desenhar_perfil_u(automatico)
+            juntar(automatico.item)
         for colocado in self.r.perfis_colocados:
             juntar(
                 ItemLista(
                     f"{colocado.etiqueta} · {colocado.descricao}",
-                    1,
+                    colocado.quantidade,
                     colocado.comprimento,
                     colocado.perfil,
+                    vias=colocado.vias,
                     manual=True,
                 )
             )
         self.r.perfis = [
             ItemLista(d, q, c, p, vias=v, manual=m) for (d, c, p, v, m), q in juntos.items()
         ]
+
+    def _tirar_trocados(
+        self, automaticos: list[_PerfilAutomatico], colocado: PerfilColocado
+    ) -> None:
+        """Tira os automáticos que deram lugar a um perfil que a pessoa colocou.
+
+        São os do mesmo tipo na mesma beirada. Ele cobre a beirada toda: se ali vão vários
+        pedaços um ao lado do outro (a base de cada folha fixa), saem todos os que cabem.
+        Se nenhum vai ali, sai um dos que não têm lugar certo: colocar é dizer onde vai.
+        """
+        familia = _familia_do_perfil(colocado.perfil)
+        iguais = [
+            a
+            for a in automaticos
+            if a.modulo == colocado.modulo and _familia_do_perfil(a.item.perfil) == familia
+        ]
+        iguais.sort(key=lambda a: a.item.perfil != colocado.perfil)
+        lugar = (colocado.lado, colocado.encontro)
+        sobra = colocado.tamanho
+        trocados = [a for a in iguais if (a.lado, a.encontro) == lugar]
+        for n, automatico in enumerate(trocados or [a for a in iguais if not a.lado][:1]):
+            sobra -= automatico.item.comprimento
+            if n >= colocado.quantidade and sobra < 0:
+                break
+            automaticos.remove(automatico)
+
+    def _desenhar_perfil_u(self, automatico: _PerfilAutomatico) -> None:
+        """Os perfis U que ocupam uma beirada inteira aparecem no desenho."""
+        item = automatico.item
+        if item.perfil not in PERFIS_U or not automatico.lado:
+            return
+        beiradas = beiradas_da_peca(self.r, automatico.modulo)
+        onde = next(b for b in beiradas if b.lado == automatico.lado)
+        if item.comprimento != onde.tamanho:
+            return
+        self.r.perfis_automaticos.append(
+            PerfilColocado(
+                "",
+                item.perfil,
+                item.descricao,
+                onde.modulo,
+                onde.lado,
+                onde.x,
+                onde.y,
+                item.comprimento,
+                onde.tamanho,
+                onde.vertical,
+            )
+        )
 
     def _lista_de_ferragens(self) -> None:
         """As automáticas que sobraram, as colocadas e o silicone PU."""

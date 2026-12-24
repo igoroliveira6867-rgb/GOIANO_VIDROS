@@ -270,6 +270,33 @@ def test_por_aluminio_pela_janelinha(app, abrir):
     assert salvo(app).modulos[0].perfis == [PerfilManual("mao_amiga", "entre", -10, 1)]
 
 
+def test_trilho_e_leito_do_light_holder_mostram_vias_e_pedacos(app, abrir):
+    editor = abrir(light_holder())
+    folha = editor.resultado.paineis[0].largura
+    editor.abrir_perfil(0)
+    aluminio, ajuste = (campo_da_janelinha(app, r) for r in ("Alumínio", "Ajuste na medida"))
+    assert not any("(por via)" in opcao.text for opcao in aluminio.options)
+    for chave, medida in (
+        ("lh_superior", "Medida: 3000 mm, 4 vias"),
+        ("lh_leito", f"Medida: 4 × {folha} mm"),
+        ("mao_amiga", f"Medida: {editor.resultado.paineis[0].altura} mm"),
+    ):
+        aluminio.value = chave
+        aluminio.on_select(None)
+        assert medida in textos(app.page.janelinhas[-1])
+    aluminio.value = "lh_leito"
+    aluminio.on_select(None)
+    ajuste.value = "-9999"
+    ajuste.on_change(None)
+    assert "Escolha outro lugar" in textos(app.page.janelinhas[-1])
+    ajuste.value = ""
+    botao_da_janelinha(app, "Pôr").on_click(None)
+    na_peca = textos(editor.secao_peca)
+    assert "Leito Light Holder" in na_peca and f"Embaixo · 4 × {folha} mm" in na_peca
+    arrastar(editor, da_lista(editor, "perfil", "lh_superior"), 1500, 2390)
+    assert "Trilho superior Light Holder 4 vias" in textos(editor.secao_peca)
+
+
 # ---------------------------------------------------------------------------
 # Transpasse, fixação e peças
 # ---------------------------------------------------------------------------

@@ -254,11 +254,12 @@ A **prancha (PDF)** traz, para cada estrutura, o desenho em escala com as cotas 
 **Quais perfis.** Cada peça põe os perfis dela sozinha (trilhos, capa, perfil U, transpasse...: a composição do modelo, seção 1.1). Além disso, dá para **arrastar um alumínio** da lista (à esquerda do desenho) até a beirada de uma peça ou da bandeira (em cima, embaixo ou dos lados) ou para **entre dois vidros** (é onde vai a mão amiga do Light Holder): ele entra na lista com a etiqueta **A1, A2...**, com o comprimento da beirada (mais ou menos o **ajuste** digitado), e aparece no desenho e na prancha.
 
 - A mão amiga, a cadeirinha e o perfil de transpasse só vão em pé; trilhos, capa e corrimão, só deitados.
-- O mesmo tipo de perfil arrastado para uma beirada que já tem o automático **fica no lugar dele**: um perfil U de 10 onde o aplicativo pôs um de 8 troca, não soma.
+- O mesmo tipo de perfil arrastado para uma beirada que já tem o automático **fica no lugar dele**, não soma: um perfil U de 10 onde o aplicativo pôs um de 8, o trilho e a capa em cima, o perfil de transpasse ou a cadeirinha no encontro das folhas. Num lugar em que o modelo não leva aquele perfil, soma.
+- No **Light Holder**, o trilho arrastado já vai com **uma via por folha**, e o leito, com **um pedaço embaixo de cada folha**.
 
 **Quais ferragens.** Também dá para **arrastar uma ferragem** (puxador, fechadura, conector de vidro, dobradiça... e as que a empresa criar) até o lugar dela no vidro. Ela ganha a etiqueta **F1, F2...** e a medida **da beirada do vidro até o meio dela** (de 1 em 1 cm ao soltar; a medida exata se digita clicando nela). Se a medida do vão muda, ela continua à mesma distância da beirada.
 
-- A colocada **fica no lugar da automática** da mesma família mais perto (um puxador da empresa troca o puxador automático). Só o que passa da quantidade automática soma.
+- A colocada **fica no lugar da automática** da mesma família mais perto (um puxador da empresa troca o puxador automático). Só o que passa da quantidade automática soma. A guia de piso e a guia de cima do Light Holder são coisas diferentes: uma não troca a outra.
 - O conector solto a menos de 8 cm de uma beirada encosta nela, porque ele liga dois vidros.
 - O lugar entra na furação do vidro, na lista de corte e na prancha.
 - O puxador, a fechadura e o trinco automáticos aparecem apagados, no lugar de costume (na beirada em que a porta fecha). É só um começo: confirme antes de furar.

@@ -34,6 +34,8 @@ PERFIS_DEITADOS = frozenset(
     }
 )
 PERFIS_DE_BAIXO = frozenset({"trilho_inferior", "lh_inferior", "lh_leito"})
+PERFIS_COM_VIAS = frozenset({"lh_superior", "lh_inferior"})  # Light Holder: uma via por folha
+PERFIL_LEITO = "lh_leito"  # Light Holder: um pedaço embaixo de cada folha
 
 # Puxador, fechadura e trinco vão na beirada em que a folha fecha: a que distância dela
 # (mm) e a que altura. É só um lugar para começar: a pessoa arrasta para o certo.
@@ -57,6 +59,14 @@ def familia_da_ferragem(chave: str) -> str:
     pela empresa (chave "puxador_tubular") -> "puxador".
     """
     return chave.split("_")[0]
+
+
+def fica_no_lugar(colocada: str, automatica: str) -> bool:
+    """A ferragem que a pessoa põe troca esta que o aplicativo pôs? São da mesma família;
+    só a guia de piso e a guia de cima do Light Holder têm nome parecido e outro serviço."""
+    if {colocada, automatica} == {"guia_piso", "guia_lh"}:
+        return False
+    return familia_da_ferragem(colocada) == familia_da_ferragem(automatica)
 
 
 # ---------------------------------------------------------------------------
@@ -106,6 +116,37 @@ def beiradas_da_peca(r: ResultadoEstrutura, indice: int) -> list[Beirada]:
             Beirada(indice, "entre", encontro.numero, encontro.x, encontro.y, encontro.altura, True)
         )
     return beiradas
+
+
+@dataclass(frozen=True)
+class Medida:
+    """O que um perfil leva numa beirada: os pedaços, o corte de cada um e as vias."""
+
+    quantidade: int
+    comprimento: int
+    vias: int = 1
+
+    @property
+    def texto(self) -> str:
+        """ "3000 mm" ou, quando vão vários pedaços iguais, "4 × 787 mm"."""
+        varios = f"{self.quantidade} × " if self.quantidade > 1 else ""
+        return f"{varios}{self.comprimento} mm"
+
+
+def medida_do_perfil(
+    r: ResultadoEstrutura, perfil: str, beirada: Beirada, ajuste_mm: int = 0
+) -> Medida:
+    """Um pedaço do tamanho da beirada. No Light Holder, o trilho tem uma via por folha e
+    o leito é um pedaço embaixo de cada folha."""
+    comprimento = beirada.tamanho + ajuste_mm
+    peca = next((m for m in r.modulos if m.indice == beirada.modulo), None)
+    if peca and peca.tipo.chave == "light_holder":
+        folhas = r.paineis_do_modulo(peca.indice)
+        if perfil in PERFIS_COM_VIAS:
+            return Medida(1, comprimento, len(folhas))
+        if perfil == PERFIL_LEITO:
+            return Medida(len(folhas), folhas[0].largura + ajuste_mm)
+    return Medida(1, comprimento)
 
 
 def peca_no_ponto(r: ResultadoEstrutura, x: float, y: float) -> int | None:
@@ -315,6 +356,10 @@ def _lugares_de_costume(
     if familia == "conector":
         for painel in vidros:
             yield from nos_cantos(painel, "cima")
+        for painel in vidros:  # em vidro largo vai mais um no meio
+            meio = r.paineis[painel].largura // 2
+            numero = vidros.index(painel) + 1
+            yield painel, FerragemManual(chave, numero, "esquerda", meio, "cima", 0)
     elif familia in ("dobradica", "kit"):
         for painel in moveis:
             # No lado contrário ao que fecha: o das dobradiças ou do pivô.

@@ -1,10 +1,12 @@
 """O que a pessoa coloca no desenho: ferragens nos vidros e perfis entre eles."""
 
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
 
 from motor import Regras, calcular_item, tabela_exemplo
+from motor.composicao import LinhaPerfil
 from motor.estrutura import (
     Bandeira,
     Estrutura,
@@ -21,7 +23,10 @@ from motor.estrutura import (
     orcamento_do_projeto,
     ponto_da_ferragem,
 )
+from motor.estrutura.lugares import fica_no_lugar
 from motor.estrutura.tipos import TIPOS_MODULO
+from motor.modelos import CATALOGO
+from motor.precos import FERRAGENS
 
 
 def _light_holder(folhas=4, **dados) -> Estrutura:
@@ -121,6 +126,112 @@ def test_mao_amiga_entre_os_vidros_entra_na_lista_e_no_desenho():
     menos = calcular_estrutura(estrutura)
     assert [p.encontro for p in menos.perfis_colocados] == [1]
     assert any("não existe mais" in aviso.texto for aviso in menos.avisos)
+
+
+def _metros(resultado) -> dict[str, int]:
+    """Quanto vai de cada perfil (mm), como se paga no kit."""
+    soma: dict[str, int] = {}
+    for item in resultado.perfis:
+        soma[item.perfil] = soma.get(item.perfil, 0) + item.total_mm
+    return soma
+
+
+@pytest.mark.parametrize(
+    ("tipo", "perfil", "lado", "encontro"),
+    [
+        ("correr_2f", "transpasse", "entre", 1),
+        ("correr_2f", "trilho_superior", "cima", 0),
+        ("correr_2f", "capa", "cima", 0),
+        ("correr_2f", "perfil_u", "esquerda", 0),
+        ("correr_2f", "perfil_u_10", "direita", 0),
+        ("correr_4f", "transpasse", "entre", 1),
+        ("correr_4f", "cadeirinha", "entre", 2),
+        ("correr_4f", "transpasse", "entre", 3),
+        ("janela_2f", "trilho_inferior", "baixo", 0),
+        ("janela_4f", "cadeirinha", "entre", 2),
+        ("light_holder", "lh_superior", "cima", 0),
+        ("light_holder", "lh_inferior", "baixo", 0),
+        ("light_holder", "lh_leito", "baixo", 0),
+        ("light_holder", "perfil_u_10", "direita", 0),
+        ("fixo", "perfil_u", "cima", 0),
+    ],
+)
+def test_perfil_posto_onde_o_modelo_ja_leva_nao_conta_duas_vezes(tipo, perfil, lado, encontro):
+    def calcular(perfis):
+        peca = Modulo(tipo, perfis=perfis)
+        return calcular_estrutura(Estrutura(largura=3000, altura=2100, modulos=[peca]))
+
+    um = PerfilManual(perfil, lado, encontro=encontro)
+    sozinho, posto = calcular([]), calcular([um])
+    assert _metros(posto) == _metros(sozinho)
+    (a1,) = [i for i in posto.perfis if i.manual]
+    assert a1.perfil == perfil
+    # um segundo no mesmo lugar é a mais
+    assert _metros(calcular([um, um]))[perfil] == _metros(sozinho)[perfil] + a1.total_mm
+
+
+def test_perfil_u_embaixo_cobre_a_base_das_folhas_fixas():
+    porta = Estrutura(largura=3000, altura=2100, modulos=[Modulo("correr_4f")])
+    na_base = [i for i in calcular_estrutura(porta).perfis if "na base" in i.descricao]
+    assert [(i.quantidade, i.comprimento) for i in na_base] == [(2, 775)]
+    porta.modulos[0].perfis = [PerfilManual("perfil_u", "baixo")]
+    postos = [i for i in calcular_estrutura(porta).perfis if i.perfil == "perfil_u"]
+    assert [(i.quantidade, i.comprimento, i.manual) for i in postos] == [
+        (2, 2100, False),  # as laterais continuam
+        (1, 3000, True),  # um inteiro, no lugar dos dois pedaços
+    ]
+
+
+def test_dois_perfis_no_mesmo_encontro_trocam_um_de_cada_vez():
+    """A empresa pôs duas mãos amigas por folha (uma em cada vidro): colocar a primeira
+    tira só uma das automáticas."""
+    modelo = CATALOGO["porta_correr_2f"].composicao
+    maos = LinhaPerfil("mao_amiga", "Mão amiga", "altura_folha_movel", 0, 2, "folha_movel")
+    composicoes = {"porta_correr_2f": replace(modelo, perfis=(*modelo.perfis, maos))}
+    porta = _porta()
+    for postas, automaticas in ((0, 2), (1, 1), (2, 0), (3, 0)):
+        porta.modulos[0].perfis = [PerfilManual("mao_amiga", "entre", encontro=1)] * postas
+        itens = calcular_estrutura(porta, composicoes=composicoes).perfis
+        maos_amigas = [i for i in itens if i.perfil == "mao_amiga"]
+        assert sum(i.quantidade for i in maos_amigas if i.manual) == postas
+        assert sum(i.quantidade for i in maos_amigas if not i.manual) == automaticas
+
+
+def test_trilho_e_leito_do_light_holder_seguem_as_folhas():
+    """Colocados à mão: uma via por folha no trilho e um pedaço de leito por folha."""
+    estrutura = _light_holder(aluminio="manual")
+    estrutura.modulos[0].perfis = [
+        PerfilManual("lh_superior", "cima"),
+        PerfilManual("lh_leito", "baixo", -5),
+    ]
+    trilho, leito = calcular_estrutura(estrutura).perfis
+    folha = calcular_estrutura(estrutura).paineis[0].largura
+    assert trilho.descricao == "A1 · Trilho superior Light Holder 4 vias em cima da peça 1"
+    assert (trilho.quantidade, trilho.comprimento, trilho.vias) == (1, 3000, 4)
+    assert (leito.quantidade, leito.comprimento, leito.vias) == (4, folha - 5, 1)
+    assert calcular_estrutura(estrutura).perfis_colocados[1].medida == f"4 × {folha - 5} mm"
+    # e continuam seguindo quando muda o número de folhas
+    estrutura.modulos[0].folhas = 3
+    trilho, leito = calcular_estrutura(estrutura).perfis
+    assert (trilho.vias, leito.quantidade) == (3, 3)
+    # numa porta comum é um perfil como os outros
+    porta = _porta(aluminio="manual")
+    porta.modulos[0].perfis = [PerfilManual("lh_superior", "cima")]
+    assert [(i.quantidade, i.vias) for i in calcular_estrutura(porta).perfis] == [(1, 1)]
+
+
+def test_perfil_da_empresa_na_lista_do_modelo_nao_soma():
+    """O aplicativo não sabe onde vai um perfil que a empresa criou: colocar é dizer onde."""
+    modelo = CATALOGO["porta_correr_2f"].composicao
+    escova = LinhaPerfil("escova", "Escova de vedação", "altura", 0, 2)
+    composicoes = {"porta_correr_2f": replace(modelo, perfis=(*modelo.perfis, escova))}
+    porta = _porta()
+    sozinha = calcular_estrutura(porta, composicoes=composicoes)
+    porta.modulos[0].perfis = [PerfilManual("escova", "direita")]
+    posta = calcular_estrutura(porta, composicoes=composicoes)
+    assert _metros(posta) == _metros(sozinha) and _metros(posta)["escova"] == 2 * 2100
+    # os que têm lugar conhecido não saem por causa dela
+    assert _metros(posta)["perfil_u_10"] == 2100
 
 
 def test_tubo_arrastado_para_baixo_da_bandeira_vira_a_juncao():
@@ -315,6 +426,42 @@ def test_modo_manual_so_conta_as_colocadas():
     ]
     resultado = calcular_estrutura(porta)
     assert [(f.ferragem, f.quantidade) for f in resultado.ferragens] == [("puxador", 2)]
+
+
+@pytest.mark.parametrize("juncao", ["", "ferragens"])
+@pytest.mark.parametrize("tipo", TIPOS_MODULO)
+def test_por_a_ferragem_que_a_peca_ja_leva_nao_conta_duas_vezes(tipo, juncao):
+    """Tocando na lista até passar da quantidade automática: só o que passa soma."""
+
+    def ferragens(postas):
+        return calcular_estrutura(
+            Estrutura(
+                largura=2000,
+                altura=2600,
+                bandeira=Bandeira(450, juncao=juncao) if juncao else None,
+                modulos=[Modulo(tipo, ferragens=list(postas))],
+            )
+        )
+
+    def contar(resultado, chave):
+        """Quantas da família dela (a fechadura de vidro troca a de correr) e as outras."""
+        dela, outras = 0, {}
+        for item in resultado.ferragens:
+            if fica_no_lugar(chave, item.ferragem):
+                dela += item.quantidade
+            else:
+                outras[item.ferragem] = item.quantidade
+        return dela, outras
+
+    assert not fica_no_lugar("guia_piso", "guia_lh")  # nome parecido, outro serviço
+    for chave in FERRAGENS:
+        if chave == "silicone_pu":  # sai da fixação, não se coloca no vidro
+            continue
+        tinha, outras = contar(ferragens([]), chave)
+        postas = []
+        for quantas in range(1, 5):
+            postas.append(ferragem_de_costume(ferragens(postas), 0, chave))
+            assert contar(ferragens(postas), chave) == (max(tinha, quantas), outras), chave
 
 
 def test_tirar_uma_ferragem_automatica():

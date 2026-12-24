@@ -52,6 +52,7 @@ from motor.estrutura.lugares import (
     beiradas_da_peca,
     ferragem_de_costume,
     ferragem_no_ponto,
+    medida_do_perfil,
     onde_fica,
     ponto_da_ferragem,
 )
@@ -140,6 +141,7 @@ __all__ = [
     "ferragem_de_costume",
     "ferragem_no_ponto",
     "itens_do_projeto",
+    "medida_do_perfil",
     "numero",
     "onde_fica",
     "orcamento_do_projeto",
