@@ -504,6 +504,7 @@ class DesenhoDoVao:
             if largura > 60:
                 texto = f"{indice + 1}. {editor.e.modulos[indice].tipo_modulo.nome}"
                 escolhida = editor.selecionado == indice
+                tamanho = min(len(texto) * 5.6 + 12, largura - 16)
                 nome = ft.Container(
                     ft.Text(
                         texto,
@@ -513,15 +514,29 @@ class DesenhoDoVao:
                         max_lines=1,
                         overflow=ft.TextOverflow.ELLIPSIS,
                     ),
-                    width=min(len(texto) * 5.6 + 12, largura - 16),
+                    width=tamanho,
                     padding=ft.Padding.symmetric(horizontal=5, vertical=1),
                     bgcolor=LINHA if escolhida else "#E6FFFFFF",
                     border_radius=ft.BorderRadius.all(4),
                 )
-                left, top = self.px(x_mm) + 8, self.py(self._altura_modulos) + 8
+                left = self.px(x_mm) + 8
+                top = self._topo_do_nome(left, self.py(self._altura_modulos) + 8, tamanho)
                 nomes.append(ft.TransparentPointer(nome, left=left, top=top))
             x_mm += largura_mm
         return nomes
+
+    def _topo_do_nome(self, left: float, top: float, largura: float) -> float:
+        """O nome desce se a pessoa pôs uma ferragem no canto dele (o conector da bandeira)."""
+        r = self.editor.resultado
+        livre = top
+        for ferragem in r.ferragens_colocadas if r else []:
+            x, y = self.px(ferragem.x), self.py(ferragem.y)
+            # a ferragem com a etiqueta dela, que fica para o lado de dentro do vidro
+            antes, depois = (11, 40) if ferragem.lado == "esquerda" else (40, 11)
+            na_frente = x - antes < left + largura and x + depois > left
+            if na_frente and abs(y - top - 9) < 20:
+                livre = max(livre, y + 14)
+        return livre
 
     @staticmethod
     def _contorno_da_escolhida(largura: float, altura: float) -> ft.Control:
@@ -571,7 +586,8 @@ class DesenhoDoVao:
             height=altura,
             bgcolor=VIDRO_FRENTE if painel.frente or painel.papel == "porta" else VIDRO,
             border=ft.Border.all(1.2, LINHA),
-            alignment=ft.Alignment.CENTER,
+            # acima do meio: a 1 m do chão ficam o puxador e a fechadura
+            alignment=ft.Alignment(0, -0.3) if altura > 150 else ft.Alignment.CENTER,
         )
 
     def _transpasse(self, encontro: Encontro, x_mm: int, frente_na_direita: bool) -> ft.Control:

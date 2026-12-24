@@ -177,6 +177,23 @@ def test_ferragem_sem_vidro_nenhum_avisa(app, abrir):
     assert editor.historico == []
 
 
+def test_nome_da_peca_sai_de_baixo_do_conector(app, abrir):
+    def topo_do_nome() -> float:
+        return next(
+            solto.top
+            for solto in dentro_de(editor.desenho.area, ft.TransparentPointer)
+            if textos(solto) == ["1. Vidro fixo"]
+        )
+
+    editor = abrir(Modulo("fixo"))
+    livre = topo_do_nome()
+    conector = da_lista(editor, "ferragem", "conector_bandeira")
+    arrastar(editor, conector, 2500, 2390)  # no outro canto: o nome fica onde estava
+    assert topo_do_nome() == livre
+    arrastar(editor, conector, 200, 2390)
+    assert topo_do_nome() > livre
+
+
 def test_tirar_a_automatica_e_por_de_volta(app, abrir):
     editor = abrir(light_holder())
     editor.selecionar(0)

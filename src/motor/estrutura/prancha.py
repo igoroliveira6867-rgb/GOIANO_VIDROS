@@ -582,6 +582,8 @@ class _Desenho:
             pg.texto(cx, cy - tamanho / 3, texto, tamanho, True, AZUL_LINHA, "centro")
             return
         if largura_texto(medida, 6.5) < largura - 4:
+            if altura > 100 and painel.papel != "porta":
+                cy = y + altura * 0.65  # a 1 m do chão ficam o puxador e a fechadura
             pg.texto(cx, cy + 2, painel.codigo, 9, True, AZUL_LINHA, "centro")
             pg.texto(cx, cy - 7, medida, 6.5, cor=AZUL_LINHA, alinhar="centro")
         else:  # folha estreita no desenho: texto em pé
@@ -1022,6 +1024,8 @@ class _Prancha:
         if not comparacoes:
             return
         pressao = numero(self.r.parametros.pressao_kgf_m2, 0)
+        quantas = sum(len(comparacao.opcoes) for comparacao in comparacoes)
+        fluxo.garantir(54 + 12 * quantas)  # o título, a explicação e a tabela juntos
         fluxo.titulo("Com e sem parafuso")
         fluxo.paragrafo(
             f"Quanto cada jeito aguenta de vento e empurrão, já com a folga de segurança "

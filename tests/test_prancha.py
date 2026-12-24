@@ -171,3 +171,21 @@ def test_etiqueta_do_parafuso_desvia_da_ferragem():
     assert meio_do_p1(FerragemManual("conector_bandeira", 1, "esquerda", 200, "cima", 40)) > sozinha
     # longe dela, nada muda
     assert meio_do_p1(FerragemManual("conector_bandeira", 1, "direita", 200, "cima", 40)) == sozinha
+
+
+def test_tabela_com_e_sem_parafuso_nao_se_separa_do_titulo():
+    def pagina_de(texto: str, paginas: list[str]) -> int:
+        return next(i for i, pagina in enumerate(paginas) if texto in pagina)
+
+    for ferragens in range(6):  # a lista de ferragens empurra a tabela para o pé da coluna
+        m = Modulo("fixo", largura=1000, ferragens=[FerragemManual("puxador")] * ferragens)
+        e = Estrutura(
+            largura=2200, altura=2600, bandeira=Bandeira(450), modulos=[m, Modulo("correr_2f")]
+        )
+        pdf = gerar_prancha(calcular_estrutura(e))
+        paginas = [
+            zlib.decompress(fluxo).decode("cp1252")
+            for fluxo in re.findall(rb"stream\n(.*?)\nendstream", pdf, re.S)
+        ]
+        titulo = pagina_de("(COM E SEM PARAFUSO)", paginas)
+        assert pagina_de("(Nada: beirada solta)", paginas) == titulo, ferragens
