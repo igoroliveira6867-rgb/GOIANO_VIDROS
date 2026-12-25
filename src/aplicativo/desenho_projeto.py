@@ -1,7 +1,7 @@
 """O vão desenhado na tela de montar projetos, e tudo o que se arrasta para ele.
 
 ``DesenhoDoVao`` desenha a estrutura escolhida no ``EditorProjeto`` (vidros com o
-transpasse, parafusos, silicone PU, perfis e ferragens) e recebe o que a pessoa solta:
+transpasse, parafusos, silicone, perfis e ferragens) e recebe o que a pessoa solta:
 
 * uma **peça** (porta, Light Holder...) entra entre duas peças do vão;
 * um **alumínio** vai para a beirada mais perto ou para o encontro de dois vidros;
@@ -53,7 +53,7 @@ TRANSPASSE = "#78AFD8"  # onde um vidro passa por cima do outro
 LINHA = "#1C5288"
 PAREDE = "#BDBDBD"
 PARAFUSO = "#D32F2F"
-COLA = "#EF6C00"  # silicone PU
+COLA = "#EF6C00"  # silicone
 DESTINO = "#FF8F00"  # onde vai cair a peça que está sendo arrastada
 FUNDO_ERRO = "#FDECEA"
 ALUMINIO = "#78909C"  # perfis que o aplicativo põe
@@ -264,7 +264,7 @@ def icone_da_ferragem(chave: str, cor: str = FERRAGEM, tamanho: float = 26) -> f
 
 
 def _etiqueta(texto: str, cor: str) -> ft.Container:
-    """A1, F1, PU..."""
+    """A1, F1, SIL..."""
     return ft.Container(
         ft.Text(texto, size=10, weight=ft.FontWeight.BOLD, color=cor),
         width=26,
@@ -370,7 +370,7 @@ class DesenhoDoVao:
             if r.parafusos_total:
                 item(quadrinho(PARAFUSO, 7, 7, 4), "parafuso")
             if r.colagens:
-                item(quadrinho(COLA, 16, 4), "silicone PU")
+                item(quadrinho(COLA, 16, 4), "silicone")
             if r.conectores:
                 item(quadrinho(CONECTOR, 9, 9), "conector de vidro")
             if r.perfis_automaticos:
@@ -744,7 +744,7 @@ class DesenhoDoVao:
 
     # ---- o que o aplicativo põe -----------------------------------------------------
     def _automaticos(self) -> list[ft.Control]:
-        """Os perfis das beiradas (cinza) e onde vai só silicone PU (laranja)."""
+        """Os perfis das beiradas (cinza) e onde vai só silicone (laranja)."""
         r = self.editor.resultado
         if not r:
             return []
@@ -765,7 +765,7 @@ class DesenhoDoVao:
             )
         for cola in r.colagens:
             tamanho = max(cola.comprimento * self._k, 4)
-            dica = f"{cola.local}: só com silicone PU"
+            dica = f"{cola.local}: só com silicone"
             x, y = self.px(cola.x), self.py(cola.y)
             if cola.vertical:
                 na_esquerda = cola.x <= self.editor.e.largura / 2
@@ -780,7 +780,7 @@ class DesenhoDoVao:
                 etiqueta = (x + meio - 13, y - 22)
             controles += [
                 ft.TransparentPointer(faixa, left=left, top=top),
-                ft.TransparentPointer(_etiqueta("PU", COLA), left=etiqueta[0], top=etiqueta[1]),
+                ft.TransparentPointer(_etiqueta("SIL", COLA), left=etiqueta[0], top=etiqueta[1]),
             ]
         return controles
 

@@ -195,7 +195,7 @@ Se não passar, o app põe mais parafusos, um de cada vez, até passar, com no m
 | Escolha | O que é | Começa em |
 |---|---|---|
 | **Parafusos** | Perfil parafusado no piso ou na parede, no máximo a cada 50 cm | laterais |
-| **Silicone PU** | Perfil só colado, com um cordão de 8 mm em todo o comprimento | embaixo |
+| **Silicone** | Perfil só colado, com um cordão de 8 mm em todo o comprimento | embaixo |
 | **Nada** | Perfil solto | — |
 
 Embaixo é o perfil U do vidro fixo e da folha fixa, o trilho de baixo das janelas e o trilho de 7 mm do Light Holder. A porta pivotante não entra: o pivô de baixo é chumbado.
@@ -207,7 +207,7 @@ força no perfil = 30 kgf/m² × metade do vidro × comprimento do perfil
                   (embaixo, metade da altura; na lateral, metade da largura do vidro que encosta na parede)
 
 parafusos    aguenta = carga do parafuso (tabela 6.2) ÷ faixa que cada um segura
-silicone PU  aguenta = 8 mm × comprimento × 1,4 kgf/cm²
+silicone  aguenta = 8 mm × comprimento × 0,85 kgf/cm²
 nada         aguenta = 0,3 × peso do vidro em cima do perfil (atrito; só embaixo)
 ```
 
@@ -218,22 +218,23 @@ Tudo já dividido pelo fator de segurança 1,5. O resultado aparece em kgf/m²: 
 | Embaixo | Conta | Segura | |
 |---|---|---|---|
 | Parafusos | 7 a cada 48,3 cm; cada um recebe 16,9 kgf (× 1,5 = 25,3) e aguenta 50 | 59 kgf/m² | OK |
-| Silicone PU | 0,8 cm × 300 cm = 240 cm² × 1,4 = 336 kgf | 64 kgf/m² | OK |
+| Silicone | 0,8 cm × 300 cm = 240 cm² × 0,85 = 204 kgf | 39 kgf/m² | OK |
 | Nada | 0,3 × 147 kg de vidro = 44 kgf | 8 kgf/m² | NÃO PASSA |
 
-**De onde vêm os números do silicone PU.** São de referência; confira a ficha do que vocês usam.
+**De onde vêm os números do silicone.** Do boletim do **Siloc Silicone Acético** (ITW, 05/2020), um dos dois que a vidraçaria usa. O outro é o Soudal Multi Uso, também acético: as lojas citam cerca de 1,5 N/mm² (medido de outro jeito), então a conta fica com o do Siloc, o mais fraco dos dois.
 
-- A ficha de um selante de poliuretano (Sikaflex-1A Plus) dá perto de 10 kgf/cm² até rasgar. A conta usa **1,4 kgf/cm²** para vento e empurrão, que vêm e passam.
-- Para **peso pendurado o tempo todo** usa só **0,07 kgf/cm²**, porque a cola vai escorrendo. É a proporção das fachadas de vidro colado com silicone estrutural (20 psi para o vento e 1 psi para o peso). Por isso o aplicativo nunca deixa peso só na cola: em cima, nas pontas do trilho e do tubo e nas laterais da bandeira que seguram peso, sempre vão parafusos.
-- Há fabricante de PU 40 que avisa para **não usar como fixação estrutural**. Em fachada alta, guarda-corpo ou lugar com muita gente encostando, use parafusos.
-- Entram **1 tubo de silicone a cada 8 m** de cordão (arredondado para cima em cada estrutura), na lista de ferragens e no orçamento.
+- O boletim dá 0,6 MPa (uns 6 kgf/cm²) até rasgar. A conta usa **0,85 kgf/cm²** (1/7) para vento e empurrão, que vêm e passam.
+- Para **peso pendurado o tempo todo** usa só **0,04 kgf/cm²**, porque a cola vai escorrendo. É a proporção das fachadas de vidro colado com silicone estrutural (20 psi para o vento e 1 psi para o peso). Por isso o aplicativo nunca deixa peso só na cola: em cima, nas pontas do trilho e do tubo e nas laterais da bandeira que seguram peso, sempre vão parafusos.
+- O boletim diz para **não usar em colagem estrutural de vidro**, nem em superfície que oxida (ferro, aço comum). Um distribuidor do multiuso acético da Soudal avisa que ele **não serve para concreto**. Em piso de concreto, fachada alta, guarda-corpo ou lugar com muita gente encostando, use parafusos.
+- Entra **1 tubo de 280 ml a cada 3,5 m** de cordão de 8 mm (rendimento do boletim; arredondado para cima em cada estrutura), na lista de ferragens e no orçamento.
+- Quem usar um selante de poliuretano (PU) de verdade pode trocar os números pelos da ficha dele.
 
 Os valores mudam em **Parâmetros do cálculo**.
 
 **Outros parafusos:**
 
 - **Perfil U de cima do vidro fixo** (sem bandeira): só o espaçamento de 40 cm. O peso fica no piso.
-- **Bandeira**: perfil U de cima a cada 40 cm (só vento). O peso da bandeira que não está em cima de trilho vai metade para cada lateral, somado às pontas dos trilhos presos nela. Nas laterais da bandeira: espaçamento de 50 cm, ou mais se a carga pedir. Se ficarem a menos de 4 cm um do outro, não passa. Com peso pendurado nelas, vão parafusos mesmo que as outras laterais sejam só com silicone PU; se o peso fica no tubo ou nos trilhos, elas seguem a escolha das laterais.
+- **Bandeira**: perfil U de cima a cada 40 cm (só vento). O peso da bandeira que não está em cima de trilho vai metade para cada lateral, somado às pontas dos trilhos presos nela. Nas laterais da bandeira: espaçamento de 50 cm, ou mais se a carga pedir. Se ficarem a menos de 4 cm um do outro, não passa. Com peso pendurado nelas, vão parafusos mesmo que as outras laterais sejam só com silicone; se o peso fica no tubo ou nos trilhos, elas seguem a escolha das laterais.
 - **Pivô**: o pivô de baixo segura o peso; o de cima segura uma força para o lado. A placa do pivô de cima leva arredondar para cima(1,5 × força ÷ carga do parafuso) parafusos, no mínimo 2. Com bandeira, o pivô de cima vai na travessa da bandeira.
 - **Tubo 5 × 5 da bandeira** (I = 11,4 cm⁴, W = 4,57 cm³, 0,79 kg/m): onde há vidro fixo embaixo, o tubo fica apoiado nele; nos trechos sem vidro fixo embaixo (em cima das portas) ele trabalha como viga entre os apoios. Em cada trecho o app soma o peso do próprio tubo, do trilho, da bandeira em cima e das folhas penduradas, e confere a flecha (até o vão ÷ 500 e no máximo 4 mm) e a tensão no alumínio (até 70 N/mm²), como em 6.4. As **pontas do tubo** vão presas nas paredes (cantoneira): quantidade = arredondar para cima(1,5 × reação ÷ carga do parafuso da parede), no mínimo 2. Com o tubo, o peso da bandeira vai para o tubo, e as laterais da bandeira só seguram o vento.
 
@@ -247,7 +248,7 @@ força no pivô de cima = peso da porta × (largura ÷ 2 − 70 mm) ÷ altura
 - **Laranja (atenção)**: confira antes de fazer. Light Holder com vidro diferente de 8 mm, pivotante com vidro abaixo de 10 mm ou mais larga que 1,20 m, trilho no limite da flecha, ponta de trilho em cima da peça vizinha, lateral sem nada, puxador colocado na faixa do transpasse (a outra folha pode bater nele).
 - **Verde (OK)**: passou em tudo com o fator de segurança.
 
-A **prancha (PDF)** traz, para cada estrutura, o desenho em escala com as cotas (com o transpasse, o tubo, o silicone PU, o alumínio A1, A2... e as ferragens F1, F2... que a pessoa colocou), a lista de corte dos vidros com a furação, o lugar de cada ferragem no vidro, a tabela de parafusos (P1, P2...), a comparação com e sem parafuso, estas verificações com a conta de cada uma e os parâmetros usados. No fim vêm as coisas do projeto todo: o resumo das estruturas, o plano de corte, as ferragens somadas e as observações.
+A **prancha (PDF)** traz, para cada estrutura, o desenho em escala com as cotas (com o transpasse, o tubo, o silicone, o alumínio A1, A2... e as ferragens F1, F2... que a pessoa colocou), a lista de corte dos vidros com a furação, o lugar de cada ferragem no vidro, a tabela de parafusos (P1, P2...), a comparação com e sem parafuso, estas verificações com a conta de cada uma e os parâmetros usados. No fim vêm as coisas do projeto todo: o resumo das estruturas, o plano de corte, as ferragens somadas e as observações.
 
 ### 6.7 Alumínio e ferragens: automáticos ou colocados à mão
 
@@ -268,7 +269,7 @@ A **prancha (PDF)** traz, para cada estrutura, o desenho em escala com as cotas 
 No cartão **Alumínio e ferragens** há uma escolha para o alumínio e outra para as ferragens:
 
 - **Automático + os que eu colocar** (padrão);
-- **Só os que eu colocar**: a lista fica só com os A1, A2... (ou F1, F2...). Os parafusos e as verificações não mudam, e o silicone PU continua na lista, porque vem da fixação escolhida.
+- **Só os que eu colocar**: a lista fica só com os A1, A2... (ou F1, F2...). Os parafusos e as verificações não mudam, e o silicone continua na lista, porque vem da fixação escolhida.
 
 **Como comprar o alumínio** (vale para o projeto todo):
 
@@ -279,7 +280,7 @@ Como o plano é feito: os pedaços de cada perfil são ordenados do maior para o
 
 ### 6.8 Orçamento a partir do projeto
 
-O botão **Orçamento** do projeto gera um orçamento novo (na aba Orçamentos) com o cliente e o local do projeto e **um item para cada estrutura** que tem vidro. Cada item guarda o que a estrutura leva naquela hora (vidros com a medida de corte, pedaços de alumínio, ferragens e tubos de silicone PU): mudar o projeto depois não muda o orçamento já feito; para atualizar, gere de novo (vira outro número). Os preços vêm da tabela de Preços, como nos outros itens: vidro pela área cobrada (seção 2), ferragens por unidade, margem e instalação (seção 3).
+O botão **Orçamento** do projeto gera um orçamento novo (na aba Orçamentos) com o cliente e o local do projeto e **um item para cada estrutura** que tem vidro. Cada item guarda o que a estrutura leva naquela hora (vidros com a medida de corte, pedaços de alumínio, ferragens e tubos de silicone): mudar o projeto depois não muda o orçamento já feito; para atualizar, gere de novo (vira outro número). Os preços vêm da tabela de Preços, como nos outros itens: vidro pela área cobrada (seção 2), ferragens por unidade, margem e instalação (seção 3).
 
 O alumínio pode ser cobrado de dois jeitos, escolhidos ao gerar:
 

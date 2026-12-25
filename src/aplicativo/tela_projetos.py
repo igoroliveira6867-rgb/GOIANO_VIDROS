@@ -12,7 +12,7 @@ a cozinha...), escolhidas nas abas em cima do desenho. O editor abre por cima
   para escolher; arraste para mudar de lugar. Num alumínio (A1...) ou numa
   ferragem (F1...), o clique abre a janelinha com a medida certa e o "Tirar";
 * à direita, a peça escolhida (com o transpasse, que muda o desenho na hora), a
-  fixação (parafuso, silicone PU ou nada, com a conta dos três), o resultado, a
+  fixação (parafuso, silicone ou nada, com a conta dos três), o resultado, a
   estrutura, o alumínio e as ferragens, e os dados do projeto.
 
 Tudo é salvo sozinho a cada mudança. "Prancha (PDF)" gera a prancha com o
@@ -165,7 +165,7 @@ NOMES_MODO_FERRAGENS = {
     "auto": "Automáticas + as que eu colocar",
     "manual": "Só as que eu colocar",
 }
-NOMES_FIXACAO = {"parafuso": "Parafusos", "pu": "Silicone PU", "nada": "Nada"}
+NOMES_FIXACAO = {"parafuso": "Parafusos", "pu": "Silicone", "nada": "Nada"}
 # Onde se escolhe a fixação: chave da comparação, título e atributo da ``Estrutura``.
 FIXACOES = (
     ("baixo", "Embaixo", "fixar_baixo"),
@@ -741,7 +741,7 @@ class EditorProjeto:
         return {chave: self.nome_do_perfil(chave) for chave in dict.fromkeys(chaves)}
 
     def _ferragens(self) -> dict[str, str]:
-        """As ferragens que dá para colocar (o silicone PU sai da fixação escolhida)."""
+        """As ferragens que dá para colocar (o silicone sai da fixação escolhida)."""
         tabela = self.app.tabela
         chaves = [*PRIMEIRAS_FERRAGENS, *tabela.nomes_ferragens, *FERRAGENS, *tabela.ferragens]
         nomes = {chave: tabela.nome_ferragem(chave) for chave in dict.fromkeys(chaves)}
@@ -2258,7 +2258,7 @@ class EditorProjeto:
 
     # ---- painel: fixação -----------------------------------------------------------------
     def _preencher_fixacao(self) -> None:
-        """Parafuso, silicone PU ou nada: a escolha, com a conta dos três ao lado."""
+        """Parafuso, silicone ou nada: a escolha, com a conta dos três ao lado."""
         e, r = self.e, self.resultado
         comparacoes = {c.onde: c for c in r.com_e_sem_parafuso} if r else {}
         pressao = r.parametros.pressao_kgf_m2 if r else Parametros().pressao_kgf_m2
@@ -2402,7 +2402,7 @@ class EditorProjeto:
         if r.colagens:
             tubos = sum(i.quantidade for i in r.ferragens if i.ferragem == FERRAGEM_PU)
             controles += [
-                ft.Text("Silicone PU", weight=ft.FontWeight.W_600),
+                ft.Text("Silicone", weight=ft.FontWeight.W_600),
                 ft.Text(
                     f"{numero(r.metros_de_pu)} m de cordão · {tubos} tubo{'s' * (tubos != 1)}",
                     size=12,

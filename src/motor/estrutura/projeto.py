@@ -45,7 +45,7 @@ LADOS_PERFIL = ("cima", "baixo", "esquerda", "direita", "entre")
 # De que beirada do vidro se mede a altura de uma ferragem.
 BASES_FERRAGEM = ("baixo", "cima")
 # Como o trilho (ou perfil) de baixo e os das laterais são presos: parafuso, só silicone
-# PU ou nada.
+# ou nada.
 FIXAR = ("parafuso", "pu", "nada")
 # Como a bandeira encontra as peças de baixo.
 JUNCOES_BANDEIRA = ("perfil_u", "ferragens", "tubo")
@@ -294,7 +294,7 @@ class Estrutura:
     cor_perfis: str = "Preto"
     fixacao_cima: str = "concreto"  # onde entram os parafusos de cima
     fixacao_lateral: str = "tijolo_macico"  # e os das laterais
-    fixar_baixo: str = "pu"  # embaixo: "parafuso", "pu" (só silicone PU) ou "nada"
+    fixar_baixo: str = "pu"  # embaixo: "parafuso", "pu" (só silicone) ou "nada"
     fixar_laterais: str = "parafuso"  # nas laterais: o mesmo
     perfil_trilho: str = "kit"  # para o trilho preso só nas pontas
     aluminio: str = "auto"  # perfis: "auto" (o aplicativo põe) ou "manual" (só os arrastados)

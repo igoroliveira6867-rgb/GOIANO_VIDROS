@@ -5,7 +5,7 @@ Para cada estrutura do projeto:
 * uma página com o desenho de frente em escala, com as cotas, os vidros (código
   e medida de corte), o transpasse das folhas, as que correm (setas), a porta
   pivotante, o tubo e as ferragens da bandeira, os perfis arrastados (A1, A2...),
-  as ferragens colocadas (F1, F2...), o silicone PU e os parafusos marcados (P1,
+  as ferragens colocadas (F1, F2...), o silicone e os parafusos marcados (P1,
   P2...); ao lado, o que não passou, a lista de corte dos vidros, o lugar de cada
   ferragem no vidro, a tabela de parafusos e a conta com e sem parafuso;
 * depois, a memória de cálculo (cada verificação explicada), perfis, ferragens
@@ -72,7 +72,7 @@ CINZA_LINHA: Cor = (0.70, 0.70, 0.70)
 ALUMINIO: Cor = (0.62, 0.64, 0.66)
 ARRASTADO: Cor = (0.56, 0.14, 0.67)  # perfis arrastados (A1, A2...), roxo
 FERRAGEM: Cor = (0.00, 0.40, 0.36)  # ferragens colocadas (F1, F2...), verde-azulado
-COLA: Cor = (0.90, 0.49, 0.05)  # silicone PU, laranja
+COLA: Cor = (0.90, 0.49, 0.05)  # silicone, laranja
 
 COR_SITUACAO = {OK: VERDE, ATENCAO: AMARELO, NAO_PASSA: VERMELHO}
 TEXTO_SITUACAO = {OK: "OK", ATENCAO: "ATENÇÃO", NAO_PASSA: "NÃO PASSA"}
@@ -417,7 +417,7 @@ class _Desenho:
         return (x, y - 9 * perfil.ordem) if perfil.vertical else (x + 15 * perfil.ordem, y)
 
     def _silicone(self) -> None:
-        """Onde o perfil é preso só com silicone PU: um cordão laranja."""
+        """Onde o perfil é preso só com silicone: um cordão laranja."""
         pg = self.pagina
         for cola in self.r.colagens:
             x, y = self.ponto(cola.x, cola.y)
@@ -427,7 +427,7 @@ class _Desenho:
                 x += -1.2 if na_esquerda else 1.2
                 pg.linha(x, y, x, y + tamanho, 1.8, COLA)
                 xt, lado = (x - 11, "direita") if na_esquerda else (x + 11, "esquerda")
-                pg.texto(xt, y + tamanho / 2 - 2, "PU", 6.5, True, COLA, lado)
+                pg.texto(xt, y + tamanho / 2 - 2, "SIL", 6.5, True, COLA, lado)
             else:
                 pg.linha(x, y - 1.2, x + tamanho, y - 1.2, 1.8, COLA)
                 # no meio do primeiro vidro, longe do transpasse
@@ -436,7 +436,7 @@ class _Desenho:
                     default=cola.comprimento,
                 )
                 xt = x + min(tamanho, vidro * self.k) / 2
-                pg.texto(xt, y + 6, "PU", 6.5, True, COLA, "centro")
+                pg.texto(xt, y + 6, "SIL", 6.5, True, COLA, "centro")
 
     def _ferragens(self) -> None:
         """O que a pessoa colocou nos vidros (F1, F2...)."""
@@ -665,7 +665,7 @@ class _Desenho:
             ),
             (
                 bool(r.colagens),
-                "silicone PU, sem parafuso",
+                "silicone, sem parafuso",
                 14,
                 lambda x, y: pg.linha(x, y, x + 14, y, 1.8, COLA),
             ),
@@ -935,7 +935,7 @@ class _Prancha:
             f"{self.r.parafusos_total} parafusos",
         ]
         if self.r.colagens:
-            partes.append(f"{numero(self.r.metros_de_pu)} m de PU")
+            partes.append(f"{numero(self.r.metros_de_pu)} m de silicone")
         pagina.texto(fluxo.x + 70, fluxo.y - 25, "  ·  ".join(partes), 7.5)
         fluxo.espaco(altura + 6)
         ruins = [v for v in self.r.verificacoes if v.situacao != OK]
@@ -1019,7 +1019,7 @@ class _Prancha:
         fluxo.espaco(10)
 
     def _com_e_sem_parafuso(self, fluxo: _Fluxo) -> None:
-        """Cada lugar preso com parafusos, só com silicone PU e sem nada."""
+        """Cada lugar preso com parafusos, só com silicone e sem nada."""
         comparacoes = self.r.com_e_sem_parafuso
         if not comparacoes:
             return
@@ -1034,7 +1034,7 @@ class _Prancha:
             cor=CINZA,
         )
         fluxo.espaco(3)
-        nomes = {"parafuso": "Parafusos", "pu": "Silicone PU", "nada": "Nada"}
+        nomes = {"parafuso": "Parafusos", "pu": "Silicone", "nada": "Nada"}
         linhas, cores = [], {}
         for comparacao in comparacoes:
             for opcao in comparacao.opcoes:
