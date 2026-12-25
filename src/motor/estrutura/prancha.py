@@ -935,7 +935,7 @@ class _Prancha:
             f"{self.r.parafusos_total} parafusos",
         ]
         if self.r.colagens:
-            partes.append(f"{numero(self.r.metros_de_pu)} m de silicone")
+            partes.append(f"{numero(self.r.metros_de_pu)} m SIL")
         pagina.texto(fluxo.x + 70, fluxo.y - 25, "  ·  ".join(partes), 7.5)
         fluxo.espaco(altura + 6)
         ruins = [v for v in self.r.verificacoes if v.situacao != OK]
