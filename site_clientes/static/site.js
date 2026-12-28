@@ -49,12 +49,14 @@ function ligarFormulario(formulario, balao) {
   formulario.addEventListener("input", mostrar);
   formulario.addEventListener("submit", (evento) => {
     evento.preventDefault();
-    const link = linkDoWhatsapp(formulario.dataset.numero, mensagem());
+    const link = document.createElement("a");
+    link.href = linkDoWhatsapp(formulario.dataset.numero, mensagem());
+    link.rel = "noopener";
     // No celular o próprio link abre o aplicativo; no computador, o site continua aberto.
-    const celular = matchMedia("(pointer: coarse)").matches;
-    const aba = celular ? null : window.open(link, "_blank");
-    if (aba) aba.opener = null;
-    else location.href = link;
+    if (!matchMedia("(pointer: coarse)").matches) link.target = "_blank";
+    document.body.append(link);
+    link.click();
+    link.remove();
   });
   for (const atalho of document.querySelectorAll("[data-produto]")) {
     atalho.addEventListener("click", () => {
