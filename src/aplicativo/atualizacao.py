@@ -22,7 +22,6 @@ import http.client
 import json
 import os
 import re
-import ssl
 import subprocess
 import sys
 import tempfile
@@ -34,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
-from aplicativo.rede import CONEXAO_SEGURA_FALHOU, certificado_recusado
+from aplicativo.rede import CONEXAO_SEGURA_FALHOU, certificado_recusado, contexto_seguro
 from aplicativo.versao import VERSAO
 
 REPOSITORIO = "igoroliveira6867-rgb/GOIANO_VIDROS"
@@ -133,11 +132,6 @@ def interpretar(dados: dict | None, versao_atual: str = VERSAO) -> Busca:
     )
 
 
-def _contexto_ssl() -> ssl.SSLContext:
-    # No Windows usa os certificados do próprio Windows.
-    return ssl.create_default_context()
-
-
 def abrir_url(url: str, aceitar: str) -> AbstractContextManager[IO[bytes]]:
     """Abre um endereço do GitHub (segue os redirecionamentos do download)."""
     pedido = urllib.request.Request(
@@ -148,7 +142,7 @@ def abrir_url(url: str, aceitar: str) -> AbstractContextManager[IO[bytes]]:
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    return urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE, context=_contexto_ssl())
+    return urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE, context=contexto_seguro())
 
 
 def procurar(versao_atual: str = VERSAO, abrir: Abridor = abrir_url) -> Busca:

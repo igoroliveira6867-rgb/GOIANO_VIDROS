@@ -17,7 +17,6 @@ import http.client
 import json
 import re
 import secrets
-import ssl
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -25,7 +24,7 @@ from functools import cache
 from typing import Any
 from urllib.parse import urlsplit
 
-from aplicativo.rede import CONEXAO_SEGURA_FALHOU, certificado_recusado
+from aplicativo.rede import CONEXAO_SEGURA_FALHOU, certificado_recusado, contexto_seguro
 from aplicativo.versao import VERSAO
 
 QUEM_E_A_PAGINA = "goiano-vidros/acompanhamento"  # o mesmo de pagina_acompanhamento/src/index.js
@@ -149,8 +148,7 @@ class _SemDesvio(urllib.request.HTTPRedirectHandler):
 
 @cache
 def _conexao() -> urllib.request.OpenerDirector:
-    # No Windows usa os certificados do próprio Windows.
-    seguranca = urllib.request.HTTPSHandler(context=ssl.create_default_context())
+    seguranca = urllib.request.HTTPSHandler(context=contexto_seguro())
     return urllib.request.build_opener(seguranca, _SemDesvio)
 
 
