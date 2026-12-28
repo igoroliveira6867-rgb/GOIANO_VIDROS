@@ -52,7 +52,7 @@ A agenda ainda não passa de um aparelho para o outro. Cada um cuida dos links d
 
 ## Pôr a página na internet (uma vez só)
 
-Precisa de uma conta no [Cloudflare](https://dash.cloudflare.com/sign-up). O plano grátis serve. Há dois caminhos.
+Precisa de uma conta no [Cloudflare](https://dash.cloudflare.com/sign-up). O plano grátis serve e não pede cartão. Há dois caminhos.
 
 ### Pelo site do Cloudflare
 
