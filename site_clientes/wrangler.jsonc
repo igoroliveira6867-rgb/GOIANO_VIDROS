@@ -1,0 +1,11 @@
+// Como o site vai para o Cloudflare. Passo a passo em docs/site.md.
+{
+  "$schema": "../pagina_acompanhamento/node_modules/wrangler/config-schema.json",
+  "name": "goiano-vidros-site",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  // Só páginas prontas, sem programa no servidor: visitas grátis e sem limite.
+  "assets": { "directory": "./publico", "not_found_handling": "404-page" }
+}

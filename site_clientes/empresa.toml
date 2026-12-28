@@ -1,0 +1,48 @@
+# Dados da Goiano Vidros que aparecem no site. Tudo o que está aqui é PÚBLICO.
+# Sem o WhatsApp e a cidade, o site não é montado para a internet (só a prévia).
+# Como montar e publicar: docs/site.md
+
+whatsapp = "(65) 99336-2478"  # para onde vão os pedidos
+cidade = "Cuiabá - MT"
+
+# Daqui para baixo, o que ficar vazio não aparece no site.
+telefone = ""  # só se for um número diferente do WhatsApp
+endereco = "Rua Onze, 7, Loteamento Belita Costa Marques"
+cep = "78091-321"
+mapa = "https://maps.google.com/?cid=6763597161990330032"  # a empresa no Google Maps
+atende = ""    # ex.: "Cuiabá, Várzea Grande e região"
+horario = []   # ex.: ["Segunda a sexta: 7h às 11h30 e 13h às 19h", "Sábado: 7h às 12h"]
+instagram = "@goianovidros"
+marca_do_vidro = "Blindex"
+
+# Nome da cor e o tom dela na porta de exemplo, com a força do escurecido nos dois últimos
+# algarismos (00 é transparente, ff tapa tudo). Para tirar uma cor do site, apague a linha.
+[cores_do_vidro]
+Incolor = "#dff3ee2e"
+Verde = "#2f8f6466"
+"Fumê" = "#15191c99"
+Bronze = "#4a2c1499"
+Refletivo = "#a9c4d4c4"
+
+[cores_do_aluminio]
+Branco = "#f4f5f5"
+Fosco = "#aab1b5"
+Bronze = "#5b4030"
+Preto = "#1d2124"
+
+# As fotos são arquivos de static/fotos, feitos com site_clientes/fotos.py. A capa é a da primeira
+# tela e a loja fica junto dos contatos. Os serviços feitos aparecem na ordem daqui, e o produto é o
+# que "Quero um parecido" marca no pedido.
+#
+# [capa]
+# arquivo = "piscina.webp"
+# legenda = "Casa com portas de correr de vidro escuro, de frente para a piscina"
+#
+# [loja]
+# arquivo = "loja.webp"
+# legenda = "A frente da vidraçaria"
+#
+# [[fotos]]
+# arquivo = "box-preto.webp"
+# legenda = "Box de canto com alumínio preto"
+# produto = "Box de canto (em L)"

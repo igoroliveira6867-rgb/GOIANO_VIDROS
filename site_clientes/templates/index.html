@@ -1,162 +1,292 @@
 {% extends "base.html" %}
 
-{% macro icone(categoria) -%}
-<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  {%- if categoria == "Janelas" -%}
-  <rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v16M3 12h18"/>
-  {%- elif categoria == "Box para banheiro" -%}
-  <path d="M5 21V5a2 2 0 0 1 2-2h1"/><path d="M5 6h4"/><path d="M11 9v12M19 9v12M11 9h8"/><path d="M14 5.5v1M16 5v1M15 7v1"/>
-  {%- elif categoria == "Portas" -%}
-  <rect x="5" y="2.5" width="14" height="19" rx="1"/><path d="M15 11v2"/>
-  {%- elif categoria == "Fixos e guarda-corpos" -%}
-  <path d="M3 8h18M3 20h18"/><rect x="4" y="10" width="7" height="8" rx=".5"/><rect x="13" y="10" width="7" height="8" rx=".5"/>
-  {%- else -%}
-  <path d="M3 17 17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>
-  {%- endif -%}
-</svg>
-{%- endmacro %}
+{% macro icone_whats() %}
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.6-.3z"/></svg>
+{% endmacro %}
+
+{% macro setas(antes, depois) %}
+<button class="seta seta--antes" type="button" data-anda="-1" aria-label="{{ antes }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-7-7 7 7 7"/></svg></button>
+<button class="seta seta--depois" type="button" data-anda="1" aria-label="{{ depois }}"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-7 7 7-7 7"/></svg></button>
+{% endmacro %}
+
+{% macro imagem(versao, texto, depois=true) %}
+<img src="{{ raiz }}fotos/{{ versao.arquivo }}" width="{{ versao.largura }}" height="{{ versao.altura }}" alt="{{ texto }}" draggable="false" {{ 'loading="lazy" decoding="async"' if depois else 'fetchpriority="high"' }}>
+{% endmacro %}
+
+{% macro quero_parecido(foto, classe) %}
+<a class="{{ classe }}" href="#orcamento" data-produto="{{ foto.produto }}" data-recado="Quero um parecido com a foto do site: {{ foto.legenda }}.">Quero um parecido</a>
+{% endmacro %}
+
+{% macro escolha(titulo, campo, cores, marcada) %}
+<fieldset class="escolha">
+  <legend>{{ titulo }}</legend>
+  <div class="escolha__cores">
+  {% for nome, tom in cores.items() %}
+  <label>
+    <input type="radio" name="{{ campo }}" value="{{ nome }}" data-tom="{{ tom }}"{% if nome == marcada or (loop.first and marcada not in cores) %} checked{% endif %}>
+    <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#fff" d="M0 0h48v48H0z"/>{% if campo == "vidro" %}<path fill="#8fc4dc" d="M0 0h48v26H0z"/><path fill="#7fa24c" d="M0 26h48v22H0z"/>{% endif %}<path fill="{{ tom }}" d="M0 0h48v48H0z"/><path fill="#fff" fill-opacity=".28" d="M0 36 36 0h12L0 48z"/></svg>
+    {{ nome }}
+  </label>
+  {% endfor %}
+  </div>
+</fieldset>
+{% endmacro %}
+
+{% set descricao %}Vidraçaria em {{ dados.cidade }}: janelas, box para banheiro, portas, guarda-corpos e vidros fixos em vidro temperado sob medida, com instalação.{% endset %}
+
+{% block cabeca %}
+  <meta name="description" content="{{ descricao }}">
+  {% if previa %}
+  <meta name="robots" content="noindex, nofollow">
+  {% else %}
+  <link rel="canonical" href="{{ dados.site }}/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:url" content="{{ dados.site }}/">
+  <meta property="og:site_name" content="{{ dados.nome }}">
+  <meta property="og:title" content="Vidraçaria {{ dados.nome }}: vidro temperado sob medida">
+  <meta property="og:description" content="{{ descricao }}">
+  <meta property="og:image" content="{{ dados.site }}/previa.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <script type="application/ld+json">{{ para_o_google|tojson }}</script>
+  {% endif %}
+  <script type="module" src="{{ raiz }}site.js"></script>
+{% endblock %}
+
+{% block menu %}
+<nav class="menu" aria-label="Menu">
+  {% if fotos %}<a href="#servicos">Serviços</a>{% endif %}
+
+  <a href="#produtos">Produtos</a>
+  {% if dados.cores_do_vidro and dados.cores_do_aluminio %}<a href="#cores">Cores</a>{% endif %}
+
+  <a href="#como-funciona">Como funciona</a>
+  <a href="#contato">Contato</a>
+  <a class="menu__pedido" href="#orcamento">Orçamento</a>
+</nav>
+{% endblock %}
 
 {% block conteudo %}
-<section class="destaque">
-  <div class="conteiner destaque__grade">
-    <div>
-      <p class="selo">Vidro temperado · sob medida · com instalação</p>
-      <h1>Seu projeto em vidro temperado, do jeito certo.</h1>
-      <p class="destaque__texto">
-        Janelas, box para banheiro, portas, guarda-corpos e vidros fixos.
-        A gente mede, fabrica na medida e instala para você.
-      </p>
-      <div class="botoes">
-        <a class="botao botao--principal" href="#orcamento">Pedir orçamento</a>
-        {% if whatsapp %}
-        <a class="botao botao--whats" href="{{ whatsapp }}" target="_blank" rel="noopener">Chamar no WhatsApp</a>
-        {% endif %}
-      </div>
-    </div>
-    <div class="vitrine" aria-hidden="true">
-      <div class="vitrine__folha vitrine__folha--1"></div>
-      <div class="vitrine__folha vitrine__folha--2"></div>
-      <div class="vitrine__trilho"></div>
-    </div>
+<main>
+<section class="capa">
+  <div class="capa__vao">
+    {% if capa %}
+    <img class="capa__reflexo" src="{{ raiz }}fotos/{{ capa.grande.arquivo }}" alt="" width="{{ capa.grande.largura }}" height="{{ capa.grande.altura }}">
+    {{ imagem(capa.grande, capa.legenda, depois=false) }}
+    {% endif %}
+    <div class="capa__folha capa__folha--fixa"></div>
+    <div class="capa__folha capa__folha--corre"><i class="puxador"></i></div>
+  </div>
+  <div class="capa__texto" id="inicio">
+    <h1>Vidro temperado sob medida</h1>
+    <p>Janelas, portas, box e guarda-corpos. A gente mede no local, manda fazer o vidro na medida certa e instala.
+      {% if dados.atende %}Atendemos {{ mostrar(dados.atende, "atende") }}.{% endif %}</p>
+    <p class="botoes">
+      <a class="botao" href="#orcamento">Pedir orçamento</a>
+      <a class="botao botao--vidro" href="{{ whatsapp }}" target="_blank" rel="noopener">{{ icone_whats() }} WhatsApp</a>
+    </p>
   </div>
 </section>
 
-<section id="servicos" class="secao">
-  <div class="conteiner">
-    <h2>O que a gente faz</h2>
-    <p class="secao__intro">Tudo em vidro temperado, feito na medida do seu espaço.</p>
-    <div class="grade-cartoes">
-      {% for grupo in servicos %}
-      <article class="cartao">
-        <div class="cartao__icone">{{ icone(grupo.categoria) }}</div>
-        <h3>{{ grupo.categoria }}</h3>
-        <ul class="lista-produtos">
-          {% for modelo in grupo.modelos %}
-          <li><strong>{{ modelo.nome }}</strong><span>{{ modelo.descricao }}</span></li>
-          {% endfor %}
-        </ul>
-      </article>
-      {% endfor %}
-    </div>
+{% if fotos %}
+<section class="secao servicos" id="servicos">
+  <div class="servicos__topo faixa">
+    <h2>Serviços feitos</h2>
+    <p>Gostou de um? Toque em “Quero um parecido”.</p>
+    <div class="servicos__setas">{{ setas("Fotos anteriores", "Próximas fotos") }}</div>
   </div>
-</section>
-
-<section id="vantagens" class="secao secao--clara">
-  <div class="conteiner">
-    <h2>Por que vidro temperado?</h2>
-    <div class="grade-vantagens">
-      {% for titulo, texto in vantagens %}
-      <div class="vantagem">
-        <h3>{{ titulo }}</h3>
-        <p>{{ texto }}</p>
-      </div>
-      {% endfor %}
-    </div>
-  </div>
-</section>
-
-<section id="como-funciona" class="secao">
-  <div class="conteiner">
-    <h2>Como funciona</h2>
-    <ol class="passos">
-      {% for titulo, texto in passos %}
-      <li class="passo">
-        <span class="passo__numero">{{ loop.index }}</span>
-        <h3>{{ titulo }}</h3>
-        <p>{{ texto }}</p>
+  <ul class="trilho" id="trilho">
+    {% for foto in fotos %}
+    <li>
+      <a href="{{ raiz }}fotos/{{ foto.grande.arquivo }}" data-foto draggable="false">{{ imagem(foto.pequena, foto.legenda) }}</a>
+      <p>{{ foto.legenda }}</p>
+      {{ quero_parecido(foto, "trilho__pedir") }}
+    </li>
+    {% endfor %}
+  </ul>
+  <dialog class="album" id="album" aria-label="Fotos dos serviços">
+    <ul class="album__fotos">
+      {% for foto in fotos %}
+      <li>
+        {{ imagem(foto.grande, foto.legenda) }}
+        <p>{{ foto.legenda }}</p>
+        {{ quero_parecido(foto, "botao") }}
       </li>
       {% endfor %}
-    </ol>
+    </ul>
+    {{ setas("Foto anterior", "Próxima foto") }}
+    <button class="seta album__fechar" type="button" aria-label="Fechar"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
+  </dialog>
+</section>
+{% endif %}
+
+<section class="secao faixa" id="produtos">
+  <h2>O que a gente faz</h2>
+  <p class="intro">Toque no que você precisa para pedir o orçamento.</p>
+  <ul class="fachada">
+    {% for categoria, modelos in grupos %}
+    {% for modelo in modelos %}
+    <li><a href="#orcamento" data-produto="{{ modelo.nome }}">
+      {{ desenho(modelo.chave) }}
+      <h3>{{ modelo.nome }}</h3>
+      <p>{{ modelo.descricao }}</p>
+    </a></li>
+    {% endfor %}
+    {% endfor %}
+    <li><a href="#orcamento" data-produto="{{ outro_produto }}">
+      {{ desenho("outro") }}
+      <h3>{{ outro_produto }}</h3>
+      <p>Não achou o que precisa? Conte a sua ideia e a gente vê como fazer.</p>
+    </a></li>
+  </ul>
+</section>
+
+{% if dados.cores_do_vidro and dados.cores_do_aluminio %}
+<section class="cores" id="cores">
+  <div class="cores__titulo">
+    <h2>Veja como fica</h2>
+    <p class="intro">Toque nas cores e a porta muda na hora. A cor de verdade pode variar um pouco da tela: na visita a gente mostra.</p>
+  </div>
+  <div class="cores__cena">{% include "porta.svg" %}</div>
+  <form class="cores__escolhas" id="escolhas">
+    {{ escolha("Vidro", "vidro", dados.cores_do_vidro, "Fumê") }}
+    {{ escolha("Alumínio", "aluminio", dados.cores_do_aluminio, "Preto") }}
+    <a class="botao" href="#orcamento" id="pedir-cores">Pedir com estas cores</a>
+  </form>
+</section>
+{% endif %}
+
+<section class="secao faixa porque">
+  <div>
+    <h2>Por que vidro temperado?</h2>
+    <dl>
+      <dt>Aguenta mais</dt>
+      <dd>É de 4 a 5 vezes mais resistente que o vidro comum da mesma espessura, e sofre menos com o calor do banho.</dd>
+      <dt>Se quebrar, machuca menos</dt>
+      <dd>Ele se desfaz em grãos pequenos, em vez de pedaços grandes que cortam.</dd>
+      <dt>Tem que ser na medida</dt>
+      <dd>Depois de temperado, o vidro não pode mais ser cortado nem furado. Por isso a gente mede no local antes de mandar fazer.</dd>
+      {% if dados.marca_do_vidro %}
+      <dt>Vidro {{ dados.marca_do_vidro }}</dt>
+      <dd>É a marca com que a gente trabalha.</dd>
+      {% endif %}
+    </dl>
+  </div>
+  <div class="quebrados">
+    <figure>{{ vidro_comum }}<figcaption><strong>Vidro comum</strong> quebra em pedaços grandes e pontudos.</figcaption></figure>
+    <figure>{{ vidro_temperado }}<figcaption><strong>Vidro temperado</strong> quebra em grãos pequenos.</figcaption></figure>
   </div>
 </section>
 
-<section id="orcamento" class="secao secao--azul">
-  <div class="conteiner orcamento">
-    <div class="orcamento__texto">
-      <h2>Peça seu orçamento</h2>
-      <p>Preencha os dados e toque em enviar: o WhatsApp abre com a mensagem pronta para você mandar para a gente.</p>
-      <p>Não sabe as medidas? Sem problema, a gente mede no local.</p>
+<section class="secao faixa como" id="como-funciona">
+  <h2>Como funciona</h2>
+  <ol class="passos">
+    <li><h3>Você pede</h3><p>Conte o que precisa, pelo site ou direto no WhatsApp.</p></li>
+    <li><h3>A gente mede</h3><p>Vamos até o local tirar as medidas e as dúvidas.</p></li>
+    <li><h3>O vidro é feito</h3><p>Ele é cortado, furado e temperado do tamanho certo.</p></li>
+    <li><h3>A gente instala</h3><p>No dia combinado, com o alumínio e as ferragens.</p></li>
+  </ol>
+  <div class="acompanhe">
+    <div>
+      <h3>Você acompanha pelo celular</h3>
+      <p>Depois de fechar o serviço, você recebe um link que mostra em que etapa ele está. É só abrir, sem senha e sem instalar nada.</p>
     </div>
-    <form class="formulario" method="post" action="/orcamento#orcamento" novalidate>
-      {% if erros %}
-      <p class="formulario__alerta" role="alert">Confira os campos marcados abaixo.</p>
-      {% endif %}
-
-      <label for="nome">Seu nome *</label>
-      <input id="nome" name="nome" autocomplete="name" maxlength="100" required value="{{ valores.nome or '' }}"
-             {% if erros.nome %}aria-invalid="true" aria-describedby="erro-nome"{% endif %}>
-      {% if erros.nome %}<p class="erro" id="erro-nome">{{ erros.nome }}</p>{% endif %}
-
-      <label for="telefone">Telefone / WhatsApp *</label>
-      <input id="telefone" name="telefone" type="tel" inputmode="tel" autocomplete="tel" maxlength="30"
-             placeholder="(62) 90000-0000" required value="{{ valores.telefone or '' }}"
-             {% if erros.telefone %}aria-invalid="true" aria-describedby="erro-telefone"{% endif %}>
-      {% if erros.telefone %}<p class="erro" id="erro-telefone">{{ erros.telefone }}</p>{% endif %}
-
-      <label for="local">Bairro e cidade</label>
-      <input id="local" name="local" maxlength="100" value="{{ valores.local or '' }}">
-
-      <label for="produto">O que você precisa? *</label>
-      <select id="produto" name="produto" required
-              {% if erros.produto %}aria-invalid="true" aria-describedby="erro-produto"{% endif %}>
-        <option value="">Escolha uma opção</option>
-        {% for produto in produtos %}
-        <option {% if valores.produto == produto %}selected{% endif %}>{{ produto }}</option>
-        {% endfor %}
-      </select>
-      {% if erros.produto %}<p class="erro" id="erro-produto">{{ erros.produto }}</p>{% endif %}
-
-      <label for="medidas">Medidas aproximadas</label>
-      <input id="medidas" name="medidas" maxlength="200" placeholder="Ex.: 1,20 m de largura por 1,00 m de altura" value="{{ valores.medidas or '' }}">
-
-      <label for="mensagem">Mensagem</label>
-      <textarea id="mensagem" name="mensagem" rows="3" maxlength="1000" placeholder="Cor do vidro, cor do alumínio, prazo...">{{ valores.mensagem or '' }}</textarea>
-
-      <button class="botao botao--whats botao--largo" type="submit">Enviar pelo WhatsApp</button>
-    </form>
+    <div class="celular" role="img" aria-label="Exemplo da página de acompanhamento: o pedido foi confirmado e o vidro está em produção.">
+      <div class="celular__tela" aria-hidden="true">
+        <div class="celular__topo"><small>{{ dados.nome }}</small><strong>Olá, Maria!</strong></div>
+        <div class="celular__cartao">
+          <small>Situação agora</small><strong>Vidro em produção</strong>
+          <span class="celular__barra"><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+        <ul class="celular__cartao">
+          <li class="feito">Pedido confirmado</li>
+          <li class="agora">Vidro em produção</li>
+          <li>Vidro pronto</li>
+          <li>Pronto para instalar</li>
+          <li>Concluído</li>
+        </ul>
+      </div>
+    </div>
   </div>
 </section>
 
-<section id="contato" class="secao">
-  <div class="conteiner">
+<section class="secao faixa pedido" id="orcamento">
+  <div>
+    <h2>Peça o seu orçamento</h2>
+    <p>Preencha e toque em enviar: o WhatsApp abre com a mensagem pronta. Se tiver uma foto do lugar, mande também na conversa.</p>
+    <div class="conversa" aria-hidden="true">
+      <p>Sua mensagem vai assim:</p>
+      <div class="balao" id="balao"></div>
+    </div>
+  </div>
+  <form id="pedido" data-numero="{{ numero }}" action="{{ whatsapp }}">
+    <noscript><p class="recado">Este formulário precisa do JavaScript ligado. <a href="{{ whatsapp }}">Chame direto no WhatsApp</a>.</p></noscript>
+    <div class="campos">
+      <div class="largo">
+        <label for="produto">O que você precisa?</label>
+        <select id="produto" name="produto" required>
+          <option value="">Escolha uma opção</option>
+          {% for categoria, modelos in grupos %}
+          <optgroup label="{{ categoria }}">
+            {% for modelo in modelos %}
+            <option>{{ modelo.nome }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+          <option>{{ outro_produto }}</option>
+        </select>
+      </div>
+      <div>
+        <label for="nome">Seu nome</label>
+        <input id="nome" name="nome" maxlength="80" autocomplete="name" required pattern=".*\S.*" title="Escreva o seu nome">
+      </div>
+      <div>
+        <label for="local">Bairro e cidade</label>
+        <input id="local" name="local" maxlength="100">
+      </div>
+      <div>
+        <label for="medidas">Medidas <span>(se souber)</span></label>
+        <input id="medidas" name="medidas" maxlength="120" placeholder="Ex.: 1,20 m por 1,90 m">
+      </div>
+      <div>
+        <label for="cor">Cores <span>(se já escolheu)</span></label>
+        <input id="cor" name="cor" maxlength="120" placeholder="Do vidro e do alumínio">
+      </div>
+      <div class="largo">
+        <label for="recado">Mais alguma coisa? <span>(se quiser)</span></label>
+        <textarea id="recado" name="recado" rows="2" maxlength="600"></textarea>
+      </div>
+    </div>
+    <button class="botao botao--zap" type="submit">{{ icone_whats() }} Enviar pelo WhatsApp</button>
+    <p class="recado">O site não guarda nada do que você escreve aqui: vai tudo só na mensagem.</p>
+  </form>
+</section>
+
+<section class="secao faixa contato" id="contato">
+  <div>
     <h2>Fale com a gente</h2>
-    <div class="contatos">
-      {% if whatsapp %}
-      <a class="contato" href="{{ whatsapp }}" target="_blank" rel="noopener"><span>WhatsApp</span><strong>{{ empresa.whatsapp or empresa.telefone }}</strong></a>
-      {% endif %}
-      {% if empresa.telefone %}
-      <a class="contato" href="{{ telefone_link }}"><span>Telefone</span><strong>{{ empresa.telefone }}</strong></a>
-      {% endif %}
-      {% if empresa.endereco or empresa.cidade %}
-      <div class="contato"><span>Endereço</span><strong>{{ empresa.endereco }}{% if empresa.endereco and empresa.cidade %} – {% endif %}{{ empresa.cidade }}</strong></div>
+    <dl class="contatos">
+      <div><dt>WhatsApp</dt><dd><a href="{{ whatsapp }}" target="_blank" rel="noopener">{{ mostrar(dados.whatsapp, "whatsapp") }}</a></dd></div>
+      {% if dados.telefone %}
+      <div><dt>Telefone</dt><dd><a href="{{ telefone_link }}">{{ dados.telefone }}</a></dd></div>
       {% endif %}
       {% if instagram %}
-      <a class="contato" href="{{ instagram }}" target="_blank" rel="noopener"><span>Instagram</span><strong>@{{ empresa.instagram.lstrip('@') }}</strong></a>
+      <div><dt>Instagram</dt><dd><a href="{{ instagram }}" target="_blank" rel="noopener">{{ mostrar(dados.instagram, "instagram") }}</a></dd></div>
       {% endif %}
-      {% if not (whatsapp or empresa.telefone or empresa.endereco or empresa.cidade or instagram) %}
-      <p>Use o formulário acima para falar com a gente.</p>
+      <div><dt>{{ "Endereço" if dados.endereco else "Cidade" }}</dt><dd><a href="{{ mapa }}" target="_blank" rel="noopener">
+        {%- if dados.endereco %}{{ mostrar(dados.endereco, "endereco") }}<br>{% endif %}{{ mostrar(dados.cidade, "cidade") }}{% if dados.cep %}, {{ dados.cep }}{% endif %}</a></dd></div>
+      {% if dados.horario %}
+      <div><dt>Horário</dt><dd>{% for linha in dados.horario %}{{ mostrar(linha, "horario") }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div>
       {% endif %}
-    </div>
+    </dl>
   </div>
+  {% if loja %}<div class="contato__foto">{{ imagem(loja.grande, loja.legenda) }}</div>{% endif %}
+
 </section>
+</main>
+{% endblock %}
+
+{% block fim %}
+<a class="flutuante" id="flutuante" href="{{ whatsapp }}" target="_blank" rel="noopener" aria-label="Conversar no WhatsApp">{{ icone_whats() }}</a>
 {% endblock %}

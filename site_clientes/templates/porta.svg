@@ -1,0 +1,101 @@
+<svg class="cena" viewBox="0 0 800 640" role="img" aria-label="Porta de correr de quatro folhas, com uma aberta para um jardim com ipê-amarelo">
+  <defs>
+    <linearGradient id="ceu" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3f9fd2"/><stop offset=".62" stop-color="#a9dcef"/><stop offset="1" stop-color="#f3f3dc"/>
+    </linearGradient>
+    <linearGradient id="campo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a6bd58"/><stop offset="1" stop-color="#6f9a3f"/>
+    </linearGradient>
+    <linearGradient id="tronco" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7a5a41"/><stop offset="1" stop-color="#4a3224"/>
+    </linearGradient>
+    <!-- A luz no alumínio, por cima da cor escolhida -->
+    <linearGradient id="deitado" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".16" stop-color="#fff" stop-opacity=".07"/><stop offset=".6" stop-color="#fff" stop-opacity=".02"/><stop offset="1" stop-color="#000" stop-opacity=".26"/>
+    </linearGradient>
+    <linearGradient id="em-pe" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".3" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".22"/>
+    </linearGradient>
+    <clipPath id="vao"><path d="M82 72h676v476H82z"/></clipPath>
+  </defs>
+
+  <!-- Sol no piso: some para fora do quadro, por cima do piso da página -->
+  <g class="cena__sol">
+    <path d="M82 554h676L620 640H-90z"/>
+    <path class="cena__sombra" d="M254 554h7L140 640h-8zM416 554h8L322 640h-9zM588 554h12L498 640h-14z"/>
+  </g>
+
+  <!-- Lá fora -->
+  <g clip-path="url(#vao)">
+    <path d="M82 72h676v320H82z" fill="url(#ceu)"/>
+    <g fill="#fff">
+      <path d="M112 172q8-24 36-22 14-26 46-18 22-16 44 6 32-4 36 22 20 0 22 12z" opacity=".92"/>
+      <path d="M640 146q6-18 28-16 12-18 36-12 18-10 32 6 22-2 26 22z" opacity=".8"/>
+      <path d="M300 226q5-13 22-12 9-14 28-9 15-6 25 5 18 0 20 16z" opacity=".7"/>
+    </g>
+    <!-- Chapada -->
+    <path d="M82 336l44-34 22-34h150l20 26 66 12 40-32h166l30 34 138 16v82H82z" fill="#86b3c4"/>
+    <path d="M148 268h150l8 11H142zM424 274h166l10 11H410z" fill="#b5d3da"/>
+    <path d="M82 366q92-40 196-22t214-8 266 14v60H82z" fill="#5c9680"/>
+    <g fill="#43795f">
+      <circle cx="146" cy="352" r="11"/><circle cx="164" cy="355" r="9"/><circle cx="300" cy="350" r="9"/>
+      <circle cx="318" cy="352" r="12"/><circle cx="676" cy="342" r="12"/><circle cx="698" cy="345" r="10"/>
+    </g>
+    <path d="M82 392q150-26 330-6t346-14v190H82z" fill="url(#campo)"/>
+    <path d="M82 436q190-32 380-8t296-20v24q-130 32-300 18t-376 14z" fill="#8fae4b"/>
+    <!-- Ipê -->
+    <ellipse cx="500" cy="502" rx="150" ry="17" fill="#567f34"/>
+    <ellipse cx="506" cy="499" rx="122" ry="10" fill="#f6b81c"/>
+    <path d="M482 504q12-46 8-92-5-30-46-66l7-8q34 22 50 44-6-34-22-66l10-5q22 34 26 70 12-40 40-64l9 8q-26 34-34 72 20-22 48-34l5 9q-40 26-52 62-5 36 7 70z" fill="url(#tronco)"/>
+    <g fill="#d98e0a"><circle cx="415" cy="315" r="39"/><circle cx="447" cy="263" r="45"/><circle cx="507" cy="223" r="53"/><circle cx="573" cy="243" r="49"/><circle cx="619" cy="299" r="41"/><circle cx="559" cy="311" r="41"/><circle cx="487" cy="311" r="41"/><circle cx="395" cy="293" r="25"/><circle cx="471" cy="217" r="29"/><circle cx="547" cy="199" r="29"/><circle cx="627" cy="259" r="27"/><circle cx="523" cy="275" r="47"/><circle cx="437" cy="333" r="25"/><circle cx="597" cy="331" r="27"/></g>
+    <g fill="#f3b11a"><circle cx="408" cy="304" r="38"/><circle cx="440" cy="252" r="44"/><circle cx="500" cy="212" r="52"/><circle cx="566" cy="232" r="48"/><circle cx="612" cy="288" r="40"/><circle cx="552" cy="300" r="40"/><circle cx="480" cy="300" r="40"/><circle cx="388" cy="282" r="24"/><circle cx="464" cy="206" r="28"/><circle cx="540" cy="188" r="28"/><circle cx="620" cy="248" r="26"/><circle cx="516" cy="264" r="46"/><circle cx="430" cy="322" r="24"/><circle cx="590" cy="320" r="26"/></g>
+    <g fill="none" stroke-linecap="round">
+      <path d="M428 322h0M576 259h0M547 327h0M605 292h0M435 338h0M542 296h0M584 327h0M511 308h0M407 322h0M498 291h0M565 295h0M608 326h0M618 273h0M604 265h0M557 264h0M484 312h0M615 311h0M533 317h0M611 250h0M448 319h0M638 293h0M592 302h0M637 264h0M576 281h0M536 268h0M641 245h0M513 287h0M548 280h0M392 334h0M454 302h0M622 290h0M463 320h0M416 340h0M636 314h0" stroke="#dc930c" stroke-width="13"/>
+      <path d="M383 292h0M414 283h0M476 236h0M419 227h0M453 190h0M529 215h0M381 314h0M547 210h0M449 212h0M471 203h0M466 253h0M502 266h0M606 228h0M525 232h0M466 221h0M547 177h0M535 186h0M561 190h0M401 276h0M436 226h0M496 193h0M475 278h0M502 170h0M371 276h0M519 192h0M575 229h0M575 200h0M436 283h0M461 271h0M507 212h0M434 250h0M553 241h0M421 268h0M544 226h0M514 249h0M518 177h0M593 205h0M486 215h0M481 187h0M413 240h0" stroke="#ffcf3f" stroke-width="15"/>
+      <path d="M466 202h0M408 234h0M401 277h0M520 214h0M555 198h0M557 216h0M527 189h0M456 252h0M374 278h0M487 197h0M492 230h0M433 222h0M463 234h0M386 267h0M546 184h0M461 183h0M505 188h0M537 167h0M459 219h0M475 217h0M481 172h0M583 190h0M554 165h0M570 209h0M445 193h0M443 212h0M498 174h0M427 250h0M410 255h0M491 214h0M586 203h0M523 230h0M419 271h0M538 224h0" stroke="#ffe681" stroke-width="8"/>
+      <path d="M517 312h0M551 271h0M497 263h0M517 288h0M440 327h0M580 314h0M607 322h0M577 283h0M568 329h0M644 277h0M587 235h0M466 322h0M434 301h0M594 255h0M606 305h0M415 315h0M404 297h0M640 252h0M426 337h0M616 229h0M645 297h0M624 250h0M385 299h0M512 255h0" stroke="#ffd95a" stroke-width="7"/>
+    </g>
+    <g fill="#ffd23f">
+      <circle cx="372" cy="366" r="4"/><circle cx="398" cy="402" r="3.5"/><circle cx="446" cy="432" r="4"/><circle cx="574" cy="394" r="4"/>
+      <circle cx="634" cy="372" r="3.5"/><circle cx="604" cy="446" r="4"/><circle cx="650" cy="470" r="3.5"/><circle cx="352" cy="472" r="3.5"/>
+    </g>
+    <!-- Varanda e canteiro -->
+    <path d="M82 520h676v32H82z" fill="#d9d2c3"/><path d="M82 520h676v5H82z" fill="#f2ede1"/>
+    <g fill="#2f6b46">
+      <path d="M90 522q-6-46 20-66 4 22 0 36 14-40 40-50-2 32-20 58 20-22 42-22-10 30-42 44z"/>
+      <path d="M690 522q-4-40 18-60 4 20 2 34 12-32 34-40 0 30-16 50 14-12 30-12v28z"/>
+    </g>
+    <g fill="#4c8f5a"><path d="M112 522q0-34 12-52 8 24 2 52zM716 522q2-28 14-42 4 22-2 42z"/></g>
+  </g>
+
+  <!-- Vidros: a terceira folha está aberta, em cima da quarta. A cor vem da escolha. -->
+  <g class="cena__vidro" stroke="#fff" stroke-opacity=".5" stroke-width="2">
+    <path d="M82 72h174v476H82z"/><path d="M246 72h172v476H246z"/>
+    <path d="M592 72h166v476H592z"/><path d="M584 72h166v476H584z"/>
+  </g>
+  <g fill="#fff">
+    <path d="M92 306L238 80h16v60L92 392z" opacity=".2"/><path d="M92 424l162-252v22L92 446z" opacity=".2"/>
+    <path d="M256 340L406 108v66L256 406z" opacity=".2"/><path d="M256 432l150-232v18L256 450z" opacity=".2"/>
+    <path d="M598 300L742 80h8v72L598 384z" opacity=".22"/><path d="M598 412l152-234v20L598 432z" opacity=".22"/>
+  </g>
+  <path d="M417 73v474M585 73v474" stroke="#7ccabf" stroke-width="3"/>
+
+  <!-- Alumínio na cor escolhida, com a luz por cima -->
+  <g class="cena__aluminio">
+    <circle cx="276" cy="86" r="8"/><circle cx="388" cy="86" r="8"/><circle cx="614" cy="86" r="8"/><circle cx="724" cy="86" r="8"/>
+    <path d="M68 48h704v30H68zM68 76h16v478H68zM756 76h16v478h-16zM68 543h704v12H68z"/>
+  </g>
+  <g fill="url(#deitado)"><path d="M68 48h704v30H68z"/><path d="M68 543h704v12H68z"/></g>
+  <g fill="url(#em-pe)"><path d="M68 78h16v465H68z"/><path d="M756 78h16v465h-16z"/></g>
+  <path d="M68 48h704v507H68zM84 78h672v465H84z" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="1.5"/>
+  <g stroke-linecap="round" stroke-width="9">
+    <path d="M405 250v136M601 250v136" stroke="#4d565c"/><path d="M402 249v136M598 249v136" stroke="#e9edef"/>
+  </g>
+
+  <!-- Medidas -->
+  <g class="cena__cotas">
+    <path d="M82 22h274M484 22h274M74 30l16-16M750 30l16-16"/>
+    <path d="M36 76v186M36 362v186M28 84l16-16M28 556l16-16"/>
+    <text x="420" y="32">3,40 m</text><text transform="translate(46 312) rotate(-90)">2,40 m</text>
+  </g>
+</svg>
