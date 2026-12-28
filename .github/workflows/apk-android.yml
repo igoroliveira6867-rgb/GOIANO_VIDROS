@@ -27,6 +27,7 @@ on:
       - "src/**"
       - "pyproject.toml"
       - ".github/workflows/apk-android.yml"
+      - ".github/testar_no_android.py"
   release:
     types: [published]
 
@@ -160,8 +161,9 @@ jobs:
           echo "Pacote: $pacote"
           echo "nome=$pacote" >> "$GITHUB_OUTPUT"
 
-      # Instala o APK num celular Android simulado, abre o aplicativo e tira um
-      # print da tela. Se o aplicativo fechar sozinho, o APK não é anexado em Releases.
+      # Instala o APK num celular Android simulado, abre o aplicativo, tira prints da tela
+      # e confere se ele fala com a internet (.github/testar_no_android.py). Se o aplicativo
+      # não abrir ou ficar sem internet, o APK não é anexado em Releases.
       - name: Ligar a aceleração do emulador (KVM)
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -179,19 +181,15 @@ jobs:
             adb install -r "${{ steps.apk.outputs.arquivo }}"
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
-            adb shell monkey -p ${{ steps.pacote.outputs.nome }} -c android.intent.category.LAUNCHER 1
-            sleep 90
-            adb exec-out screencap -p > teste-android.png
-            adb logcat -d -t 3000 > logcat.txt
-            adb shell pidof ${{ steps.pacote.outputs.nome }}
+            python .github/testar_no_android.py ${{ steps.pacote.outputs.nome }}
 
-      - name: Guardar o print do teste
+      - name: Guardar os prints do teste
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: teste-android
           path: |
-            teste-android.png
+            teste-android*.png
             logcat.txt
           if-no-files-found: ignore
 

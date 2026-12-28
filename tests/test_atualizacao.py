@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import tomllib
@@ -152,7 +153,12 @@ def test_procurar_com_limite_do_github():
 
 @pytest.mark.parametrize(
     "falha",
-    [urllib.error.URLError("sem rede"), TimeoutError(), _erro_http(500)],
+    [
+        urllib.error.URLError("sem rede"),
+        TimeoutError(),
+        http.client.IncompleteRead(b"{"),  # a resposta veio cortada
+        _erro_http(500),
+    ],
 )
 def test_procurar_sem_internet(falha):
     with pytest.raises(ErroAtualizacao) as erro:
@@ -204,9 +210,10 @@ def test_baixar_recusa_arquivo_diferente(tmp_path, mudanca):
     assert list(tmp_path.iterdir()) == []  # não sobra arquivo pela metade
 
 
-def test_baixar_sem_internet_nao_deixa_lixo(tmp_path):
+@pytest.mark.parametrize("falha", [urllib.error.URLError("caiu"), http.client.IncompleteRead(b"x")])
+def test_baixar_sem_internet_nao_deixa_lixo(tmp_path, falha):
     with pytest.raises(ErroAtualizacao):
-        baixar(_arquivo(b"x"), tmp_path, abrir=abridor(erro=urllib.error.URLError("caiu")))
+        baixar(_arquivo(b"x"), tmp_path, abrir=abridor(erro=falha))
     assert list(tmp_path.iterdir()) == []
 
 

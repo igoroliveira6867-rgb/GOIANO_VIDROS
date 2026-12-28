@@ -11,7 +11,7 @@
   "vars": { "EMPRESA": "Goiano Vidros" }, // só para a página inicial e a de link errado
   // Onde as fichas ficam guardadas (SQLite do Cloudflare, no plano grátis).
   "durable_objects": { "bindings": [{ "name": "FICHAS", "class_name": "Fichas" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Fichas"] }],
+  "exports": { "Fichas": { "type": "durable-object", "storage": "sqlite" } },
   // Sem registro das visitas: o endereço de cada uma tem o código secreto do cliente.
   "observability": { "enabled": false }
 }

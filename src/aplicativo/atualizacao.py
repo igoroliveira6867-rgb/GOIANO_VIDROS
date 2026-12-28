@@ -18,6 +18,7 @@ Este módulo não usa o Flet; a parte da tela fica em ``aplicativo.tela_atualiza
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -51,6 +52,9 @@ SEM_VERSOES = "sem_versoes"
 OPCAO_ATUALIZAR = "/ATUALIZAR"
 
 Abridor = Callable[[str, str], AbstractContextManager[IO[bytes]]]
+
+# Sem internet, resposta cortada no meio ou que não é do GitHub (Wi-Fi com tela de login)
+FALHAS_DE_REDE = (OSError, http.client.HTTPException, ValueError)
 
 
 class ErroAtualizacao(Exception):
@@ -163,7 +167,7 @@ def procurar(versao_atual: str = VERSAO, abrir: Abridor = abrir_url) -> Busca:
         raise ErroAtualizacao(
             f"O GitHub respondeu com erro {erro.code}. Tente de novo mais tarde."
         ) from erro
-    except (urllib.error.URLError, OSError, ValueError) as erro:
+    except FALHAS_DE_REDE as erro:
         raise ErroAtualizacao(
             "Não foi possível falar com o GitHub. Confira a internet e tente de novo."
         ) from erro
@@ -205,7 +209,7 @@ def baixar(
                     baixados += len(bloco)
                     if ao_progredir:
                         ao_progredir(baixados, total)
-    except (urllib.error.URLError, OSError, ValueError) as erro:
+    except FALHAS_DE_REDE as erro:
         parcial.unlink(missing_ok=True)
         raise ErroAtualizacao(
             "O download parou no meio. Confira a internet e tente de novo."
