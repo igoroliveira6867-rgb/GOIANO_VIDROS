@@ -1,6 +1,6 @@
 # Site da Goiano Vidros
 
-O site mostra os serviços feitos, os produtos, as cores e os contatos, e transforma o pedido de orçamento numa mensagem de WhatsApp pronta. O endereço dele vai ser `www.goianovidros.com.br`.
+O site mostra os serviços feitos, os produtos, as cores e os contatos, e transforma o pedido de orçamento numa mensagem de WhatsApp pronta. O endereço dele é `www.goianovidros.com.br`.
 
 São páginas prontas: um programa em Python monta tudo de uma vez, e o que vai para a internet é só o resultado. Por isso o site é rápido, não tem mensalidade no Cloudflare (o domínio é pago no Registro.br) e **não guarda nada** de quem visita: o que a pessoa escreve no formulário vai só na mensagem dela.
 
@@ -55,6 +55,11 @@ python -m http.server --directory site_clientes/previa
 
 ## Publicar
 
+**O site já está na conta da empresa no Cloudflare** desde 28/12/2026: é o Worker `goiano-vidros-site`. Daqui para a frente é só atualizar quando os dados, as fotos ou o visual mudarem. Publicar de novo troca o site inteiro na hora, sem sair do ar. Dá para fazer de dois jeitos:
+
+- **pelo Claude**, com o conector do Cloudflare ligado: peça para ele publicar o site de novo (foi assim na primeira vez);
+- **pelo terminal**, como está abaixo.
+
 Monte o site de verdade (fica em `site_clientes/publico`):
 
 ```bash
@@ -71,6 +76,15 @@ cd site_clientes
 npx wrangler deploy
 ```
 
-O comando mostra o endereço de teste do site, que não aparece no Google. Para ligar o domínio: no Cloudflare, **Workers & Pages > goiano-vidros-site > Settings > Domains & Routes > Add > Custom Domain** e escreva `www.goianovidros.com.br`.
+## O domínio
 
-Publicar de novo troca o site inteiro na hora, sem sair do ar.
+O `goianovidros.com.br` foi comprado no [Registro.br](https://registro.br), onde se paga a anuidade. Quem cuida dos endereços é o Cloudflare:
+
+| Endereço | O que abre |
+|---|---|
+| `www.goianovidros.com.br` | o site |
+| `goianovidros.com.br` | leva para o `www` |
+| `acompanhe.goianovidros.com.br` | a [página do cliente](acompanhamento.md#com-o-endereço-da-empresa) |
+| `goiano-vidros-site.<sua conta>.workers.dev` | o mesmo site, para testar (não aparece no Google) |
+
+Publicar de novo não mexe nisso. Se um dia o site mudar de conta, ligue o endereço em **Workers & Pages > goiano-vidros-site > Settings > Domains & Routes > Add > Custom Domain**.

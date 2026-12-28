@@ -105,7 +105,9 @@ O `<sua conta>` do endereço dá para trocar no Cloudflare, em **Workers & Pages
 
 ### Com o endereço da empresa
 
-O endereço `workers.dev` funciona bem para começar, mas o Cloudflare recomenda um domínio próprio para o que é importante para o negócio. Com um domínio da empresa no Cloudflare, dá para usar algo como `acompanhe.goianovidros.com.br` (no Worker, em **Settings > Domains & Routes**). Depois é só ligar a página de novo no aplicativo, com o endereço novo.
+O endereço `workers.dev` funciona bem para começar, mas o Cloudflare recomenda um domínio próprio para o que é importante para o negócio. O da empresa é o `acompanhe.goianovidros.com.br` (no Worker, em **Settings > Domains & Routes**). Os dois abrem a mesma página, e o antigo continua funcionando.
+
+Para o aplicativo mandar os links com o endereço novo, abra **Ajustes > Página do cliente**, toque em **Desligar**, depois em **Ligar a página**, e escreva `acompanhe.goianovidros.com.br`. A chave continua a mesma. **Desligar tira do ar os links que os clientes já receberam:** faça isso antes de mandar o primeiro, ou mande de novo depois.
 
 ## Quanto custa
 
