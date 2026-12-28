@@ -59,7 +59,7 @@ EXEMPLO = Dados(
     whatsapp="(65) 90000-0000",
     cidade="Sua cidade - MT",
     endereco="Rua de exemplo, 100",
-    horario=["Segunda a sexta: 7h às 11h30 e 13h às 19h"],
+    horario=["Segunda a sexta: 8h às 18h"],
     instagram="@seuinstagram",
 )
 
@@ -170,6 +170,7 @@ def _contexto(dados: Dados, previa: bool) -> dict:
         "dados": completos,
         "mostrar": mostrar,
         "previa": previa,
+        "tem_exemplo": bool(exemplos),
         "numero": numero,
         "whatsapp": link_whatsapp(numero, "Olá! Vim pelo site."),
         "telefone_link": f"tel:+{telefone}" if telefone else "",

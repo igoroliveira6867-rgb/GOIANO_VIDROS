@@ -13,7 +13,7 @@
 </head>
 <body>
   {% if previa %}
-  <p class="aviso-previa">Prévia do site. O que está <mark>marcado assim</mark> é exemplo, esperando o dado de verdade.</p>
+  <p class="aviso-previa">Prévia do site.{% if tem_exemplo %} O que está <mark>marcado assim</mark> é exemplo, esperando o dado de verdade.{% endif %}</p>
   {% endif %}
   <header class="topo faixa">
     <a class="topo__marca" href="{{ raiz or './' }}">{% include "marca.svg" %}</a>
