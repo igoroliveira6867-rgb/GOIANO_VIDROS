@@ -3,7 +3,9 @@
 import asyncio
 import json
 import re
+import ssl
 import threading
+import urllib.error
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -168,6 +170,20 @@ def test_erros_viram_frases(servidor, codigo, corpo, temporario):
     assert erro.value.temporario is temporario
     assert erro.value.chave_recusada is (codigo == 401)
     assert str(erro.value).startswith(("A página", "Esse endereço"))
+
+
+def test_certificado_recusado_nao_e_falta_de_internet(monkeypatch):
+    """O relógio do computador errado, por exemplo: "confira a internet" enganaria."""
+    recusado = urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate has expired"))
+
+    class Conexao:
+        def open(self, *args, **kwargs):
+            raise recusado
+
+    monkeypatch.setattr(acompanhamento, "_conexao", Conexao)
+    with pytest.raises(ErroDaPagina, match="data e a hora") as erro:
+        acompanhamento.pedir("GET", f"{ENDERECO}/api")
+    assert erro.value.temporario
 
 
 def test_sem_internet_e_temporario(servidor):

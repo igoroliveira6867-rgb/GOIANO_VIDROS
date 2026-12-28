@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
+from aplicativo.rede import CONEXAO_SEGURA_FALHOU, certificado_recusado
 from aplicativo.versao import VERSAO
 
 REPOSITORIO = "igoroliveira6867-rgb/GOIANO_VIDROS"
@@ -169,7 +170,9 @@ def procurar(versao_atual: str = VERSAO, abrir: Abridor = abrir_url) -> Busca:
         ) from erro
     except FALHAS_DE_REDE as erro:
         raise ErroAtualizacao(
-            "Não foi possível falar com o GitHub. Confira a internet e tente de novo."
+            CONEXAO_SEGURA_FALHOU
+            if certificado_recusado(erro)
+            else "Não foi possível falar com o GitHub. Confira a internet e tente de novo."
         ) from erro
     if not isinstance(dados, dict):
         raise ErroAtualizacao("O GitHub mandou uma resposta inesperada. Tente mais tarde.")

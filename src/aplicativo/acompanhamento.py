@@ -25,6 +25,7 @@ from functools import cache
 from typing import Any
 from urllib.parse import urlsplit
 
+from aplicativo.rede import CONEXAO_SEGURA_FALHOU, certificado_recusado
 from aplicativo.versao import VERSAO
 
 QUEM_E_A_PAGINA = "goiano-vidros/acompanhamento"  # o mesmo de pagina_acompanhamento/src/index.js
@@ -175,7 +176,8 @@ def pedir(
         erro.close()
         raise _traduzir(erro.code) from erro
     except (OSError, http.client.HTTPException) as erro:
-        raise ErroDaPagina(SEM_RESPOSTA, temporario=True) from erro
+        mensagem = CONEXAO_SEGURA_FALHOU if certificado_recusado(erro) else SEM_RESPOSTA
+        raise ErroDaPagina(mensagem, temporario=True) from erro
     except ValueError as erro:  # não é a página: talvez o login de um Wi-Fi público
         raise ErroDaPagina(NAO_E_A_PAGINA, temporario=True) from erro
     if not isinstance(dados, dict):

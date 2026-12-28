@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import io
 import json
+import ssl
 import tomllib
 import urllib.error
 from contextlib import contextmanager
@@ -164,6 +165,12 @@ def test_procurar_sem_internet(falha):
     with pytest.raises(ErroAtualizacao) as erro:
         procurar("0.1.0", abrir=abridor(erro=falha))
     assert not erro.value.limite
+
+
+def test_procurar_com_o_certificado_recusado():
+    recusado = urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate has expired"))
+    with pytest.raises(ErroAtualizacao, match="data e a hora"):
+        procurar("0.1.0", abrir=abridor(erro=recusado))
 
 
 def test_procurar_com_resposta_que_nao_e_json():

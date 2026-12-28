@@ -357,11 +357,12 @@ class AppGoiano:
         self, mensagem: str, erro: bool = False, desfazer: Callable[[], None] | None = None
     ) -> None:
         """Mostra um aviso embaixo, que some sozinho. Com ``desfazer``, ganha esse botão."""
+        tempo = 6000 if desfazer else 4000 if erro else 3000
         self.abrir_dialogo(
             ft.SnackBar(
                 ft.Text(mensagem),
                 bgcolor=COR_ERRO if erro else None,
-                duration=6000 if desfazer else 4000 if erro else 3000,
+                duration=max(tempo, 60 * len(mensagem)),  # dá tempo de ler os compridos
                 action="Desfazer" if desfazer else None,
                 on_action=(lambda e: desfazer()) if desfazer else None,
                 persist=False,

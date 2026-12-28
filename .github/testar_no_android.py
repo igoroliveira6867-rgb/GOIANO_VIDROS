@@ -27,7 +27,10 @@ ARQUIVO_DA_TELA = "/sdcard/tela.xml"
 
 OUTRO_SITE = "api.github.com"
 FALOU = "Esse endereço não é o da página"  # aplicativo.acompanhamento.NAO_E_A_PAGINA
-NAO_FALOU = "Não consegui falar com a página"  # aplicativo.acompanhamento.SEM_RESPOSTA
+NAO_FALOU = (
+    "Não consegui falar com a página",  # aplicativo.acompanhamento.SEM_RESPOSTA
+    "A conexão segura com a internet falhou",  # aplicativo.rede.CONEXAO_SEGURA_FALHOU
+)
 
 
 @dataclass(frozen=True)
@@ -110,10 +113,10 @@ def testar(pacote: str) -> None:
     time.sleep(2)
     fotografar("teste-android-digitando.png")
     tocar(esperar("Ligar"))
-    resposta = esperar(FALOU, NAO_FALOU)
+    resposta = esperar(FALOU, *NAO_FALOU)
     fotografar("teste-android-internet.png")
     if resposta.texto.startswith(NAO_FALOU):
-        raise SystemExit("::error::No Android, o aplicativo não consegue falar com a internet.")
+        raise SystemExit(f"::error::No Android, o aplicativo ficou sem internet: {resposta.texto}")
     print("O aplicativo falou com a internet (https).")
 
 
