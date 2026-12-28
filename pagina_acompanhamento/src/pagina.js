@@ -28,16 +28,16 @@ const lista = (valor) => (Array.isArray(valor) ? valor : []);
 const digitos = (valor) => String(valor ?? "").replace(/\D/g, "");
 
 // ---- datas ------------------------------------------------------------------
-/** "2026-12-28", no horário de Brasília. */
-function diaNoBrasil(momento) {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: FUSO }).format(momento);
-}
+// Prontos desde a partida: criar o primeiro leva mais que os 10 ms que o plano grátis dá a cada
+// pedido.
+const DIA_ISO = new Intl.DateTimeFormat("sv-SE", { timeZone: FUSO });
+const DIA = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, dateStyle: "short" });
+const HORA = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, timeStyle: "short" });
 
-function quandoMudou(momento) {
-  const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, dateStyle: "short" });
-  const hora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, timeStyle: "short" });
-  return `${dia.format(momento)} às ${hora.format(momento)}`;
-}
+/** "2026-12-28", no horário de Brasília. */
+const diaNoBrasil = (momento) => DIA_ISO.format(momento);
+
+const quandoMudou = (momento) => `${DIA.format(momento)} às ${HORA.format(momento)}`;
 
 /** "às 14:30" nunca se separa: a hora sozinha na linha de baixo fica ruim de ler. */
 const horaJunta = (texto) => String(texto ?? "").replace(/às (?=\d)/, "às\u00a0");
