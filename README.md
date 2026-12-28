@@ -58,7 +58,7 @@ Tudo é salvo sozinho. O botão **Desfazer** (a seta curva lá em cima, ao lado 
 
 No calendário, a bolinha cheia é um serviço marcado (com a cor da fase) e a vazada é o dia em que o vidro deve ficar pronto. Em **Fases** aparecem todos os serviços separados por fase, com busca. Tocar no serviço abre os detalhes, e dali dá para avisar o cliente pelo WhatsApp e abrir o orçamento e o projeto. Quando a instalação é concluída, o orçamento também fica como **Concluído**.
 
-**Link para o cliente acompanhar**: abra o serviço e, no cartão **Link para o cliente acompanhar**, toque em **Mandar pelo WhatsApp**. O cliente abre no celular dele e vê a fase, o dia e as etapas. Quando você muda a fase na agenda, a página dele muda sozinha. Preços, endereço e observações não aparecem. Antes da primeira vez, é preciso [pôr a página na internet](docs/acompanhamento.md#pôr-a-página-na-internet-uma-vez-só) e ligar em **Ajustes**.
+**Link para o cliente acompanhar**: abra o serviço e, no cartão **Link para o cliente acompanhar**, toque em **Mandar pelo WhatsApp**. O cliente abre no celular dele e vê a fase, o dia e as etapas. Quando você muda a fase na agenda, a página dele muda sozinha. Preços, endereço e observações não aparecem. Antes da primeira vez, abra **Ajustes > Ligar a página** e cole o endereço da página (ela [já está na internet](docs/acompanhamento.md#pôr-a-página-na-internet-uma-vez-só)).
 
 A agenda fica salva em cada aparelho: o que for marcado no computador ainda não aparece no celular.
 

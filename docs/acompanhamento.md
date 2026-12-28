@@ -52,7 +52,15 @@ A agenda ainda não passa de um aparelho para o outro. Cada um cuida dos links d
 
 ## Pôr a página na internet (uma vez só)
 
-Precisa de uma conta no [Cloudflare](https://dash.cloudflare.com/sign-up). O plano grátis serve e não pede cartão. Há dois caminhos.
+**Já está no ar** desde 28/12/2026, na conta da empresa no Cloudflare: é o Worker `goiano-vidros`. Daqui para a frente é só atualizar quando a pasta `pagina_acompanhamento` mudar. Atualizar não apaga os links nem a chave. Dá para fazer de três jeitos:
+
+- **pelo Claude**, com o conector do Cloudflare ligado: peça para ele publicar a página de novo (foi assim na primeira vez);
+- **sozinha**, a cada mudança no `main`: no Cloudflare, abra **Workers & Pages > goiano-vidros > Settings > Builds > Connect**, escolha o `GOIANO_VIDROS` e ponha `pagina_acompanhamento` na pasta (*Root directory*). O resto fica como está;
+- [pelo terminal](#pelo-terminal).
+
+### Do zero, em outra conta
+
+Precisa de uma conta no [Cloudflare](https://dash.cloudflare.com/sign-up). O plano grátis serve e não pede cartão. Há dois caminhos: pelo site ou pelo terminal.
 
 ### Pelo site do Cloudflare
 
