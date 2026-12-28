@@ -70,9 +70,9 @@ src/
   aplicativo/          telas do aplicativo (Flet)
   assets/icon.png      ícone do aplicativo
 instalador/           instalador do Windows (NSIS)
-site_clientes/         site (FastAPI + HTML/CSS)
+site_clientes/         site: programa que monta as páginas, dados da empresa e fotos
 tests/                 testes automáticos (pytest)
-docs/                  regras de cálculo e da agenda
+docs/                  regras de cálculo, da agenda e do site
 ```
 
 ## Instalação (uma vez)
@@ -177,24 +177,19 @@ Também dá para instalar a versão nova por cima da antiga, baixando o instalad
 
 Os preços, ajustes, orçamentos, projetos e a agenda ficam salvos no próprio aparelho: no celular, dentro do aplicativo; no Windows, na pasta de dados do usuário (AppData), separada do programa, então atualizar não apaga nada. Rodando com `flet run`, ficam em `~/.goiano_vidros` (ou na pasta da variável `GOIANO_DADOS`).
 
-## Rodar o site
+## O site
+
+São páginas prontas, montadas por um programa em Python com os dados de `site_clientes/empresa.toml` e os produtos do catálogo. Para ver como está ficando:
 
 ```bash
-uvicorn site_clientes.main:app --reload
+python -m site_clientes.gerar --previa
 ```
 
-Abra http://127.0.0.1:8000. Os dados da empresa vêm de variáveis de ambiente, assim não é preciso mexer no código para publicar:
+```bash
+python -m http.server --directory site_clientes/previa
+```
 
-| Variável | Exemplo |
-|---|---|
-| `GOIANO_WHATSAPP` | `(62) 90000-0000` (para onde vão os pedidos do site) |
-| `GOIANO_TELEFONE` | `(62) 3000-0000` |
-| `GOIANO_ENDERECO` | `Rua ..., nº ...` |
-| `GOIANO_CIDADE` | `Cidade - GO` |
-| `GOIANO_INSTAGRAM` | `@goianovidros` |
-| `GOIANO_NOME` | `Goiano Vidros` (padrão) |
-
-Sem `GOIANO_WHATSAPP` (nem telefone), o formulário não tem para onde mandar o pedido.
+Abra http://127.0.0.1:8000. Como mudar os dados, pôr fotos (com a marca d'água) e publicar: [docs/site.md](docs/site.md).
 
 ## Testes
 
@@ -202,7 +197,13 @@ Sem `GOIANO_WHATSAPP` (nem telefone), o formulário não tem para onde mandar o 
 pytest
 ```
 
-Os testes também rodam sozinhos no GitHub a cada envio (aba **Actions**).
+Os do formulário do site são à parte (precisa do Node.js):
+
+```bash
+node --test site_clientes/testes/site.test.mjs
+```
+
+Todos também rodam sozinhos no GitHub a cada envio (aba **Actions**).
 
 ## Próximos passos (ideias)
 
@@ -211,5 +212,4 @@ Os testes também rodam sozinhos no GitHub a cada envio (aba **Actions**).
 - Ligar a agenda com o site da Blindex, para a fase mudar sozinha ([o que já está pronto](docs/agenda.md#para-ligar-com-o-site-da-têmpera-blindex)).
 - Backup (exportar e importar) e os mesmos dados em mais de um aparelho: a agenda do computador aparecer no celular.
 - Fotos e medidas da obra dentro do orçamento.
-- Galeria de trabalhos no site e publicação do site num domínio próprio.
-- Logo oficial no app e no site.
+- Logo oficial no app e no site (o nome no site foi desenhado a partir da placa da loja).

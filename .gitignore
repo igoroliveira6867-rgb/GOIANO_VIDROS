@@ -27,3 +27,7 @@ Thumbs.db
 chave-android/
 *.jks
 *.keystore
+
+# Site dos clientes: páginas montadas por site_clientes/gerar.py
+site_clientes/publico/
+site_clientes/previa/

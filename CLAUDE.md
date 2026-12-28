@@ -1,6 +1,6 @@
 # Goiano Vidros
 
-Quote app (Flet, for the company's staff) and customer website (FastAPI) for a Brazilian glass shop that only works with tempered glass. The owner writes in Portuguese: reply in Portuguese and keep code identifiers, UI text and docs in Portuguese.
+Quote app (Flet, for the company's staff) and customer website (static pages for Cloudflare) for a glass shop in Cuiabá, Brazil, that only works with tempered glass. The owner writes in Portuguese: reply in Portuguese and keep code identifiers, UI text and docs in Portuguese.
 
 ## Layout
 
@@ -23,7 +23,7 @@ Quote app (Flet, for the company's staff) and customer website (FastAPI) for a B
 - `instalador/` + `.github/workflows/instalador-windows.yml`: Windows installer. A `windows-latest` runner runs `flet build windows` (the exe is `GoianoVidros.exe`, from `[tool.flet.windows] artifact`), compiles `goiano_vidros.nsi` with NSIS (free for commercial use; Inno Setup asks companies to buy a license), then tests it: silent install (per-user, no admin), starts the app and screenshots it (artifact `teste-windows`), checks the installer refuses to run while the app is open, updates it the way the in-app button does (`/S /ATUALIZAR`: the app closes, the installer installs and reopens it), uninstalls and checks the user data in `%APPDATA%\Goiano Vidros` survives. Runs on pushes touching the app (installer in the run's artifacts) and on published releases, where it attaches the installer; the release tag must be `v` + `[project].version`.
 - `src/aplicativo/atualizacao.py` + `tela_atualizacao.py`: the "Procurar atualização" button (Ajustes) and a check at startup. Reads GitHub `releases/latest`; on the installed Windows app it downloads `GoianoVidros-Instalador-*.exe` (checks size and SHA-256), runs it with `/S /ATUALIZAR` (the NSIS script then waits for the app to close, installs and reopens it) and closes the app; elsewhere it opens the release page. The installed version is `src/aplicativo/versao.py`, which must equal `[project].version` (a test checks). The Windows workflow tests the whole flow through the `GOIANO_TESTE_*` env vars read in `app.py`.
 - `.github/workflows/apk-android.yml`: Android APK. Runs `flet build apk` on `ubuntu-latest`, signs it with the key from the repo secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` (alias `goianovidros`; without them the APK is debug-signed and named `-TESTE`), installs it on an emulator, screenshots it (artifact `teste-android`) and attaches it to published releases. `versionCode` is the workflow's `run_number`, so never rename the workflow. The keystore must never be committed (`chave-android/`, `*.jks` are git-ignored).
-- `site_clientes/`: FastAPI + Jinja2 site. Company data comes from `GOIANO_*` env vars. The quote form redirects to `wa.me` with a prefilled message.
+- `site_clientes/`: the customer website, static pages with no server code. `gerar.py` renders `templates/` (Jinja2) with the company data of `empresa.toml` and the products of `CATALOGO` into `publico/` (for the internet) or, with `--previa`, `previa/` (placeholders marked in yellow, `noindex`); both are git-ignored. `desenhos.py` draws each product (every catalog key needs one) and the broken glass as SVG. `static/site.js` turns the form into a `wa.me` message (nothing is stored) and drives the color picker, the photo strip and the album. Colors, brand and typeface come from the shop's sign: black, white and red, Archivo self-hosted. `static/_headers` has a strict CSP: no inline `style`/`<script>` and nothing from other sites (SVG attributes and `style.setProperty` from JS are fine). Photos ONLY enter through `fotos.py`, which crops, fixes the light, adds the watermark (`marca-dagua.png`), writes two sizes (`x.webp`, `x-p.webp`) and strips EXIF, since the GPS in a job photo is the client's address; `gerar.py` refuses photos with hidden data. Before adding one, look for people (also reflected in the glass), license plates and house numbers. Check any layout change from 320 to 2560 px wide. How to edit and publish, in plain Portuguese: `docs/site.md`.
 - `docs/regras-de-calculo.md`: the calculation rules in plain Portuguese. Update it when formulas or defaults change.
 
 ## Conventions
@@ -39,7 +39,8 @@ Quote app (Flet, for the company's staff) and customer website (FastAPI) for a B
 pip install -e ".[site,dev]" "flet[all]==1.1.4"   # setup
 pytest                                             # all tests
 flet run src/main.py                               # app (desktop); --web for browser
-uvicorn site_clientes.main:app --reload            # site
+python -m site_clientes.gerar --previa             # site preview in site_clientes/previa (serve it with http.server)
+node --test site_clientes/testes/*.test.mjs        # the site's form
 ```
 
 ## Flet 1.x notes (pinned to 1.1.4)

@@ -1,0 +1,12 @@
+/*
+  Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; form-action https://wa.me https://api.whatsapp.com; base-uri 'none'; frame-ancestors 'none'
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  X-Content-Type-Options: nosniff
+
+/fontes/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# O endereço de teste do Cloudflare não aparece no Google: lá vale só o domínio da empresa.
+https://:projeto.:conta.workers.dev/*
+  X-Robots-Tag: noindex

@@ -16,5 +16,7 @@ jobs:
         run: pip install -e ".[site,dev]"
       - name: Rodar os testes
         run: pytest -q
+      - name: Testar o formulário do site
+        run: node --test site_clientes/testes/*.test.mjs
       - name: Conferir o estilo do código
         run: ruff check .
