@@ -96,7 +96,7 @@ def mudar_fase(app: AppGoiano, servico: Servico, fase: str) -> str:
     mensagem = f"{servico.titulo}: {FASES[fase].nome.lower()}."
     if situacao:
         mensagem += f" Orçamento nº {servico.orcamento}: {situacao.lower()}."
-    if app.acompanhamento.link(servico):
+    if app.acompanhamento.link(servico) and app.acompanhamento.erro is None:
         mensagem += " A página do cliente muda junto."
     return mensagem
 
@@ -706,8 +706,8 @@ class EditorServico:
             colunas = [[dia, servico], [cliente, fase, self.cartao_tempera]]
         else:
             colunas = [
-                [dia, fase, self.link.controle, self.cartao_tempera],
-                [servico, cliente, self.cartao_ligacao],
+                [dia, fase, self.cartao_tempera],
+                [self.link.controle, servico, cliente, self.cartao_ligacao],
             ]
         conteudo: list[ft.Control] = [
             ft.ResponsiveRow(

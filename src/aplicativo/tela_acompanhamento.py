@@ -117,8 +117,9 @@ class Acompanhamento:
         ligacao = dados.carregar_ligacao()
         if self.em_dia(servico, ligacao):
             return
-        link, ficha = ligacao.links[servico.id], self._ficha(servico)
-        await self._pedir(acompanhamento.publicar, ligacao, link.codigo, ficha)
+        codigo, ficha = ligacao.links[servico.id].codigo, self._ficha(servico)
+        self._sem_certeza(codigo)
+        await self._pedir(acompanhamento.publicar, ligacao, codigo, ficha)
         ligacao = dados.carregar_ligacao()  # pode ter mudado enquanto a página respondia
         if servico.id in ligacao.links:
             ligacao.links[servico.id].publicado = resumo(ficha)
@@ -126,11 +127,23 @@ class Acompanhamento:
 
     async def _tirar(self, codigo: str) -> None:
         dados = self.app.dados
+        self._sem_certeza(codigo)
         await self._pedir(acompanhamento.tirar, dados.carregar_ligacao(), codigo)
         ligacao = dados.carregar_ligacao()
         ligacao.a_tirar = [outro for outro in ligacao.a_tirar if outro != codigo]
         ligacao.links = {c: link for c, link in ligacao.links.items() if link.codigo != codigo}
         dados.salvar_ligacao(ligacao)
+
+    def _sem_certeza(self, codigo: str) -> None:
+        """Antes de um pedido: se a resposta se perder, não se sabe o que a página mostra.
+
+        Fica marcado que falta publicar, e na próxima vez a ficha vai de novo.
+        """
+        ligacao = self.app.dados.carregar_ligacao()
+        for link in ligacao.links.values():
+            if link.codigo == codigo:
+                link.publicado = ""
+        self.app.dados.salvar_ligacao(ligacao)
 
     @staticmethod
     async def _pedir(pedido: Callable[..., None], ligacao: Ligacao, *valores: Any) -> None:
@@ -158,7 +171,12 @@ class Acompanhamento:
                 return ligacao.link(servico.id)
             # Só guarda o link depois que a página recebe: ou funciona, ou fica como estava.
             codigo, ficha = novo_codigo(), self._ficha(servico)
-            await self._pedir(acompanhamento.publicar, ligacao, codigo, ficha)
+            try:
+                await self._pedir(acompanhamento.publicar, ligacao, codigo, ficha)
+            except ErroDaPagina as erro:
+                if erro.temporario:  # pode ter chegado, e só a resposta se perdeu
+                    self._tirar_depois(codigo)
+                raise
             ligacao = dados.carregar_ligacao()
             ligacao.links[servico.id] = Link(codigo, resumo(ficha))
             dados.salvar_ligacao(ligacao)
@@ -171,9 +189,14 @@ class Acompanhamento:
         ligacao = self.app.dados.carregar_ligacao()
         link = ligacao.links.pop(id_servico, None)
         if link is not None:
-            ligacao.a_tirar.append(link.codigo)
             self.app.dados.salvar_ligacao(ligacao)
-            self.mudou()
+            self._tirar_depois(link.codigo)
+
+    def _tirar_depois(self, codigo: str) -> None:
+        ligacao = self.app.dados.carregar_ligacao()
+        ligacao.a_tirar.append(codigo)
+        self.app.dados.salvar_ligacao(ligacao)
+        self.mudou()
 
     # ---- a página da empresa ----------------------------------------------------------
     async def ligar(self, colado: str) -> None:
@@ -265,6 +288,7 @@ class Acompanhamento:
                 tight=True,
                 spacing=14,
                 width=380,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             ),
             actions=[
                 ft.TextButton("Voltar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
@@ -519,8 +543,8 @@ class CartaoDaPagina(_ComTentarAgora):
         codigo = ligacao.codigo_para_outro_aparelho
 
         async def copiar(e=None) -> None:
-            self.app.fechar_dialogo(dialogo)
-            await self.app.copiar(codigo, "Código copiado. Cole no outro aparelho.")
+            if await self.app.copiar(codigo, "Código copiado. Cole no outro aparelho."):
+                self.app.fechar_dialogo(dialogo)
 
         dialogo = ft.AlertDialog(
             title=ft.Text("Ligar outro aparelho", size=18),
@@ -575,6 +599,10 @@ class CartaoDaPagina(_ComTentarAgora):
             self._desligar_assim_mesmo(erro)
 
     def _desligar_assim_mesmo(self, erro: ErroDaPagina) -> None:
+        def voltar(e=None) -> None:
+            self.app.acompanhamento.mudou()  # os links que chegaram a sair voltam para o ar
+            self.app.fechar_dialogo(dialogo)
+
         def desligar(e=None) -> None:
             self.app.acompanhamento.esquecer()
             self.atualizar()
@@ -587,7 +615,7 @@ class CartaoDaPagina(_ComTentarAgora):
                 "muda mais."
             ),
             actions=[
-                ft.TextButton("Voltar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
+                ft.TextButton("Voltar", on_click=voltar),
                 ft.TextButton(
                     "Desligar assim mesmo", on_click=desligar, style=ft.ButtonStyle(color=COR_ERRO)
                 ),

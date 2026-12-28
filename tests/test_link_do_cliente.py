@@ -186,13 +186,20 @@ class PaginaFalsa:
         self.chave = ""
         self.fichas: dict[str, dict] = {}
         self.pedidos: list[str] = []
-        self.falha: ErroDaPagina | None = None
+        self.quedas = 0  # quantos pedidos ainda vão ficar sem resposta...
+        self.chegam = False  # ...e se eles chegam à página mesmo assim
 
     def pedir(self, metodo: str, url: str, chave: str = "", corpo: dict | None = None) -> dict:
         caminho = url.removeprefix(ENDERECO)
         self.pedidos.append(f"{metodo} {caminho}")
-        if self.falha is not None:
-            raise self.falha
+        if self.quedas:
+            self.quedas -= 1
+            if self.chegam:
+                self._atender(metodo, caminho, chave, corpo)
+            raise ErroDaPagina(SEM_RESPOSTA, temporario=True)
+        return self._atender(metodo, caminho, chave, corpo)
+
+    def _atender(self, metodo: str, caminho: str, chave: str, corpo: dict | None) -> dict:
         if (metodo, caminho) == ("GET", "/api"):
             return {"pagina": QUEM_E_A_PAGINA, "ligada": bool(self.chave)}
         if (metodo, caminho) == ("POST", "/api/ligar"):
@@ -209,9 +216,6 @@ class PaginaFalsa:
     @property
     def situacoes(self) -> list[str]:
         return [ficha["situacao"]["nome"] for ficha in self.fichas.values()]
-
-
-SEM_INTERNET = ErroDaPagina(SEM_RESPOSTA, temporario=True)
 
 
 @pytest.fixture
@@ -234,8 +238,9 @@ def ligado(app, pagina):
     async def abrir_link(url: str) -> None:
         app.abertos.append(url)
 
-    async def copiar(texto: str, aviso: str = "") -> None:
+    async def copiar(texto: str, aviso: str = "") -> bool:
         app.copiados.append(texto)
+        return True
 
     app.abrir_link, app.copiar = abrir_link, copiar
     return app
@@ -343,13 +348,42 @@ def test_na_lista_muda_a_fase_e_desfaz(ligado, pagina):
 
 
 def test_sem_internet_o_link_novo_nao_sai(ligado, pagina):
-    pagina.falha = SEM_INTERNET
+    pagina.quedas = 3
     editor = _editor(ligado)
     _tocar(ligado, editor.link.controle, "Mandar pelo WhatsApp")
     assert ligado.abertos == []
     assert _avisos(ligado)[-1] == SEM_RESPOSTA
     assert ligado.dados.carregar_ligacao().links == {}
     assert _botao(editor.link.controle, "Mandar pelo WhatsApp")  # dá para tentar de novo
+
+
+def test_resposta_perdida_e_desfeita_nao_engana_o_cliente(ligado, pagina, monkeypatch):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    ligado.mostrar_aba(3)
+    tela = ligado.tela_da_frente
+    monkeypatch.setattr(tela_acompanhamento, "TENTAR_DE_NOVO", (60,))
+    pagina.quedas, pagina.chegam = 1, True
+
+    async def mudar_e_desfazer() -> None:
+        tela._mudar_fase(tela.servicos[0], "pronto_retirar")
+        enviando = asyncio.ensure_future(ligado.page._tarefas.pop(0))
+        while ligado.acompanhamento.erro is None:
+            await asyncio.sleep(0.001)
+        assert pagina.situacoes == ["Vidro pronto"]  # chegou, sem o aplicativo saber
+        tela._desfazer("ana", "pronto_retirar")
+        await enviando
+
+    ligado.page.esperar(mudar_e_desfazer())
+    assert pagina.situacoes == ["Pedido confirmado"]
+
+
+def test_resposta_perdida_do_link_novo_nao_deixa_pagina_sem_dono(ligado, pagina):
+    pagina.quedas, pagina.chegam = 1, True
+    editor = _editor(ligado)
+    _tocar(ligado, editor.link.controle, "Mandar pelo WhatsApp")
+    assert ligado.abertos == []
+    assert pagina.fichas == {}
+    assert ligado.dados.carregar_ligacao().a_tirar == []
 
 
 def test_sem_internet_a_mudanca_vai_quando_ela_voltar(ligado, pagina, monkeypatch):
@@ -359,25 +393,26 @@ def test_sem_internet_a_mudanca_vai_quando_ela_voltar(ligado, pagina, monkeypatc
     tela.modo.selected = ["fases"]
     tela.atualizar()
 
-    quedas = []
+    avisou = []
     original = pagina.pedir
 
-    def cair_duas_vezes(*args) -> dict:
-        if len(quedas) < 2:
-            quedas.append("O cliente ainda não vê" in _textos(tela.corpo))
-            raise SEM_INTERNET
-        # Enquanto esperava, a lista avisou.
-        assert "O cliente ainda não vê a última mudança no link." in _textos(tela.corpo)
+    def pedir(*args) -> dict:
+        avisou.append("O cliente ainda não vê a última mudança no link." in _textos(tela.corpo))
         return original(*args)
 
-    monkeypatch.setattr(acompanhamento, "pedir", cair_duas_vezes)
+    monkeypatch.setattr(acompanhamento, "pedir", pedir)
+    pagina.quedas = 2
     tela._mudar_fase(tela.servicos[0], "pronto_retirar")
     ligado.page.esperar()
-    assert quedas == [False, True]
+    assert avisou == [False, True, True]
     assert pagina.situacoes == ["Vidro pronto"]
     assert "O cliente ainda não vê" not in _textos(tela.corpo)
     # Ninguém precisa fazer nada, então não aparece aviso de erro.
     assert not any("Link do cliente" in aviso for aviso in _avisos(ligado))
+
+    ligado.acompanhamento.erro = ErroDaPagina(SEM_RESPOSTA)  # já sabe que está sem: não promete
+    tela._mudar_fase(tela.servicos[0], "pronto_instalar")
+    assert "página do cliente" not in _avisos(ligado)[-1]
 
 
 def test_o_que_faltou_vai_quando_o_aplicativo_abre(ligado, pagina):
@@ -481,17 +516,18 @@ def test_liga_pelo_cartao_dos_ajustes(app, pagina):
 
 
 def test_a_chave_fica_guardada_mesmo_se_a_resposta_se_perder(app, pagina, monkeypatch):
-    def responder_e_cair(*args) -> dict:
-        resposta = pagina.pedir(*args)
-        if args[0] == "POST":
-            raise SEM_INTERNET
+    def cadastrar_e_cair(metodo: str, *args) -> dict:
+        resposta = pagina.pedir(metodo, *args)
+        if metodo == "POST":
+            raise ErroDaPagina(SEM_RESPOSTA, temporario=True)
         return resposta
 
-    monkeypatch.setattr(acompanhamento, "pedir", responder_e_cair)
+    monkeypatch.setattr(acompanhamento, "pedir", cadastrar_e_cair)
     assert _ligar(app, ENDERECO).error == SEM_RESPOSTA
+    assert pagina.chave  # a página já guardou: agora só aceita esta
     monkeypatch.setattr(acompanhamento, "pedir", pagina.pedir)
     assert _ligar(app, ENDERECO).error is None
-    assert app.dados.carregar_ligacao().endereco == ENDERECO
+    assert app.dados.carregar_ligacao() == Ligacao(ENDERECO, pagina.chave)
 
 
 def test_segundo_aparelho_so_entra_com_o_codigo(app, pagina):
@@ -500,6 +536,15 @@ def test_segundo_aparelho_so_entra_com_o_codigo(app, pagina):
     assert app.dados.carregar_ligacao().endereco == ""
     assert _ligar(app, f"{ENDERECO}#{pagina.chave}").error is None
     assert app.dados.carregar_ligacao().chave == pagina.chave
+
+
+def test_codigo_para_outro_aparelho(ligado, pagina):
+    cartao = CartaoDaPagina(ligado)
+    _tocar(ligado, cartao.controle, "Ligar outro aparelho")
+    janelinha = ligado.page.janelinhas[-1]
+    ligado.page.esperar(janelinha.actions[-1].on_click(None))
+    assert ligado.copiados == [f"{ENDERECO}#{pagina.chave}"]
+    assert not janelinha.open
 
 
 def test_desligar_tira_os_links_e_guarda_a_chave(ligado, pagina):
@@ -518,7 +563,7 @@ def test_desligar_tira_os_links_e_guarda_a_chave(ligado, pagina):
 
 def test_desligar_sem_internet_pergunta_antes(ligado, pagina):
     ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
-    pagina.falha = SEM_INTERNET
+    pagina.quedas = 1
     cartao = CartaoDaPagina(ligado)
     cartao._confirmar_desligar(1)
     janelinha = ligado.page.janelinhas[-1]
@@ -529,6 +574,17 @@ def test_desligar_sem_internet_pergunta_antes(ligado, pagina):
     assert janelinha.title == "Desligar assim mesmo?"
     janelinha.actions[-1].on_click(None)
     assert ligado.dados.carregar_ligacao() == Ligacao(chave=pagina.chave)
+
+
+def test_desistir_de_desligar_poe_os_links_no_ar_de_novo(ligado, pagina):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    pagina.quedas, pagina.chegam = 1, True  # o link saiu do ar, mas a resposta se perdeu
+    cartao = CartaoDaPagina(ligado)
+    ligado.page.esperar(cartao._desligar())
+    assert pagina.fichas == {}
+    ligado.page.janelinhas[-1].actions[0].on_click(None)  # "Voltar"
+    ligado.page.esperar()
+    assert pagina.situacoes == ["Pedido confirmado"]
 
 
 def test_pagina_refeita_liga_de_novo_e_manda_tudo(ligado, pagina):

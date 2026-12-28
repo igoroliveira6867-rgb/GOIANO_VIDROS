@@ -311,3 +311,25 @@ def test_enter_duas_vezes_cria_uma_cor_sem_reclamar(app):
     campo.on_submit(None)
     assert precos.cores.count("Jateado") == 1
     assert app.page.janelinhas == [janelinha] and not janelinha.open  # nenhum aviso de erro
+
+
+def test_copiar_que_falha_vira_aviso(app):
+    """No Windows, outro programa pode travar o "copiar". O erro derrubava a tela inteira."""
+
+    class CopiarTravado:
+        falhas = 2
+
+        async def set(self, texto: str) -> None:
+            if self.falhas:
+                self.falhas -= 1
+                raise RuntimeError("Unable to open clipboard")
+            self.texto = texto
+
+    app.servico_copiar = CopiarTravado()
+    assert app.page.esperar(app.copiar("oi"))
+    assert app.servico_copiar.texto == "oi"
+    assert ultimo_aviso(app).startswith("Texto copiado")
+
+    app.servico_copiar.falhas = 99
+    assert not app.page.esperar(app.copiar("oi"))
+    assert ultimo_aviso(app) == "Não consegui copiar. Tente de novo."

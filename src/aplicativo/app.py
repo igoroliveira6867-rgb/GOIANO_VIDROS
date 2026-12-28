@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 from collections.abc import Callable
@@ -369,9 +370,18 @@ class AppGoiano:
 
     async def copiar(
         self, texto: str, aviso: str = "Texto copiado. É só colar no WhatsApp."
-    ) -> None:
-        await self.servico_copiar.set(texto)
-        self.avisar(aviso)
+    ) -> bool:
+        """Copia e avisa. Devolve se deu certo."""
+        for tentativa in range(3):
+            await asyncio.sleep(0.2 * tentativa)
+            try:
+                await self.servico_copiar.set(texto)
+            except Exception:  # no Windows, outro programa pode estar usando o "copiar"
+                continue
+            self.avisar(aviso)
+            return True
+        self.avisar("Não consegui copiar. Tente de novo.", erro=True)
+        return False
 
     async def compartilhar(self, texto: str) -> None:
         """Abre o menu de compartilhar do celular (WhatsApp, e-mail...)."""
