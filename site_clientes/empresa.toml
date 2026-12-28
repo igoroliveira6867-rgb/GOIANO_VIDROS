@@ -11,7 +11,7 @@ endereco = "Rua Onze, 7, Loteamento Belita Costa Marques"
 cep = "78091-321"
 mapa = "https://maps.google.com/?cid=6763597161990330032"  # a empresa no Google Maps
 atende = ""    # ex.: "Cuiabá, Várzea Grande e região"
-horario = []   # ex.: ["Segunda a sexta: 7h às 11h30 e 13h às 19h", "Sábado: 7h às 12h"]
+horario = ["Segunda a sexta: 8h às 18h"]  # uma linha para cada, ex.: "Sábado: 8h às 12h"
 instagram = "@goianovidros"
 marca_do_vidro = "Blindex"
 
@@ -30,19 +30,68 @@ Fosco = "#aab1b5"
 Bronze = "#5b4030"
 Preto = "#1d2124"
 
-# As fotos são arquivos de static/fotos, feitos com site_clientes/fotos.py. A capa é a da primeira
-# tela e a loja fica junto dos contatos. Os serviços feitos aparecem na ordem daqui, e o produto é o
-# que "Quero um parecido" marca no pedido.
-#
-# [capa]
-# arquivo = "piscina.webp"
-# legenda = "Casa com portas de correr de vidro escuro, de frente para a piscina"
-#
-# [loja]
-# arquivo = "loja.webp"
-# legenda = "A frente da vidraçaria"
-#
-# [[fotos]]
-# arquivo = "box-preto.webp"
-# legenda = "Box de canto com alumínio preto"
-# produto = "Box de canto (em L)"
+# As fotos são arquivos de static/fotos, feitos com site_clientes/fotos.py.
+
+[capa]  # a da primeira tela
+arquivo = "piscina.webp"
+legenda = "Casa com portas de correr de vidro escuro, de frente para a piscina"
+
+[loja]  # a que fica junto dos contatos
+arquivo = "loja.webp"
+legenda = "A frente da vidraçaria, com vidros prontos para entregar"
+
+# Serviços feitos, na ordem em que aparecem. O produto é o que "Quero um parecido" marca no pedido.
+[[fotos]]
+arquivo = "tijolinho.webp"
+legenda = "Janelas de correr com vidro fixo embaixo"
+produto = "Janela de correr 4 folhas"
+
+[[fotos]]
+arquivo = "esquina.webp"
+legenda = "Fachada de esquina com portas de correr"
+produto = "Porta de correr 4 folhas"
+
+[[fotos]]
+arquivo = "box-canto.webp"
+legenda = "Box de canto com alumínio branco"
+produto = "Box de canto (em L)"
+
+[[fotos]]
+arquivo = "varanda.webp"
+legenda = "Varanda fechada com portas de correr"
+produto = "Porta de correr 4 folhas"
+
+[[fotos]]
+arquivo = "box-cinza.webp"
+legenda = "Box de correr com alumínio branco"
+produto = "Box frontal de correr"
+
+[[fotos]]
+arquivo = "puxador.webp"
+legenda = "Porta de 4 folhas com puxador de inox"
+produto = "Porta de correr 4 folhas"
+
+[[fotos]]
+arquivo = "janela-bandeira.webp"
+legenda = "Janela de correr com vidro fixo em cima"
+produto = "Janela de correr 2 folhas"
+
+[[fotos]]
+arquivo = "canto.webp"
+legenda = "Canto fechado com portas de correr"
+produto = "Porta de correr 4 folhas"
+
+[[fotos]]
+arquivo = "janela-marmore.webp"
+legenda = "Janela de correr com alumínio preto"
+produto = "Janela de correr 2 folhas"
+
+[[fotos]]
+arquivo = "pia.webp"
+legenda = "Portas de vidro no armário da pia"
+produto = "Outro projeto"
+
+[[fotos]]
+arquivo = "box-branco.webp"
+legenda = "Box de correr do piso ao trilho branco"
+produto = "Box frontal de correr"
