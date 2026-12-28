@@ -87,4 +87,8 @@ O `goianovidros.com.br` foi comprado no [Registro.br](https://registro.br), onde
 | `acompanhe.goianovidros.com.br` | a [página do cliente](acompanhamento.md#com-o-endereço-da-empresa) |
 | `goiano-vidros-site.<sua conta>.workers.dev` | o mesmo site, para testar (não aparece no Google) |
 
-Publicar de novo não mexe nisso. Se um dia o site mudar de conta, ligue o endereço em **Workers & Pages > goiano-vidros-site > Settings > Domains & Routes > Add > Custom Domain**.
+O domínio está no Cloudflare desde 28/12/2026. Publicar de novo não mexe nisso.
+
+O Cloudflare põe um contador de visitas dele, sozinho, nos domínios do plano grátis. O nosso tem uma regra que desliga isso (no domínio, em **Rules > Configuration Rules**): **não apague**. Na página do cliente, o contador guardaria o endereço secreto de cada link.
+
+Se um dia o site mudar de conta, ligue o endereço em **Workers & Pages > goiano-vidros-site > Settings > Domains & Routes > Add > Custom Domain**.
