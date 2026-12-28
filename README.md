@@ -1,12 +1,13 @@
 # Goiano Vidros
 
-Sistema da **Goiano Vidros**, vidraçaria que trabalha com **vidro temperado**. Tudo em Python.
+Sistema da **Goiano Vidros**, vidraçaria que trabalha com **vidro temperado**. Tudo em Python, menos a página de acompanhamento, que é em JavaScript.
 
 | Parte | Para quem | O que faz |
 |---|---|---|
-| **Aplicativo** (`src/aplicativo`), no celular e no computador | Equipe da empresa | Calcula o orçamento na hora (m² de vidro, alumínio, ferragens, instalação), salva orçamentos, manda para o cliente no WhatsApp, gera o pedido para a temperadora, monta projetos (estruturas) com prancha em PDF e tem a agenda dos serviços |
+| **Aplicativo** (`src/aplicativo`), no celular e no computador | Equipe da empresa | Calcula o orçamento na hora (m² de vidro, alumínio, ferragens, instalação), salva orçamentos, manda para o cliente no WhatsApp, gera o pedido para a temperadora, monta projetos (estruturas) com prancha em PDF e tem a agenda dos serviços, com um link para o cliente acompanhar |
+| **Página de acompanhamento** (`pagina_acompanhamento`) | Clientes com serviço marcado | Mostra em que fase está o serviço, sempre em dia com a agenda do aplicativo |
 | **Site** (`site_clientes`) | Clientes | Mostra os serviços e recebe pedidos de orçamento direto no WhatsApp da empresa |
-| **Motor de cálculo** (`src/motor`) | Usado pelos dois | Todas as contas, em Python puro e com testes |
+| **Motor de cálculo** (`src/motor`) | Usado pelo aplicativo e pelo site | Todas as contas, em Python puro e com testes |
 
 ## O aplicativo
 
@@ -15,15 +16,15 @@ Seis abas:
 - **Calcular**: escolhe o modelo (janela, box, porta...), digita as medidas do vão em mm e o preço aparece na hora, com as medidas de corte de cada folha e a composição do preço.
 - **Orçamentos**: orçamentos salvos com cliente, itens, desconto, deslocamento e situação (em aberto, aprovado...). Botões para **enviar ao cliente pelo WhatsApp**, **compartilhar** e gerar o **pedido de vidro para a temperadora**. O **balanço** mostra custo, margem e lucro estimado (uso interno). Em **O cliente aprovou?**, o orçamento aprovado vai para a agenda.
 - **Projetos**: monta as estruturas da obra arrastando as peças para o vão (Light Holder, porta de correr 2 e 4 folhas, porta pivotante, janela 2 e 4 folhas, vidro fixo e bandeira). Um projeto pode ter **várias estruturas** (sala, cozinha, box...). Mostra na hora os vidros com a medida de corte e o **transpasse**, **quantos parafusos vão**, e confere se aguenta (peso das folhas, vento/empurrão, parede ou teto, flecha do trilho e do tubo 5 × 5). Embaixo e nas laterais a pessoa escolhe **parafuso, silicone ou nada**, e vê a conta dos três. Dá para **arrastar alumínios** (até as beiradas ou entre os vidros) e **ferragens** (puxador, fechadura, conector...) para o lugar certo: tudo entra na prancha e no orçamento. A bandeira junta com as peças de baixo por **perfil U**, **ferragens** ou **tubo 5 × 5**. O botão **Prancha (PDF)** gera a prancha com o desenho em escala, cotas, lista de corte, parafusos, a memória de cálculo e o plano de corte do projeto todo; o botão **Orçamento** gera o orçamento com um item por estrutura, com o alumínio em **kit** ou em **barra**. Feito para o computador (a janela abre maximizada), mas funciona no celular.
-- **Agenda**: calendário dos serviços (instalação, medição, manutenção, entrega) e a fase de cada um: agendado, pedir o vidro, na têmpera, pronto para retirar, pronto para instalar e concluído. O serviço entra avulso ou pelo orçamento aprovado. Avisa o que atrasou, o que está sem dia e quando o vidro não fica pronto a tempo.
+- **Agenda**: calendário dos serviços (instalação, medição, manutenção, entrega) e a fase de cada um: agendado, pedir o vidro, na têmpera, pronto para retirar, pronto para instalar e concluído. O serviço entra avulso ou pelo orçamento aprovado. Avisa o que atrasou, o que está sem dia e quando o vidro não fica pronto a tempo. Cada serviço pode ter um **link para o cliente acompanhar**, que muda sozinho junto com a agenda.
 - **Preços**: quanto a empresa paga no m² de cada vidro (cor × espessura), no metro de cada perfil de alumínio (por cor: trilho superior, trilho inferior, capa, perfil U de 8 e de 10 mm, cadeirinha, mão amiga, perfil de transpasse, corrimão...) e em cada ferragem, com o tubo de silicone. Mais a margem e o valor da instalação. Os botões **Novo perfil** e **Nova ferragem** criam itens novos (os criados dá para apagar).
-- **Ajustes**: dados da empresa, arredondamento da temperadora, área mínima, desconto à vista, parcelas, validade e, em **Modelos**, as folgas de cada modelo e o botão **Alumínio e ferragens**: que perfis (de que medida sai o comprimento, quanto somar, quantos) e que ferragens o modelo leva, com um exemplo na hora. Vale para os orçamentos e para os projetos.
+- **Ajustes**: atualização do aplicativo, a página do cliente, dados da empresa, arredondamento da temperadora, área mínima, desconto à vista, parcelas, validade e, em **Modelos**, as folgas de cada modelo e o botão **Alumínio e ferragens**: que perfis (de que medida sai o comprimento, quanto somar, quantos) e que ferragens o modelo leva, com um exemplo na hora. Vale para os orçamentos e para os projetos.
 
 > ⚠️ Os preços que vêm no app são **exemplos**. Antes de usar com clientes, cadastre os valores reais na aba **Preços**.
 > As folgas e transpasses dos modelos também são valores iniciais: confira com o kit que vocês usam (aba **Ajustes**).
 
 Modelos já prontos: janela de correr 2 e 4 folhas, box frontal, box de canto, porta de correr 2 e 4 folhas, porta pivotante, porta de abrir, vidro fixo, guarda-corpo e peça avulsa.
-Como cada conta é feita: [docs/regras-de-calculo.md](docs/regras-de-calculo.md). Como a agenda funciona: [docs/agenda.md](docs/agenda.md).
+Como cada conta é feita: [docs/regras-de-calculo.md](docs/regras-de-calculo.md). Como a agenda funciona: [docs/agenda.md](docs/agenda.md). O link do cliente: [docs/acompanhamento.md](docs/acompanhamento.md).
 
 ### Projetos: como montar
 
@@ -57,6 +58,8 @@ Tudo é salvo sozinho. O botão **Desfazer** (a seta curva lá em cima, ao lado 
 
 No calendário, a bolinha cheia é um serviço marcado (com a cor da fase) e a vazada é o dia em que o vidro deve ficar pronto. Em **Fases** aparecem todos os serviços separados por fase, com busca. Tocar no serviço abre os detalhes, e dali dá para avisar o cliente pelo WhatsApp e abrir o orçamento e o projeto. Quando a instalação é concluída, o orçamento também fica como **Concluído**.
 
+**Link para o cliente acompanhar**: abra o serviço e, no cartão **Link para o cliente acompanhar**, toque em **Mandar pelo WhatsApp**. O cliente abre no celular dele e vê a fase, o dia e as etapas. Quando você muda a fase na agenda, a página dele muda sozinha. Preços, endereço e observações não aparecem. Antes da primeira vez, é preciso [pôr a página na internet](docs/acompanhamento.md#pôr-a-página-na-internet-uma-vez-só) e ligar em **Ajustes**.
+
 A agenda fica salva em cada aparelho: o que for marcado no computador ainda não aparece no celular.
 
 ## Estrutura
@@ -69,10 +72,11 @@ src/
     pdf.py             gerador de PDF próprio (sem dependências)
   aplicativo/          telas do aplicativo (Flet)
   assets/icon.png      ícone do aplicativo
-instalador/           instalador do Windows (NSIS)
+instalador/            instalador do Windows (NSIS)
+pagina_acompanhamento/ página do cliente (Cloudflare Worker), com os testes dela
 site_clientes/         site (FastAPI + HTML/CSS)
 tests/                 testes automáticos (pytest)
-docs/                  regras de cálculo e da agenda
+docs/                  regras de cálculo, agenda e link do cliente
 ```
 
 ## Instalação (uma vez)
@@ -175,7 +179,7 @@ Também dá para instalar a versão nova por cima da antiga, baixando o instalad
 
 ### Onde ficam os dados
 
-Os preços, ajustes, orçamentos, projetos e a agenda ficam salvos no próprio aparelho: no celular, dentro do aplicativo; no Windows, na pasta de dados do usuário (AppData), separada do programa, então atualizar não apaga nada. Rodando com `flet run`, ficam em `~/.goiano_vidros` (ou na pasta da variável `GOIANO_DADOS`).
+Os preços, ajustes, orçamentos, projetos e a agenda ficam salvos no próprio aparelho (só vai para a internet o que o cliente vê no [link de acompanhamento](docs/acompanhamento.md#o-que-o-cliente-vê), se você mandar um): no celular, dentro do aplicativo; no Windows, na pasta de dados do usuário (AppData), separada do programa, então atualizar não apaga nada. Rodando com `flet run`, ficam em `~/.goiano_vidros` (ou na pasta da variável `GOIANO_DADOS`).
 
 ## Rodar o site
 
@@ -202,7 +206,21 @@ Sem `GOIANO_WHATSAPP` (nem telefone), o formulário não tem para onde mandar o 
 pytest
 ```
 
-Os testes também rodam sozinhos no GitHub a cada envio (aba **Actions**).
+Os da página de acompanhamento são à parte (precisa do Node.js):
+
+```bash
+cd pagina_acompanhamento
+```
+
+```bash
+npm ci
+```
+
+```bash
+npm test
+```
+
+Todos também rodam sozinhos no GitHub a cada envio (aba **Actions**).
 
 ## Próximos passos (ideias)
 
@@ -211,5 +229,5 @@ Os testes também rodam sozinhos no GitHub a cada envio (aba **Actions**).
 - Ligar a agenda com o site da Blindex, para a fase mudar sozinha ([o que já está pronto](docs/agenda.md#para-ligar-com-o-site-da-têmpera-blindex)).
 - Backup (exportar e importar) e os mesmos dados em mais de um aparelho: a agenda do computador aparecer no celular.
 - Fotos e medidas da obra dentro do orçamento.
-- Galeria de trabalhos no site e publicação do site num domínio próprio.
+- Galeria de trabalhos no site, e o site e o link do cliente num domínio próprio.
 - Logo oficial no app e no site.
