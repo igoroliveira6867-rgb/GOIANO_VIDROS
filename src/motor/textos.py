@@ -3,7 +3,8 @@
 * ``texto_orcamento_cliente``: o orçamento para o cliente (sem custos).
 * ``texto_pedido_temperadora``: a lista de peças para pedir o vidro.
 * ``texto_balanco``: custos, margem e lucro (uso interno da empresa);
-* ``texto_aviso_servico``: avisa o cliente do dia marcado ou de como está o vidro.
+* ``texto_aviso_servico``: avisa o cliente do dia marcado ou de como está o vidro;
+* ``texto_link_do_cliente``: manda o link da página onde o cliente acompanha o serviço.
 
 Os asteriscos (*assim*) deixam o texto em negrito no WhatsApp.
 """
@@ -185,10 +186,32 @@ def texto_balanco(orcamento: Orcamento, resultado: ResultadoOrcamento, tabela: T
     return "\n".join(linhas)
 
 
-def texto_aviso_servico(servico: Servico, empresa: Empresa, hoje: date) -> str:
-    """Mensagem para o cliente: o dia marcado ou, sem dia, como está o vidro."""
+def _ola(servico: Servico, empresa: Empresa) -> str:
     nome = servico.cliente.nome.strip()
-    linhas = [f"Olá{', ' + nome if nome else ''}! Aqui é da {empresa.nome}.", ""]
+    return f"Olá{', ' + nome if nome else ''}! Aqui é da {empresa.nome}."
+
+
+def texto_link_do_cliente(servico: Servico, empresa: Empresa, link: str) -> str:
+    """Mensagem com o link da página de acompanhamento."""
+    do_que = "do seu serviço" if servico.tipo == "outro" else f"da sua {servico.nome_tipo.lower()}"
+    return "\n".join(
+        [
+            _ola(servico, empresa),
+            "",
+            f"Por este link você acompanha o andamento {do_que}:",
+            link,
+            "",
+            "A página se atualiza sozinha a cada etapa. Guarde o link para ver quando quiser.",
+        ]
+    )
+
+
+def texto_aviso_servico(servico: Servico, empresa: Empresa, hoje: date, link: str = "") -> str:
+    """Mensagem para o cliente: o dia marcado ou, sem dia, como está o vidro.
+
+    Com ``link``, conta também onde ele acompanha o andamento.
+    """
+    linhas = [_ola(servico, empresa), ""]
 
     if servico.tipo == "outro":
         artigo, coisa, marcado, meu = "o", "serviço", "marcado", "seu"
@@ -229,4 +252,6 @@ def texto_aviso_servico(servico: Servico, empresa: Empresa, hoje: date) -> str:
         linhas.append(f"O seu vidro ficou pronto! Qual é o melhor dia para {artigo} {coisa}?")
     else:
         linhas.append(f"Qual é o melhor dia para {artigo} {coisa}?")
+    if link and not servico.encerrado:
+        linhas += ["", f"Acompanhe o andamento por aqui: {link}"]
     return "\n".join(linhas)

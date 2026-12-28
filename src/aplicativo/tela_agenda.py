@@ -19,8 +19,10 @@ from aplicativo.estilo import (
     COR_PRINCIPAL,
     COR_SECUNDARIA,
     cartao,
+    linha_de_aviso,
     texto_ajuda,
 )
+from aplicativo.tela_acompanhamento import CartaoDoLink
 from motor import ErroDeCalculo, agenda, calcular_orcamento, formatar_reais, link_whatsapp
 from motor import texto_aviso_servico as texto_para_o_cliente
 from motor.agenda import CRONOGRAMA, FASES, ORIGEM_MANUAL, TIPOS_SERVICO, Servico
@@ -71,16 +73,6 @@ def pilula_da_fase(fase: str, com_seta: bool = False) -> ft.Container:
     )
 
 
-def linha_de_aviso(texto: str) -> ft.Control:
-    return ft.Row(
-        [
-            ft.Icon(ft.Icons.WARNING_AMBER, size=16, color=ft.Colors.DEEP_ORANGE_900),
-            ft.Text(texto, size=12, color=ft.Colors.DEEP_ORANGE_900, expand=True),
-        ],
-        spacing=6,
-    )
-
-
 def marcas_da_agenda(app: AppGoiano) -> dict[date, list[Marca]]:
     """As bolinhas do calendário: cheias nos dias com serviço, vazadas quando chega vidro."""
     marcas: dict[date, list[Marca]] = {}
@@ -104,6 +96,8 @@ def mudar_fase(app: AppGoiano, servico: Servico, fase: str) -> str:
     mensagem = f"{servico.titulo}: {FASES[fase].nome.lower()}."
     if situacao:
         mensagem += f" Orçamento nº {servico.orcamento}: {situacao.lower()}."
+    if app.acompanhamento.link(servico):
+        mensagem += " A página do cliente muda junto."
     return mensagem
 
 
@@ -146,6 +140,8 @@ class TelaAgenda:
         self.app = app
         self.hoje = date.today()
         self.servicos: list[Servico] = []
+        self.ligacao = app.dados.carregar_ligacao()  # os links dos clientes
+        self.link_parado = False  # a lista está mostrando que a página não recebeu algo
         self.calendario = Calendario(
             self._escolheu_dia, lambda: marcas_da_agenda(self.app), self.hoje
         )
@@ -201,11 +197,18 @@ class TelaAgenda:
     def atualizar(self) -> None:
         self.hoje = date.today()
         self.servicos = self.app.dados.listar_servicos()
+        self.ligacao = self.app.dados.carregar_ligacao()
+        self.link_parado = self.app.acompanhamento.erro is not None
         if self.modo.selected == ["fases"]:
             self.corpo.controls = self._ver_fases()
         else:
             self.calendario.atualizar()
             self.corpo.controls = self._ver_calendario()
+
+    def link_mudou(self) -> None:
+        """Mandou para a página dos clientes: só redesenha se parou ou voltou a funcionar."""
+        if self.link_parado != (self.app.acompanhamento.erro is not None):
+            self.atualizar()
 
     def _novo(self) -> None:
         dia = self.calendario.dia if self.modo.selected == ["calendario"] else None
@@ -425,13 +428,26 @@ class TelaAgenda:
             quando = servico.quando(self.hoje)
         else:
             quando = formatar_hora(servico.hora) if servico.hora else "Sem hora"
-        linhas: list[ft.Control] = [
+        topo: list[ft.Control] = [
             ft.Text(
                 f"{quando} · {servico.nome_tipo}",
                 size=13,
                 weight=ft.FontWeight.W_600,
                 color=COR_PRINCIPAL,
-            ),
+                expand=True,
+            )
+        ]
+        if servico.id in self.ligacao.links:
+            topo.append(
+                ft.Icon(
+                    ft.Icons.LINK,
+                    size=18,
+                    color=COR_PRINCIPAL,
+                    tooltip="O cliente acompanha pelo link",
+                )
+            )
+        linhas: list[ft.Control] = [
+            ft.Row(topo),
             ft.Text(servico.titulo, size=16, weight=ft.FontWeight.W_600),
         ]
         if servico.descricao_curta != servico.titulo:
@@ -448,6 +464,9 @@ class TelaAgenda:
                 texto = " · ".join(dados)
                 linhas.append(texto_ajuda(texto[0].upper() + texto[1:]))
         linhas += [linha_de_aviso(aviso) for aviso in servico.avisos(self.hoje)]
+        parado = self.app.acompanhamento.aviso(servico, self.ligacao)
+        if parado:
+            linhas.append(linha_de_aviso(parado))
         acoes: list[ft.Control] = [
             ft.PopupMenuButton(
                 content=pilula_da_fase(servico.fase, com_seta=True),
@@ -648,6 +667,8 @@ class EditorServico:
             titulo="Vidro na têmpera",
         )
         self.cartao_ligacao = cartao(self.ligacao, titulo="Orçamento")
+        self.link = CartaoDoLink(app, lambda: self.servico, self._salvar)
+        self.link.controle.visible = not novo
         self._preencher()
 
     def _campo(self, rotulo: str, **opcoes) -> ft.TextField:
@@ -684,7 +705,10 @@ class EditorServico:
         if self.novo:
             colunas = [[dia, servico], [cliente, fase, self.cartao_tempera]]
         else:
-            colunas = [[dia, fase, self.cartao_tempera], [servico, cliente, self.cartao_ligacao]]
+            colunas = [
+                [dia, fase, self.link.controle, self.cartao_tempera],
+                [servico, cliente, self.cartao_ligacao],
+            ]
         conteudo: list[ft.Control] = [
             ft.ResponsiveRow(
                 [
@@ -760,6 +784,7 @@ class EditorServico:
         self.avisos.controls = [linha_de_aviso(a) for a in servico.avisos(self.hoje)]
         self.avisos.visible = bool(self.avisos.controls)
         self.fases.controls = self._linha_do_tempo()
+        self.link.atualizar()
         self._atualizar_ligacao()
 
     def _ja_marcados(self) -> str:
@@ -998,16 +1023,23 @@ class EditorServico:
             self.servico = salvo
             self._preencher()
 
+    def link_mudou(self) -> None:
+        """Acabou de mandar para a página do cliente (ou não conseguiu)."""
+        self.link.atualizar()
+
     def _confirmar_exclusao(self, e=None) -> None:
         def excluir() -> None:
             self.excluido = True
             self.app.dados.excluir_servico(self.servico.id)
+            self.app.acompanhamento.tirar_do_ar(self.servico.id)
             self.app.fechar_view()
             self.app.avisar("Serviço excluído da agenda.")
 
         texto = "O serviço some da agenda. Isso não pode ser desfeito."
         if self.servico.orcamento:
             texto += f" O orçamento nº {self.servico.orcamento} continua salvo."
+        if self.app.acompanhamento.link(self.servico):
+            texto += " O link que o cliente recebeu para de funcionar."
         dialogo = ft.AlertDialog(
             title="Excluir da agenda?",
             content=ft.Text(texto),
@@ -1026,7 +1058,8 @@ class EditorServico:
     async def _avisar_cliente(self, e=None) -> None:
         self._salvar()
         self._atualizar()
-        texto = texto_para_o_cliente(self.servico, self.app.empresa, self.hoje)
+        link = self.app.acompanhamento.link(self.servico)
+        texto = texto_para_o_cliente(self.servico, self.app.empresa, self.hoje, link)
         await self.app.abrir_link(link_whatsapp(self.servico.cliente.telefone, texto))
 
     def _atualizar_ligacao(self) -> None:

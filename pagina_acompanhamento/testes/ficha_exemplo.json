@@ -1,0 +1,62 @@
+{
+  "versao": 1,
+  "empresa": {
+    "nome": "Goiano Vidros",
+    "cidade": "Goiânia - GO",
+    "telefone": "(62) 3333-4444",
+    "ligar": "556233334444",
+    "whatsapp": "5562999990000"
+  },
+  "cliente": "Dona Ana",
+  "abertura": "Acompanhe aqui o andamento da sua instalação.",
+  "duvida": "Olá! Estou acompanhando a minha instalação pela página e tenho uma dúvida.",
+  "servico": "Instalação",
+  "itens": [
+    "Box de canto (Banheiro)",
+    "2× Janela de correr 2 folhas (Quarto)"
+  ],
+  "situacao": {
+    "nome": "Vidro em produção",
+    "texto": "O seu vidro está sendo cortado e temperado sob medida.",
+    "tom": "andamento"
+  },
+  "dias": [
+    {
+      "rotulo": "Dia da instalação",
+      "texto": "quinta-feira, 7 de janeiro, às 14:30",
+      "ate": "2027-01-07"
+    },
+    {
+      "rotulo": "Previsão do vidro",
+      "texto": "terça-feira, 5 de janeiro",
+      "ate": "2027-01-05"
+    }
+  ],
+  "passos": [
+    {
+      "nome": "Pedido confirmado",
+      "estado": "feito",
+      "quando": "20/12/2026"
+    },
+    {
+      "nome": "Vidro em produção",
+      "estado": "agora",
+      "quando": "22/12/2026"
+    },
+    {
+      "nome": "Vidro pronto",
+      "estado": "depois",
+      "quando": ""
+    },
+    {
+      "nome": "Pronto para instalar",
+      "estado": "depois",
+      "quando": ""
+    },
+    {
+      "nome": "Concluído",
+      "estado": "depois",
+      "quando": ""
+    }
+  ]
+}

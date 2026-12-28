@@ -128,6 +128,17 @@ def linha_valor(
     )
 
 
+def linha_de_aviso(texto: str) -> ft.Control:
+    """Uma linha pequena de atenção, para dentro de um cartão."""
+    return ft.Row(
+        [
+            ft.Icon(ft.Icons.WARNING_AMBER, size=16, color=ft.Colors.DEEP_ORANGE_900),
+            ft.Text(texto, size=12, color=ft.Colors.DEEP_ORANGE_900, expand=True),
+        ],
+        spacing=6,
+    )
+
+
 def aviso(texto: str, icone: ft.IconData = ft.Icons.INFO_OUTLINE) -> ft.Container:
     return ft.Container(
         ft.Row(

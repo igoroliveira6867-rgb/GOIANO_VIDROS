@@ -9,7 +9,9 @@ Arquivos na pasta de dados:
 * ``contador.json``: o último número de orçamento usado (números não se repetem);
 * ``projetos.json``: os projetos montados na aba Projetos (cada um com uma ou mais
   estruturas de vidro; os antigos, de uma estrutura só, são lidos do mesmo jeito);
-* ``agenda.json``: os serviços da aba Agenda, com a fase e o histórico de cada um.
+* ``agenda.json``: os serviços da aba Agenda, com a fase e o histórico de cada um;
+* ``acompanhamento.json``: a página que os clientes acompanham (endereço e chave) e o link
+  de cada serviço.
 
 As pranchas em PDF vão para ``Documentos/Goiano Vidros/Pranchas`` no computador
 (ou para a pasta ``pranchas`` dentro da pasta de dados, se não houver Documentos).
@@ -24,10 +26,12 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from aplicativo.acompanhamento import Ligacao
 from motor import Empresa, Orcamento, Regras, TabelaPrecos, agenda, tabela_exemplo
 from motor.agenda import Servico
 from motor.estrutura import Projeto
@@ -39,6 +43,7 @@ ARQUIVO_ORCAMENTOS = "orcamentos.json"
 ARQUIVO_CONTADOR = "contador.json"
 ARQUIVO_PROJETOS = "projetos.json"
 ARQUIVO_AGENDA = "agenda.json"
+ARQUIVO_ACOMPANHAMENTO = "acompanhamento.json"
 
 
 def pasta_padrao() -> Path:
@@ -53,6 +58,8 @@ class Armazenamento:
     def __init__(self, pasta: Path | None = None):
         self.pasta = Path(pasta) if pasta else pasta_padrao()
         self.pasta.mkdir(parents=True, exist_ok=True)
+        # Chamado depois de salvar o que os clientes veem na página de acompanhamento.
+        self.ao_mudar_agenda: Callable[[], None] = lambda: None
 
     # ---- JSON genérico ----------------------------------------------------
     def _ler(self, nome: str) -> Any | None:
@@ -105,6 +112,7 @@ class Armazenamento:
 
     def salvar_empresa(self, empresa: Empresa) -> None:
         self._gravar(ARQUIVO_EMPRESA, empresa.para_dict())
+        self.ao_mudar_agenda()
 
     # ---- orçamentos -------------------------------------------------------
     def listar_orcamentos(self) -> list[Orcamento]:
@@ -170,11 +178,20 @@ class Armazenamento:
         outros = [s for s in self.listar_servicos() if s.id != servico.id]
         ordenados = sorted([*outros, servico], key=agenda.ordem)
         self._gravar(ARQUIVO_AGENDA, [s.para_dict() for s in ordenados])
+        self.ao_mudar_agenda()
 
     def excluir_servico(self, id_servico: str) -> None:
         restantes = [s for s in self.listar_servicos() if s.id != id_servico]
         self._gravar(ARQUIVO_AGENDA, [s.para_dict() for s in restantes])
 
+    # ---- página que os clientes acompanham ---------------------------------------
+    def carregar_ligacao(self) -> Ligacao:
+        return Ligacao.de_dict(self._ler(ARQUIVO_ACOMPANHAMENTO) or {})
+
+    def salvar_ligacao(self, ligacao: Ligacao) -> None:
+        self._gravar(ARQUIVO_ACOMPANHAMENTO, ligacao.para_dict())
+
+    # ---- orçamento e agenda juntos -----------------------------------------------
     def acertar_orcamento(self, numero: int) -> str:
         """Deixa a situação do orçamento de acordo com os serviços dele na agenda.
 

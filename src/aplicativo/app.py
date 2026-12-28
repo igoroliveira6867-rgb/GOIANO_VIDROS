@@ -13,6 +13,7 @@ import flet as ft
 from aplicativo import atualizacao
 from aplicativo.armazenamento import Armazenamento
 from aplicativo.estilo import COR_ERRO, COR_PRINCIPAL
+from aplicativo.tela_acompanhamento import Acompanhamento
 from aplicativo.tela_agenda import EditorServico, TelaAgenda
 from aplicativo.tela_ajustes import TelaAjustes
 from aplicativo.tela_atualizacao import Atualizador, gravar_busca_para_teste
@@ -46,6 +47,7 @@ class AppGoiano:
         self.servico_copiar = ft.Clipboard()
         self.servico_arquivos = ft.FilePicker()
         self.atualizador = Atualizador(self)
+        self.acompanhamento = Acompanhamento(self)
 
         self.telas = [
             TelaCalcular(self),
@@ -118,6 +120,7 @@ class AppGoiano:
             self.avisar("Os preços são de EXEMPLO. Cadastre os valores reais na aba Preços.")
         if atualizacao.pode_instalar_sozinho():
             page.run_task(self.atualizador.procurar_ao_abrir)
+        self.acompanhamento.mudou()  # manda aos clientes o que faltou da última vez
         self._testes_automaticos()
 
     def _testes_automaticos(self) -> None:
@@ -209,9 +212,14 @@ class AppGoiano:
         self.reler_tela()
         self.page.update()
 
+    @property
+    def tela_da_frente(self) -> Any:
+        """O editor de cima ou, sem nenhum aberto, a aba."""
+        return self._abertas[-1][1] if self._abertas else self.telas[self.aba_atual]
+
     def reler_tela(self) -> None:
         """O editor que está na frente pega dos dados o que mudou fora dele."""
-        editor = self._abertas[-1][1] if self._abertas else None
+        editor = self.tela_da_frente
         if hasattr(editor, "ao_voltar"):
             editor.ao_voltar()
 
@@ -359,9 +367,11 @@ class AppGoiano:
             )
         )
 
-    async def copiar(self, texto: str) -> None:
+    async def copiar(
+        self, texto: str, aviso: str = "Texto copiado. É só colar no WhatsApp."
+    ) -> None:
         await self.servico_copiar.set(texto)
-        self.avisar("Texto copiado. É só colar no WhatsApp.")
+        self.avisar(aviso)
 
     async def compartilhar(self, texto: str) -> None:
         """Abre o menu de compartilhar do celular (WhatsApp, e-mail...)."""
@@ -374,7 +384,7 @@ class AppGoiano:
         try:
             await self.servico_links.launch_url(url)
         except Exception:
-            self.avisar("Não foi possível abrir o WhatsApp.", erro=True)
+            self.avisar("Não foi possível abrir o link neste aparelho.", erro=True)
 
 
 def _com_ela_aberta(
