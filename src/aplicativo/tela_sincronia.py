@@ -253,7 +253,7 @@ class Sincronia:
                 for link in ligacao.links.values():
                     link.publicado = ""  # a página pode ter sido refeita, e estar vazia
             ligacao.endereco, ligacao.chave, ligacao.chave_nova = endereco, chave, ""
-            ligacao.copia = ligacao.copia or copia
+            ligacao.copia = copia
             dados.salvar_ligacao(ligacao)
         self._esquecer_erros()
         self.app.acompanhamento.mudou()

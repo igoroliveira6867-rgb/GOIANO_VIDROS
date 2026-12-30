@@ -68,6 +68,11 @@ def olhar(app: AppGoiano) -> None:
     app.page.esperar()
 
 
+def mudar_de_estado(app: AppGoiano, estado: ft.AppLifecycleState) -> None:
+    """O Android (ou o Windows) avisa que o aplicativo saiu da tela, ou voltou."""
+    app.page.on_app_lifecycle_state_change(SimpleNamespace(state=estado))
+
+
 def clientes(app: AppGoiano) -> dict[int, str]:
     return {o.numero: o.cliente.nome for o in app.dados.listar_orcamentos()}
 
@@ -236,14 +241,14 @@ def test_com_o_aplicativo_na_tela_ele_olha_de_tempos_em_tempos(
 ):
     monkeypatch.setattr(tela_sincronia, "OLHAR_JA", 0.001)
     pagina.pedidos.clear()
-    celular.sincronia.mudou_de_estado(SimpleNamespace(state=ft.AppLifecycleState.RESUME))
+    mudar_de_estado(celular, ft.AppLifecycleState.RESUME)
     orcamento_salvo(computador)
 
     async def ate_chegar() -> None:
         async with asyncio.timeout(5):
             while not clientes(celular):
                 await asyncio.sleep(0.001)
-        celular.sincronia.mudou_de_estado(SimpleNamespace(state=ft.AppLifecycleState.HIDE))
+        mudar_de_estado(celular, ft.AppLifecycleState.HIDE)
 
     async def os_dois() -> None:
         enviar = asyncio.create_task(ate_chegar())
@@ -275,17 +280,25 @@ def test_quanto_espera_ate_conversar_de_novo(computador, monkeypatch):
     assert sincronia._ate_a_proxima(0) is None
 
 
+def test_ao_abrir_o_aplicativo_ele_conversa(computador, celular, abrir_app):
+    orcamento_salvo(computador)
+    computador.page.esperar()
+    aberto_de_novo = abrir_app(celular.dados.pasta)
+    aberto_de_novo.page.esperar()
+    assert clientes(aberto_de_novo) == {1: "Maria"}
+
+
 def test_ao_sair_da_tela_guarda_o_que_se_digita_e_ao_voltar_conversa(computador, celular):
     computador.abrir_orcamento(orcamento_salvo(computador))
     da_frente(computador).observacoes.value = "Entregar de manhã"
-    computador.sincronia.mudou_de_estado(SimpleNamespace(state=ft.AppLifecycleState.PAUSE))
+    mudar_de_estado(computador, ft.AppLifecycleState.PAUSE)
     assert computador.dados.obter_orcamento(1).observacoes == "Entregar de manhã"
     computador.page.esperar()
 
-    celular.sincronia.mudou_de_estado(SimpleNamespace(state=ft.AppLifecycleState.INACTIVE))
+    mudar_de_estado(celular, ft.AppLifecycleState.INACTIVE)
     celular.page.esperar()
     assert clientes(celular) == {}
-    celular.sincronia.mudou_de_estado(SimpleNamespace(state=ft.AppLifecycleState.RESUME))
+    mudar_de_estado(celular, ft.AppLifecycleState.RESUME)
     celular.sincronia.na_tela = False
     celular.page.esperar()
     assert celular.dados.obter_orcamento(1).observacoes == "Entregar de manhã"
@@ -487,6 +500,23 @@ def test_enquanto_nao_escolhe_nada_se_mistura_e_a_pergunta_volta(
     assert ("orcamentos",) in {(tipo,) for tipo, _ in pagina.dados.registros}
 
 
+def test_sem_estar_em_dia_nenhum_link_e_publicado(computador, celular, pagina, com_link):
+    """A empresa e os serviços deste aparelho podem estar velhos."""
+    celular.sincronia.a_escolher = ["empresa"]
+    mudar_fase(celular, "na_tempera")
+    assert pagina.situacoes == ["Pedido confirmado"]
+
+
+def test_a_escolha_vale_uma_vez_so(com_precos, pagina):
+    """A página voltou para a cópia de outro dia: pode ser outra a resposta."""
+    outro_dia = pagina.dados.fotografar()
+    tocar(com_precos, janelinha(com_precos), "Usar o deste aparelho")
+    pagina.dados.voltar(outro_dia)
+    olhar(com_precos)
+    assert com_precos.sincronia.a_escolher == ["precos"]
+    assert com_precos.dados.carregar_tabela().margem_pct == 50
+
+
 # ---------------------------------------------------------------------------
 # Tirar um aparelho
 # ---------------------------------------------------------------------------
@@ -526,6 +556,28 @@ def test_aparelho_perdido_fica_de_fora_e_os_outros_entram_de_novo(computador, ce
     assert clientes(computador) == clientes(celular) == {1: "Maria", 2: "José", 3: "João"}
 
 
+def test_entrar_de_novo_nao_publica_tudo_outra_vez(computador, celular, pagina, com_link):
+    trocar_a_chave(computador)
+    olhar(celular)
+    assert celular.sincronia.erro.chave_recusada
+    codigo = computador.page.esperar(computador.sincronia.convidar())
+    pagina.pedidos.clear()
+
+    async def entrar_e_olhar() -> ErroDaPagina | None:
+        await celular.sincronia.entrar(codigo)
+        return celular.sincronia.erro
+
+    assert celular.page.esperar(entrar_e_olhar()) is None  # nem espera a primeira conversa
+    assert "PUT" not in {pedido.partition(" ")[0] for pedido in pagina.pedidos}
+
+
+def test_quem_ficou_de_fora_pode_so_desligar(computador, celular):
+    trocar_a_chave(computador)
+    olhar(celular)
+    desligar(celular)
+    assert not celular.sincronia.ligada
+
+
 def test_trocar_a_chave_sem_internet_acontece_quando_ela_volta(computador, pagina):
     chave = pagina.chave
     pagina.quedas = 2
@@ -554,8 +606,8 @@ def test_dois_trocam_a_chave_e_vale_a_primeira(computador, celular, pagina):
     olhar(celular)
     assert celular.sincronia.erro.chave_recusada
     entrar(computador, celular)
-    assert celular.dados.carregar_ligacao().chave_nova == ""
-    assert celular.sincronia.erro is None
+    olhar(computador)
+    assert celular.sincronia.erro is computador.sincronia.erro is None  # não trocou outra vez
 
 
 def desligar(app: AppGoiano) -> None:
@@ -586,6 +638,19 @@ def test_desligar_sem_internet_pergunta_antes(celular, pagina, monkeypatch):
     assert not celular.sincronia.ligada and celular.sincronia.erro is None
 
 
+def test_o_link_que_faltava_tirar_sai_do_ar_quando_ligar_de_novo(
+    computador, celular, pagina, com_link, monkeypatch
+):
+    monkeypatch.setattr(tela_sincronia, "TENTAR_DE_NOVO", (60,))
+    pagina.quedas = 9
+    celular.acompanhamento.tirar_do_ar("ana")
+    celular.sincronia.esquecer()  # "Desligar assim mesmo"
+    assert len(pagina.fichas) == 1
+    pagina.quedas = 0
+    entrar(computador, celular)
+    assert pagina.fichas == {}
+
+
 def test_ligar_de_novo_junta_o_que_cada_um_fez(computador, celular):
     desligar(celular)
     celular.dados.salvar_orcamento(Orcamento(cliente=Cliente("João")))
@@ -607,7 +672,8 @@ def test_apagar_tudo_da_internet(computador, celular, pagina):
     tocar(computador, janelinha(computador), "Apagar tudo")
     assert (pagina.chave, pagina.fichas, pagina.dados.registros) == ("", {}, {})
     assert ultimo_aviso(computador) == "Não há mais nada da empresa na página da internet."
-    assert computador.dados.carregar_ligacao().endereco == ""
+    ligacao = computador.dados.carregar_ligacao()
+    assert (ligacao.endereco, ligacao.links) == ("", {})
     assert clientes(computador) == {1: "Maria"}  # aqui não se perde nada
 
     olhar(celular)
@@ -687,25 +753,38 @@ def test_quem_esta_atrasado_recebe_antes_de_publicar(computador, celular, pagina
     assert computador.dados.obter_servico("ana").fase == "na_tempera"
 
 
-def test_outro_aparelho_muda_entre_os_dados_e_o_link(celular, pagina, com_link, monkeypatch):
-    """A página recusa a ficha, e o aparelho recebe o que mudou e tenta de novo na mesma hora."""
-    publicar = pagina.pedir
+@pytest.fixture
+def muda_no_meio(pagina, monkeypatch) -> list[str]:
+    """Outro aparelho muda alguma coisa entre os dados e a ficha: a página recusa ela uma vez."""
+    monkeypatch.setattr(tela_sincronia, "TENTAR_DE_NOVO", (60,))  # tem que ser na mesma hora
     recusas = []
 
     def pedir(metodo: str, url: str, *resto) -> dict:
         if metodo == "PUT" and not recusas:
             recusas.append(url)
-            pagina.dados.versao += 1  # chegou alguma coisa de outro aparelho
+            pagina.dados.versao += 1
             pagina.dados.registros["orcamentos", "novo"] = (
                 pagina.dados.versao,
                 Orcamento(numero=7, id="novo", cliente=Cliente("Zeca")).para_dict(),
             )
-        return publicar(metodo, url, *resto)
+        return pagina.pedir(metodo, url, *resto)
 
     monkeypatch.setattr(acompanhamento, "pedir", pedir)
+    return recusas
+
+
+def test_outro_aparelho_muda_antes_de_a_ficha_chegar(celular, pagina, com_link, muda_no_meio):
     mudar_fase(celular, "na_tempera")
-    assert recusas and pagina.situacoes == ["Vidro em produção"]
+    assert muda_no_meio and pagina.situacoes == ["Vidro em produção"]
     assert clientes(celular) == {7: "Zeca"}
+
+
+def test_outro_aparelho_muda_antes_de_o_link_ficar_pronto(celular, pagina, muda_no_meio):
+    celular.dados.salvar_servico(Servico(id="ana", cliente=Cliente("Ana")))
+    assert celular.page.esperar(celular.acompanhamento.criar_link("ana"))
+    assert muda_no_meio and len(pagina.fichas) == 1
+    assert clientes(celular) == {7: "Zeca"}
+    assert not [pedido for pedido in pagina.pedidos if pedido.startswith("DELETE")]
 
 
 def test_criar_link_nos_dois_ao_mesmo_tempo_fica_um_so(computador, celular, pagina):

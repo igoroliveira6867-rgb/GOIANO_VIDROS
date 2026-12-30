@@ -325,7 +325,7 @@ def test_enter_duas_vezes_cria_uma_cor_sem_reclamar(app):
     campo.on_submit(None)
     campo.on_submit(None)
     assert precos.cores.count("Jateado") == 1
-    assert app.page.janelinhas == [janelinha] and not janelinha.open  # nenhum aviso de erro
+    assert app.page.janelinhas[-1] is janelinha and not janelinha.open  # nenhum aviso de erro
 
 
 def test_copiar_que_falha_vira_aviso(app):

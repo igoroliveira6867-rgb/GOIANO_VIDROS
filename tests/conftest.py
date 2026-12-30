@@ -5,7 +5,6 @@ import json
 import urllib.request
 from collections.abc import Callable, Coroutine, Iterator
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -78,22 +77,21 @@ class PaginaDeMentira:
     """O pedaço da página do Flet que as telas usam, sem abrir janela nenhuma."""
 
     web = False
+    platform = ft.PagePlatform.ANDROID
     width, height = 412, 880  # um celular; no computador, ``de_computador``
-    on_resize = None
 
     def __init__(self) -> None:
         self.views = ["a tela das abas"]
-        self.appbar = ft.AppBar(title=ft.Text(""))
-        self.navigation_bar = SimpleNamespace(selected_index=0)
-        self.floating_action_button = None
         self.janelinhas: list[ft.DialogControl] = []  # todas as que já abriram
         self._na_tela: list[ft.DialogControl] = []
-        self.platform = SimpleNamespace(is_desktop=lambda: False, is_mobile=lambda: True)
         self._tarefas: list[Coroutine] = []
         self._laco: asyncio.Runner | None = None
 
     def de_computador(self) -> None:
         self.width, self.height = 1440, 900
+
+    def add(self, *controles) -> None:
+        pass
 
     def update(self, *controles) -> None:
         """A janelinha que fechou some da tela, e só aí vem o que ficou para depois dela."""
@@ -184,6 +182,7 @@ def abrir_app(monkeypatch) -> Iterator[Callable[[Path], AppGoiano]]:
         aplicativo = AppGoiano(PaginaDeMentira(), Armazenamento(pasta))
         aplicativo.sincronia.na_tela = False  # na tela, a conversa com a página não acaba nunca
         abertos.append(aplicativo)
+        aplicativo.iniciar()
         return aplicativo
 
     yield abrir
