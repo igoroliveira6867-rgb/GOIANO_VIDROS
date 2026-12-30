@@ -54,6 +54,14 @@ python -m site_clientes.fotos foto.jpg piscina --recorte 40,300,1090,1230
 
 Peça para o cliente se pode usar a foto da casa dele. A marca d'água não impede ninguém de salvar a foto, mas quem copiar leva o nome da empresa junto.
 
+## Aparecer no Google
+
+O site avisa o Google que existe de três jeitos: pelo link na **ficha da empresa** no Google Maps, pelo **Search Console** (a ferramenta grátis do Google para donos de site, em `search.google.com/search-console`) e pelo mapa do site, que é montado sozinho em `sitemap.xml`.
+
+O `codigo_do_google`, no `empresa.toml`, prova para o Search Console que o site é da empresa. Não é senha, mas **não apague**: o Google confere de tempos em tempos.
+
+O Google leva de alguns dias a algumas semanas para ler um site novo, e não aceita dinheiro para melhorar a posição na busca. Pago é só anúncio.
+
 ## Ver antes de publicar
 
 ```bash

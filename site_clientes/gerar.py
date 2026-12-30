@@ -46,6 +46,7 @@ class Dados:
     horario: list[str] = field(default_factory=list)
     instagram: str = ""
     marca_do_vidro: str = ""
+    codigo_do_google: str = ""
     capa: dict[str, str] = field(default_factory=dict)
     loja: dict[str, str] = field(default_factory=dict)
     cores_do_vidro: dict[str, str] = field(default_factory=dict)

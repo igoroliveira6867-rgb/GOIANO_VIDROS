@@ -204,6 +204,17 @@ def test_dados_para_o_google(site):
     }
 
 
+def test_codigo_do_google_vai_no_comeco_da_pagina(tmp_path, site):
+    """É o que o Search Console procura, na página inicial, para saber que o site é da empresa."""
+    com_codigo = replace(COMPLETO, codigo_do_google="abc-DEF_123")
+    pasta = gerar.gerar(tmp_path / "com_codigo", com_codigo)
+    comeco, _ = ler(pasta).split("</head>")
+    assert '<meta name="google-site-verification" content="abc-DEF_123">' in comeco
+    assert "google-site-verification" not in ler(site)  # sem código, nada
+    previa = gerar.gerar(tmp_path / "previa", com_codigo, previa=True)
+    assert "google-site-verification" not in ler(previa)
+
+
 def test_todo_arquivo_que_as_paginas_pedem_existe(site):
     for pagina in ("index.html", "404.html"):
         html = ler(site, pagina)

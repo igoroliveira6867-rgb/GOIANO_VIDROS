@@ -15,6 +15,10 @@ horario = ["Segunda a sexta: 8h às 18h"]  # uma linha para cada, ex.: "Sábado:
 instagram = "@goianovidros"
 marca_do_vidro = "Blindex"
 
+# Prova para o Google (Search Console) que o site é da empresa. Não é senha, mas não apague:
+# o Google confere de tempos em tempos.
+codigo_do_google = "WW7xrWizro2VAY7e_9UNAQ-zK2myOpEQT3En6Lo75EM"
+
 # Acabou uma cor? Escreva o nome dela aqui, igual ao da lista de baixo: ela continua no site,
 # riscada e com "Esgotado", e ninguém consegue escolher. Quando chegar de novo, tire o nome.
 vidros_esgotados = ["Verde"]
