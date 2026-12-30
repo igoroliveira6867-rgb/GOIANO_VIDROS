@@ -148,7 +148,7 @@ Fora os dois `GET`, todos levam a chave (`Authorization: Bearer <chave>`). A pá
 
 Do lado do aplicativo, `aplicativo/acompanhamento.py` fala com a página e `aplicativo/tela_acompanhamento.py` decide quando publicar. O arquivo `acompanhamento.json` guarda o endereço, a chave e o código de cada serviço.
 
-Se a ficha mudar de formato, aumente `VERSAO_DA_FICHA` nos dois lados (`src/motor/acompanhamento.py` e `src/index.js`) e publique a página antes de soltar o aplicativo.
+Se a ficha mudar de formato, aumente `VERSAO_DA_FICHA` nos dois lados (`src/motor/acompanhamento.py` e `src/fichas.js`) e publique a página antes de soltar o aplicativo.
 
 ### Testar no computador
 

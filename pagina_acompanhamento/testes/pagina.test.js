@@ -1,38 +1,18 @@
-/** A página rodando no motor do Cloudflare (workerd), no próprio computador: npm test */
+/** O link do cliente: publicar, ver e tirar do ar (npm test) */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { after, before, beforeEach, test } from "node:test";
-
-import { createTestHarness } from "wrangler";
+import { test } from "node:test";
 
 import { paginaDaFicha } from "../src/pagina.js";
+import { CHAVE, consultar, OUTRA_CHAVE, pedir, preparar } from "./servidor.js";
 
-const CHAVE = "a".repeat(43);
-const OUTRA_CHAVE = "b".repeat(43);
 const CODIGO = "k3v9qpzmw7xhb2tncdfr";
 const ficha = JSON.parse(await readFile(new URL("ficha_exemplo.json", import.meta.url), "utf8"));
-
-const servidor = createTestHarness({
-  root: new URL("..", import.meta.url).pathname,
-  workers: [{ configPath: "./wrangler.jsonc" }],
-});
-
-function pedir(metodo, caminho, { chave, corpo } = {}) {
-  return servidor.fetch(caminho, {
-    method: metodo,
-    headers: chave ? { Authorization: `Bearer ${chave}` } : {},
-    body: corpo === undefined || typeof corpo === "string" ? corpo : JSON.stringify(corpo),
-  });
-}
 
 const publicar = (corpo = ficha, codigo = CODIGO) =>
   pedir("PUT", `/api/a/${codigo}`, { chave: CHAVE, corpo });
 
-before(() => servidor.listen());
-after(() => servidor.close());
-beforeEach(async () => {
-  for (const chave of [CHAVE, OUTRA_CHAVE]) await pedir("DELETE", "/api", { chave });
-});
+preparar();
 
 /** O dia marcado e a previsão da ficha de exemplo são de janeiro de 2027. */
 const desenhar = (dados, dia) =>
@@ -40,7 +20,12 @@ const desenhar = (dados, dia) =>
 
 test("a primeira chave fica sendo a da página", async () => {
   const antes = await (await pedir("GET", "/api")).json();
-  assert.deepEqual(antes, { pagina: "goiano-vidros/acompanhamento", versao: 1, ligada: false });
+  assert.deepEqual(antes, {
+    pagina: "goiano-vidros/acompanhamento",
+    versao: 1,
+    dados: 1,
+    ligada: false,
+  });
   assert.equal((await publicar()).status, 401); // ninguém ligou ainda
 
   assert.equal((await pedir("POST", "/api/ligar", { chave: CHAVE })).status, 200);
@@ -95,8 +80,7 @@ test("o cliente vê a ficha, e ela muda quando o aplicativo publica de novo", as
 test("publicar a mesma ficha não muda a hora da atualização", async () => {
   await pedir("POST", "/api/ligar", { chave: CHAVE });
   await publicar();
-  const banco = await servidor.getWorker().getDurableObjectStorage("FICHAS", { name: "empresa" });
-  const quando = async () => (await banco.exec("SELECT mudou_em FROM fichas"))[0].mudou_em;
+  const quando = async () => (await consultar("SELECT mudou_em FROM fichas"))[0].mudou_em;
   const primeira = await quando();
   await new Promise((pronto) => setTimeout(pronto, 5));
   await publicar();
@@ -109,9 +93,8 @@ test("ficha parada há mais de um ano some na próxima publicação", async () =
   await pedir("POST", "/api/ligar", { chave: CHAVE });
   await publicar(ficha, "a".repeat(20));
   await publicar(ficha, "b".repeat(20));
-  const banco = await servidor.getWorker().getDurableObjectStorage("FICHAS", { name: "empresa" });
   const velha = Date.now() - 366 * 24 * 60 * 60 * 1000;
-  await banco.exec("UPDATE fichas SET mudou_em = ? WHERE codigo = ?", velha, "a".repeat(20));
+  await consultar("UPDATE fichas SET mudou_em = ? WHERE codigo = ?", velha, "a".repeat(20));
   await publicar(ficha, "c".repeat(20));
   assert.equal((await pedir("GET", `/a/${"a".repeat(20)}`)).status, 404);
   assert.equal((await pedir("GET", `/a/${"b".repeat(20)}`)).status, 200);
