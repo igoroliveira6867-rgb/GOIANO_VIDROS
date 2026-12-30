@@ -9,9 +9,11 @@ from typing import Any
 import flet as ft
 import pytest
 
+from aplicativo import acompanhamento, tela_acompanhamento
 from aplicativo.app import AppGoiano
 from aplicativo.armazenamento import Armazenamento
 from motor import Cliente, ItemOrcamento, Orcamento
+from tests.pagina_falsa import PaginaFalsa
 
 
 def dentro_de(controle: ft.Control, tipo: type) -> Iterator:
@@ -120,3 +122,13 @@ def app(tmp_path, monkeypatch) -> Iterator[AppGoiano]:
     page = PaginaDeMentira()
     yield AppGoiano(page, Armazenamento(tmp_path))
     page.fechar()
+
+
+@pytest.fixture
+def pagina(monkeypatch) -> PaginaFalsa:
+    """A página da empresa na internet, de mentira."""
+    falsa = PaginaFalsa()
+    monkeypatch.setattr(acompanhamento, "pedir", falsa.pedir)
+    monkeypatch.setattr(tela_acompanhamento, "JUNTAR_MUDANCAS", 0)
+    monkeypatch.setattr(tela_acompanhamento, "TENTAR_DE_NOVO", (0.01,))
+    return falsa

@@ -3,11 +3,7 @@
 import asyncio
 import json
 import re
-import ssl
-import threading
-import urllib.error
 from datetime import date
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import flet as ft
@@ -27,13 +23,12 @@ from aplicativo.acompanhamento import (
 )
 from aplicativo.tela_acompanhamento import CartaoDaPagina
 from aplicativo.tela_agenda import EditorServico, TelaAgenda
-from aplicativo.versao import VERSAO
 from motor import Cliente, Empresa, link_whatsapp
 from motor.acompanhamento import VERSAO_DA_FICHA, novo_codigo
 from motor.agenda import Servico
 from tests.conftest import dentro_de
+from tests.pagina_falsa import ENDERECO
 
-ENDERECO = "https://goiano-vidros.exemplo.workers.dev"
 CODIGO_DA_PAGINA = Path(__file__).parent.parent / "pagina_acompanhamento" / "src" / "fichas.js"
 
 
@@ -88,159 +83,7 @@ def test_a_pagina_e_o_aplicativo_combinam():
     assert int(re.search(r"MENOR_CHAVE = (\d+)", pagina).group(1)) <= len(nova_chave())
 
 
-# ---- pedidos, num servidor de verdade -------------------------------------------------------
-
-
-class _Servidor(BaseHTTPRequestHandler):
-    pedidos: list[tuple[str, str, dict, bytes]] = []
-    resposta: tuple[int, bytes, dict] = (200, b"{}", {})
-
-    def _responder(self) -> None:
-        corpo = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        self.pedidos.append((self.command, self.path, dict(self.headers), corpo))
-        codigo, texto, cabecalhos = self.resposta
-        self.send_response(codigo)
-        for nome, valor in {**cabecalhos, "Content-Length": str(len(texto))}.items():
-            self.send_header(nome, valor)
-        self.end_headers()
-        self.wfile.write(texto)
-
-    do_GET = do_POST = do_PUT = do_DELETE = _responder
-
-    def log_message(self, *args) -> None:
-        pass
-
-
-@pytest.fixture
-def servidor(monkeypatch):
-    monkeypatch.setenv("no_proxy", "127.0.0.1")
-    acompanhamento._conexao.cache_clear()
-    _Servidor.pedidos, _Servidor.resposta = [], (200, b"{}", {})
-    http = ThreadingHTTPServer(("127.0.0.1", 0), _Servidor)
-    threading.Thread(target=http.serve_forever, args=(0.01,), daemon=True).start()
-    _Servidor.endereco = f"http://127.0.0.1:{http.server_port}"
-    yield _Servidor
-    http.shutdown()
-    http.server_close()
-
-
-def test_publica_a_ficha_com_a_chave(servidor):
-    acompanhamento.publicar(servidor.endereco, "segredo", "codigo", {"cliente": "João"})
-    acompanhamento.tirar(servidor.endereco, "segredo", "codigo")
-    (metodo, caminho, cabecalhos, corpo), (outro_metodo, outro_caminho, *_) = servidor.pedidos
-    assert (metodo, caminho) == ("PUT", "/api/a/codigo")
-    assert json.loads(corpo) == {"cliente": "João"}
-    assert cabecalhos["Authorization"] == "Bearer segredo"
-    # O Cloudflare recusa programas sem nome (o "Python-urllib" de fábrica).
-    assert cabecalhos["User-Agent"] == f"GoianoVidros/{VERSAO}"
-    assert (outro_metodo, outro_caminho) == ("DELETE", "/api/a/codigo")
-
-
-def test_nao_manda_a_chave_para_o_endereco_errado(servidor):
-    servidor.resposta = (200, b'{"outra": "coisa"}', {})
-    with pytest.raises(ErroDaPagina, match="não é o da página"):
-        acompanhamento.ligar(servidor.endereco, "segredo")
-    assert len(servidor.pedidos) == 1
-    assert "Authorization" not in servidor.pedidos[0][2]
-
-
-def test_nao_segue_desvio_para_outro_endereco(servidor):
-    servidor.resposta = (302, b"", {"Location": f"{servidor.endereco}/outro"})
-    with pytest.raises(ErroDaPagina):
-        acompanhamento.pedir("GET", f"{servidor.endereco}/api", "segredo")
-    assert len(servidor.pedidos) == 1
-
-
-@pytest.mark.parametrize(
-    ("codigo", "corpo", "temporario"),
-    [
-        (401, b"{}", False),
-        (404, b"nada aqui", False),
-        (409, b"{}", False),
-        (429, b"muitos pedidos", True),
-        (503, b"", True),
-        (200, b"<html>login do wi-fi</html>", True),
-        (200, b"[]", False),
-    ],
-)
-def test_erros_viram_frases(servidor, codigo, corpo, temporario):
-    servidor.resposta = (codigo, corpo, {})
-    with pytest.raises(ErroDaPagina) as erro:
-        acompanhamento.tirar(servidor.endereco, "segredo", "codigo")
-    assert erro.value.temporario is temporario
-    assert erro.value.chave_recusada is (codigo == 401)
-    assert str(erro.value).startswith(("A página", "Esse endereço"))
-
-
-def test_certificado_recusado_nao_e_falta_de_internet(monkeypatch):
-    """O relógio do computador errado, por exemplo: "confira a internet" enganaria."""
-    recusado = urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate has expired"))
-
-    class Conexao:
-        def open(self, *args, **kwargs):
-            raise recusado
-
-    monkeypatch.setattr(acompanhamento, "_conexao", Conexao)
-    with pytest.raises(ErroDaPagina, match="data e a hora") as erro:
-        acompanhamento.pedir("GET", f"{ENDERECO}/api")
-    assert erro.value.temporario
-
-
-def test_sem_internet_e_temporario(servidor):
-    with pytest.raises(ErroDaPagina, match=SEM_RESPOSTA) as erro:
-        acompanhamento.pedir("GET", "http://127.0.0.1:9/api")  # ninguém atende nesta porta
-    assert erro.value.temporario
-
-
 # ---- o aplicativo com uma página de mentira ---------------------------------------------------
-
-
-class PaginaFalsa:
-    """Faz o que pagina_acompanhamento/src/fichas.js faz, na memória."""
-
-    def __init__(self) -> None:
-        self.chave = ""
-        self.fichas: dict[str, dict] = {}
-        self.pedidos: list[str] = []
-        self.quedas = 0  # quantos pedidos ainda vão ficar sem resposta...
-        self.chegam = False  # ...e se eles chegam à página mesmo assim
-
-    def pedir(self, metodo: str, url: str, chave: str = "", corpo: dict | None = None) -> dict:
-        caminho = url.removeprefix(ENDERECO)
-        self.pedidos.append(f"{metodo} {caminho}")
-        if self.quedas:
-            self.quedas -= 1
-            if self.chegam:
-                self._atender(metodo, caminho, chave, corpo)
-            raise ErroDaPagina(SEM_RESPOSTA, temporario=True)
-        return self._atender(metodo, caminho, chave, corpo)
-
-    def _atender(self, metodo: str, caminho: str, chave: str, corpo: dict | None) -> dict:
-        if (metodo, caminho) == ("GET", "/api"):
-            return {"pagina": QUEM_E_A_PAGINA, "ligada": bool(self.chave)}
-        if (metodo, caminho) == ("POST", "/api/ligar"):
-            self.chave = self.chave or chave
-        if chave != self.chave:
-            raise ErroDaPagina(CHAVE_RECUSADA, chave_recusada=True)
-        codigo = caminho.removeprefix("/api/a/")
-        if metodo == "PUT":
-            self.fichas[codigo] = json.loads(json.dumps(corpo))
-        elif metodo == "DELETE":
-            self.fichas.pop(codigo, None)
-        return {"ok": True}
-
-    @property
-    def situacoes(self) -> list[str]:
-        return [ficha["situacao"]["nome"] for ficha in self.fichas.values()]
-
-
-@pytest.fixture
-def pagina(monkeypatch) -> PaginaFalsa:
-    falsa = PaginaFalsa()
-    monkeypatch.setattr(acompanhamento, "pedir", falsa.pedir)
-    monkeypatch.setattr(tela_acompanhamento, "JUNTAR_MUDANCAS", 0)
-    monkeypatch.setattr(tela_acompanhamento, "TENTAR_DE_NOVO", (0.01,))
-    return falsa
 
 
 @pytest.fixture
