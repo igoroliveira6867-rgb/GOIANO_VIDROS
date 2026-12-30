@@ -164,14 +164,14 @@ test("o dia marcado e a previsão somem depois que passam", () => {
   const antes = desenhar(ficha, "2026-12-28T15:00:00Z");
   assert.match(antes, /Dia da instalação/);
   assert.match(antes, /Previsão do vidro/);
-  assert.match(antes, /Atualizado em 28\/12\/2026 às 14:32/); // horário de Brasília
+  assert.match(antes, /Atualizado em 28\/12\/2026 às 13:32/); // horário de Cuiabá
   assert.doesNotMatch(antes, /class="perto"/);
 
   assert.match(desenhar(ficha, "2027-01-04T15:00:00Z"), /5 de janeiro\s+<b class="perto">amanhã<\/b>/);
   const depois = desenhar(ficha, "2027-01-07T15:00:00Z");
   assert.doesNotMatch(depois, /Previsão do vidro/);
   assert.match(depois, /às\u00a014:30\s+<b class="perto">hoje<\/b>/);
-  // 02:59 do dia 8 em Londres ainda é dia 7 no Brasil; às 03:00 já é dia 8.
-  assert.match(desenhar(ficha, "2027-01-08T02:59:00Z"), /Dia da instalação/);
-  assert.doesNotMatch(desenhar(ficha, "2027-01-08T03:00:00Z"), /Dia da instalação/);
+  // 03:59 do dia 8 em Londres ainda é dia 7 em Cuiabá; às 04:00 já é dia 8.
+  assert.match(desenhar(ficha, "2027-01-08T03:59:00Z"), /Dia da instalação/);
+  assert.doesNotMatch(desenhar(ficha, "2027-01-08T04:00:00Z"), /Dia da instalação/);
 });

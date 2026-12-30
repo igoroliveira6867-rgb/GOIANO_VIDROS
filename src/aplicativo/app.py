@@ -78,6 +78,9 @@ class AppGoiano:
         page = self.page
         page.title = "Goiano Vidros"
         page.theme_mode = ft.ThemeMode.LIGHT
+        # Os textos que são do Flutter ("Voltar", o relógio, copiar e colar) saem em português.
+        portugues = ft.Locale("pt", "BR")
+        page.locale_configuration = ft.LocaleConfiguration([portugues], portugues)
         page.padding = 0
         self.ajustar_janela()
         page.appbar = ft.AppBar(
