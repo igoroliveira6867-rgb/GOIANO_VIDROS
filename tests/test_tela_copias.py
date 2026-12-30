@@ -116,6 +116,15 @@ def test_a_lista_das_copias_diz_quando_e_por_que(app, arquivos):
     assert "1 orçamento, 0 projetos, 0 serviços\n" in texto + "\n"  # a de hora em hora
 
 
+def test_quem_ja_voltou_nao_ve_a_copia_se_abrir(app, arquivos):
+    excluir_por_engano(app)
+    ver_as_copias(app)
+    next(dentro_de(app.page.views[-1], ft.ListTile)).on_click(None)  # ainda está lendo o arquivo
+    app.fechar_view()
+    app.page.esperar()
+    assert app.page.views == ["a tela das abas"]
+
+
 def test_sem_nenhuma_copia_ainda(app, arquivos):
     ver_as_copias(app)
     assert "Ainda não há nenhuma" in textos(app.page.views[-1])
@@ -154,7 +163,7 @@ def test_marcar_todos_e_mostrar_mais(app, arquivos):
     tocar(app, tela.conteudo, "Marcar todos (44)")
     trazer(app)
     assert len(app.dados.listar_orcamentos()) == 45
-    assert ultimo_aviso(app).startswith("Voltaram 44 coisas")
+    assert ultimo_aviso(app).startswith("Voltaram 44 coisas, como estavam em ")
 
 
 def test_a_caixinha_e_a_linha_fazem_o_mesmo(app, arquivos):
