@@ -52,7 +52,7 @@ Com os [aparelhos ligados](aparelhos.md#ligar-os-aparelhos), a agenda e os links
 
 ## Pôr a página na internet (uma vez só)
 
-**Já está no ar** desde 28/12/2026, na conta da empresa no Cloudflare: é o Worker `goiano-vidros`. Daqui para a frente é só atualizar quando a pasta `pagina_acompanhamento` mudar, e sempre **antes** de soltar o aplicativo que precisa dela. Atualizar não apaga os links, a chave nem os dados. Dá para fazer de três jeitos:
+**Já está no ar** desde 28/12/2026, na conta da empresa no Cloudflare: é o Worker `goiano-vidros`. A versão que guarda também os dados da empresa entrou em 30/12/2026. Daqui para a frente é só atualizar quando a pasta `pagina_acompanhamento` mudar, e sempre **antes** de soltar o aplicativo que precisa dela. Atualizar não apaga os links, a chave nem os dados. Por uns dois minutos, enquanto a versão nova chega a todos os servidores, a página pode responder com erro ao aplicativo, que tenta de novo sozinho. Dá para fazer de três jeitos:
 
 - **pelo Claude**, com o conector do Cloudflare ligado: peça para ele publicar a página de novo (foi assim na primeira vez);
 - **sozinha**, a cada mudança no `main`: no Cloudflare, abra **Workers & Pages > goiano-vidros > Settings > Builds > Connect**, escolha o `GOIANO_VIDROS` e ponha `pagina_acompanhamento` na pasta (*Root directory*). O resto fica como está;
