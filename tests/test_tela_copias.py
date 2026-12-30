@@ -8,7 +8,7 @@ import pytest
 from aplicativo import app as app_goiano
 from aplicativo import copias_guardadas
 from aplicativo.app import AppGoiano
-from aplicativo.copias_guardadas import EXCLUIR, NAO_E_COPIA
+from aplicativo.copias_guardadas import EXCLUIR, NAO_E_COPIA, empacotar
 from aplicativo.tela_copias import MAIOR_ARQUIVO, TelaCopia, TelaCopias
 from motor import Cliente, Empresa, Orcamento
 from motor.agenda import Servico
@@ -279,6 +279,21 @@ def test_arquivo_estragado_leva_para_as_copias(app, arquivos, tmp_path, abrir_ap
     de_novo.voltar_para_a_aba()
     de_novo.mostrar_aba(ORCAMENTOS)
     assert len(de_novo.page.janelinhas) == quantas  # só avisa uma vez
+
+
+def test_arquivo_estragado_sem_nenhuma_copia_aqui(app, arquivos, tmp_path, abrir_app):
+    orcamento_salvo(app)
+    app.page.esperar()
+    conteudo = empacotar(app.copiador.guardadas.fotografar("fora"))
+    (tmp_path / "orcamentos.json").write_text("[{", encoding="utf-8")
+    de_novo = abrir_app(tmp_path)
+    de_novo.servico_arquivos = arquivos
+    arquivos.escolher(conteudo)
+    de_novo.mostrar_aba(ORCAMENTOS)
+    assert "ainda não há nenhuma cópia" in janelinha(de_novo).content.value
+    tocar(de_novo, janelinha(de_novo), "Abrir uma de fora")
+    de_novo.page.esperar()
+    assert linhas(da_frente(de_novo)) == ["Orçamento nº 1 · Maria"]
 
 
 def test_a_copia_da_exclusao_tem_o_que_foi_excluido(app, arquivos):

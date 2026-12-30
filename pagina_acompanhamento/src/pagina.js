@@ -1,6 +1,6 @@
 /** O desenho da página: transforma a ficha do serviço no que o cliente vê. */
 
-const FUSO = "America/Sao_Paulo";
+const FUSO = "America/Cuiaba"; // o da loja: uma hora a menos que Brasília
 const SEGUNDOS_PARA_ATUALIZAR = 30;
 
 // ---- textos seguros ---------------------------------------------------------
@@ -34,7 +34,7 @@ const DIA_ISO = new Intl.DateTimeFormat("sv-SE", { timeZone: FUSO });
 const DIA = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, dateStyle: "short" });
 const HORA = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, timeStyle: "short" });
 
-/** "2026-12-28", no horário de Brasília. */
+/** "2026-12-28", no horário da loja. */
 const diaNoBrasil = (momento) => DIA_ISO.format(momento);
 
 const quandoMudou = (momento) => `${DIA.format(momento)} às ${HORA.format(momento)}`;

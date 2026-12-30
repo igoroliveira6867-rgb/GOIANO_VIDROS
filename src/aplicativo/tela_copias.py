@@ -105,20 +105,27 @@ class Copiador:
         estragados = self.app.dados.estragados
         quais = [nome for tipo, nome in _NOMES.items() if tipo in estragados]
         estragados.clear()
-        if not quais or self.app.sincronia.ligada or not self.guardadas.feitas:
+        if not quais or self.app.sincronia.ligada:
             return
+        o_que_houve = f"Não consegui ler {' nem '.join(quais)} neste aparelho."
+        if self.guardadas.feitas:
+            saida = "As cópias de segurança têm como estava antes: dá para trazer de volta."
+            botao, fazer = "Ver as cópias", self.ver
+        else:
+            saida = (
+                "Aqui ainda não há nenhuma cópia de segurança. Se você guardou uma fora daqui, "
+                "dá para abrir ela agora ou depois, em Ajustes."
+            )
+            botao, fazer = "Abrir uma de fora", self.abrir_de_fora
         dialogo = ft.AlertDialog(
             title="Um arquivo se estragou",
-            content=ft.Text(
-                f"Não consegui ler {' nem '.join(quais)} neste aparelho. As cópias de segurança "
-                "têm como estava antes: dá para trazer de volta."
-            ),
+            content=ft.Text(f"{o_que_houve} {saida}"),
             actions=[
                 ft.TextButton("Agora não", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
                 ft.TextButton(
-                    "Ver as cópias",
+                    botao,
                     on_click=lambda e: self.app.fechar_dialogo(
-                        dialogo, lambda: self.app.page.run_task(self.ver)
+                        dialogo, lambda: self.app.page.run_task(fazer)
                     ),
                 ),
             ],
