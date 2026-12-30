@@ -67,7 +67,12 @@ class Situacao:
         self.diferencas = [timedelta(minutes=self.sorte.randint(-90, 90)) for _ in self.aparelhos]
         # O último valor que alguém escreveu em cada pedaço (``None``: tirou o item).
         self.verdade: dict[tuple[str, str], dict[str, object]] = {}
-        self.fica: dict[tuple[str, str], bool] = {}  # no fim tem que existir?
+        # No fim tem que existir? ``None``: tanto faz (excluíram, e depois só puseram e tiraram).
+        self.fica: dict[tuple[str, str], bool | None] = {}
+        self.excluido_com: dict[tuple[str, str], dict[str, object]] = {}  # o que se via na hora
+        # O limite conhecido: quem estava atrasado e mexe num registro que outro excluiu traz ele
+        # de volta como tinha. Se um terceiro mudou o mesmo campo, há disputa (e o aviso dela).
+        self.atrasados: dict[tuple[str, str], set[str]] = {}
         self.vinculos: dict[str, str] = {}  # id do serviço → id do orçamento
         self.codigos: set[str] = set()  # links que já foram para o ar
         self.contagem = 0
@@ -90,10 +95,18 @@ class Situacao:
             mudou = {p: agora.get(p) for p in {**antes, **agora} if antes.get(p) != agora.get(p)}
             if mudou:
                 self.verdade.setdefault((tipo, chave), {}).update(mudou)
-                self.fica[tipo, chave] = True
+                self.fica[tipo, chave] = bool(self.nao_viu(tipo, chave)) or None
 
         self.depois = anotar
         salvar()
+
+    def nao_viu(self, tipo: str, chave: str) -> dict[str, object]:
+        """O que os outros escreveram e quem excluiu por último não tinha visto."""
+        verdade = self.verdade.get((tipo, chave), {})
+        if (tipo, chave) not in self.excluido_com:
+            return verdade
+        via = self.excluido_com[tipo, chave]
+        return {pedaco: valor for pedaco, valor in verdade.items() if via.get(pedaco) != valor}
 
     def mexer_no_campo(self, quem: int, tipo: str, objeto, valor=None) -> None:
         *caminho, campo = CAMPOS[tipo][quem].split(".")
@@ -190,15 +203,21 @@ class Situacao:
         if not registros:
             return
         chave = self.sorte.choice(sorted(registros))
-        # O que os outros escreveram e quem está excluindo ainda não viu tem que ficar.
         vejo = _pedacos(tipo, self.como_esta(quem, tipo, chave))
-        verdade = self.verdade.get((tipo, chave), {})
-        nao_vi = {pedaco: valor for pedaco, valor in verdade.items() if vejo.get(pedaco) != valor}
 
         def depois() -> None:
             if self.como_esta(quem, tipo, chave) is None:
-                self.verdade[tipo, chave] = nao_vi
-                self.fica[tipo, chave] = bool(nao_vi)
+                ultimos = vejo | self.verdade.get((tipo, chave), {})
+                for outro in range(len(self.aparelhos)):
+                    tem = _pedacos(tipo, self.como_esta(outro, tipo, chave))
+                    self.atrasados.setdefault((tipo, chave), set()).update(
+                        pedaco
+                        for pedaco in tem
+                        if tem[pedaco] not in (vejo.get(pedaco), ultimos.get(pedaco))
+                    )
+                self.excluido_com[tipo, chave] = vejo
+                self.verdade[tipo, chave] = self.nao_viu(tipo, chave)
+                self.fica[tipo, chave] = bool(self.verdade[tipo, chave])
 
         self.depois = depois
         if tipo == "orcamentos":
@@ -256,7 +275,8 @@ class Situacao:
         if arquivo.name == "acompanhamento.json":  # a fila dos que saem do ar estava aqui
             self.codigos -= set(aparelho.dados.carregar_ligacao().a_tirar)
         arquivo.write_text(self.sorte.choice(["", "{", "\0\0\0"]), encoding="utf-8")
-        if self.sorte.random() < 0.5 or arquivo.name.startswith("base-"):
+        # Os de controle só são lidos ao abrir, ou quando outro aparelho mudar alguma coisa.
+        if self.sorte.random() < 0.5 or arquivo.name.startswith(("base-", "sincronia")):
             aparelho.abrir()
         aparelho.tudo()  # a tela lê os arquivos
         if arquivo.name == "acompanhamento.json":  # a pessoa liga de novo
@@ -322,10 +342,11 @@ class Situacao:
         )
         for (tipo, chave), verdade in self.verdade.items():
             dados = tudo[tipo].get(chave)
-            assert (dados is not None) == self.fica[tipo, chave], (tipo, chave)
+            assert self.fica[tipo, chave] in (dados is not None, None), (tipo, chave)
             if dados is not None:
                 pedacos = _pedacos(tipo, dados)
-                assert {pedaco: pedacos.get(pedaco) for pedaco in verdade} == verdade, tipo
+                for pedaco in verdade.keys() - self.atrasados.get((tipo, chave), set()):
+                    assert pedacos.get(pedaco) == verdade[pedaco], (tipo, chave, pedaco)
         for servico, orcamento in self.vinculos.items():
             if servico in tudo["agenda"] and orcamento in tudo["orcamentos"]:
                 certo = tudo["orcamentos"][orcamento]["numero"]

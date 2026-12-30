@@ -361,6 +361,41 @@ def test_excluir_vale_para_todos_mas_nao_apaga_o_que_mudou(aparelhos):
     assert _iguais(computador, celular)
 
 
+def _por_e_tirar_um_item(aparelho, numero):
+    """O orçamento volta a ser o que era, só que salvo em outra hora."""
+    orcamento = aparelho.dados.obter_orcamento(numero)
+    orcamento.itens.append(ItemOrcamento("janela_2f", {"largura": 1200, "altura": 1000}))
+    aparelho.dados.salvar_orcamento(orcamento)
+    orcamento.itens.pop()
+    aparelho.dados.salvar_orcamento(orcamento)
+
+
+def test_mexer_e_voltar_ao_que_era_fica_igual_nos_dois(aparelhos):
+    computador, celular = aparelhos
+    _novo(computador, "Ana")
+    computador.sincronizar()
+    celular.sincronizar()
+    _por_e_tirar_um_item(celular, 1)
+    assert not _iguais(computador, celular)
+    celular.sincronizar()
+    computador.sincronizar()
+    assert _iguais(computador, celular)
+
+
+@pytest.mark.parametrize("quem_manda_primeiro", [0, 1])
+def test_mexer_e_voltar_ao_que_era_nao_traz_o_excluido_de_volta(aparelhos, quem_manda_primeiro):
+    computador, celular = aparelhos
+    _novo(computador, "Ana")
+    computador.sincronizar()
+    celular.sincronizar()
+    _por_e_tirar_um_item(celular, 1)
+    computador.dados.excluir_orcamento(1)
+    aparelhos[quem_manda_primeiro].sincronizar()
+    aparelhos[1 - quem_manda_primeiro].sincronizar()
+    aparelhos[quem_manda_primeiro].sincronizar()
+    assert _clientes(computador) == _clientes(celular) == {}
+
+
 def test_excluido_nos_dois_e_mudado_num_terceiro(tmp_path, pagina, aparelhos):
     computador, celular = aparelhos
     tablet = Aparelho(tmp_path / "tablet", pagina)
@@ -485,11 +520,14 @@ def test_precos_diferentes_pergunta_quais_ficam(tmp_path, pagina, escolha, marge
     assert computador.dados.carregar_tabela().margem_pct == margem
 
 
-def test_aparelho_novo_nao_pergunta_nada(tmp_path, pagina, aparelhos):
+@pytest.mark.parametrize("ja_tinha", [False, True])
+def test_aparelho_sem_nada_diferente_nao_pergunta_nada(tmp_path, pagina, aparelhos, ja_tinha):
     computador, _ = aparelhos
     computador.dados.salvar_regras(Regras(validade_dias=30))
     computador.sincronizar()
     novo = Aparelho(tmp_path / "novo", pagina)
+    if ja_tinha:  # os mesmos ajustes, salvos em outra hora
+        novo.dados.salvar_regras(Regras(validade_dias=30))
     novo.sincronizar()
     assert novo.dados.carregar_regras().validade_dias == 30
 
