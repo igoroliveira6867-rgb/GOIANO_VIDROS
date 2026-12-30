@@ -534,7 +534,7 @@ class EditorOrcamento:
 
     def _duplicar_item(self, indice: int) -> None:
         original = self.orc.itens[indice]
-        self.orc.itens.insert(indice + 1, ItemOrcamento.de_dict(original.para_dict()))
+        self.orc.itens.insert(indice + 1, original.copiar())
         self._depois_de_mudar_itens()
 
     def _remover_item(self, indice: int) -> None:

@@ -96,7 +96,7 @@ class TelaCalcular:
         self.app.abrir_dialogo(dialogo)
 
     def _colocar_no_orcamento(self, orcamento: Orcamento, item) -> None:
-        orcamento.itens.append(item)
+        orcamento.itens.append(item.copiar())
         self.app.dados.salvar_orcamento(orcamento)
         self.app.abrir_orcamento(orcamento)
         self.app.avisar(f"Item adicionado ao orçamento nº {orcamento.numero}.")
