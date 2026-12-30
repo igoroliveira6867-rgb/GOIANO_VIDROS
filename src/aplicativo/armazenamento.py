@@ -31,9 +31,8 @@ import json
 import os
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
-from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar
@@ -92,6 +91,10 @@ class Armazenamento:
         self.ao_salvar: Callable[[], None] = lambda: None
         # Os tipos que podem estar diferentes da cópia da internet. Ao abrir, todos.
         self.mudados: set[str] = set(TIPOS)
+        # O que já foi lido (com o carimbo do arquivo) e o texto de cada registro, para gravar. Com
+        # anos de orçamentos, ler e escrever tudo a cada toque travaria o celular.
+        self._lidos: dict[str, tuple[tuple[int, ...], Any]] = {}
+        self._linhas: dict[str, dict[int, tuple[Any, str]]] = {}
         # O que falta de uma gravação de vários arquivos que parou no meio.
         self._gravando: dict[str, Any] = {}
         self._gravando = self._ler(ARQUIVO_GRAVANDO) or {}
@@ -104,15 +107,26 @@ class Armazenamento:
 
     # ---- JSON genérico ----------------------------------------------------
     def _ler(self, nome: str) -> Any | None:
+        """O conteúdo do arquivo (``None``: não existe).
+
+        Quem pede de novo recebe o mesmo objeto, então ninguém pode mudar nada nele: para mudar,
+        faça outro e grave.
+        """
         with suppress(OSError):  # com o disco cheio não dá para terminar, mas ler tem que dar
             self._terminar_gravacao()
         if nome in self._gravando:
-            return deepcopy(self._gravando[nome])
+            return self._gravando[nome]
         caminho = self.pasta / nome
-        if not caminho.exists():
-            return None
         try:
-            return json.loads(_insistir(lambda: caminho.read_text(encoding="utf-8")))
+            carimbo = _carimbo(caminho)
+        except FileNotFoundError:
+            return None
+        if nome in self._lidos and self._lidos[nome][0] == carimbo:
+            return self._lidos[nome][1]
+        try:
+            dados = json.loads(_insistir(lambda: caminho.read_text(encoding="utf-8")))
+            self._lidos[nome] = (carimbo, dados)
+            return dados
         except (OSError, ValueError):
             # Arquivo estragado: guarda uma cópia para não perder nada e segue sem ele. Se este
             # aparelho está ligado aos outros, o que havia nele volta (``aplicativo.sincronia``).
@@ -129,16 +143,39 @@ class Armazenamento:
         # Grava num arquivo temporário e troca no fim: se o app fechar no meio,
         # o arquivo antigo continua inteiro.
         destino = self.pasta / nome
+        texto = self._para_texto(nome, dados)
         descritor, temporario = tempfile.mkstemp(dir=self.pasta, prefix=f".{nome}.", suffix=".tmp")
         try:
             with os.fdopen(descritor, "w", encoding="utf-8") as arquivo:
-                arquivo.write(_para_texto(nome, dados))
+                arquivo.write(texto)
                 arquivo.flush()
                 os.fsync(arquivo.fileno())  # já no disco: a luz pode acabar logo depois da troca
+            carimbo = _carimbo(temporario)
             _insistir(lambda: os.replace(temporario, destino))
         except BaseException:
             Path(temporario).unlink(missing_ok=True)
             raise
+        self._lidos[nome] = (carimbo, dados)
+
+    def _para_texto(self, nome: str, dados: Any) -> str:
+        """Um registro por linha; o que não mudou desde a última vez já tem o texto pronto."""
+        if nome == ARQUIVO_GRAVANDO:
+            arquivos = [f"{json.dumps(n)}: {self._para_texto(n, d)}" for n, d in dados.items()]
+            return "{\n" + ",\n".join(arquivos) + "\n}"
+        da_base = nome.startswith("base-")
+        if not da_base and not isinstance(dados, list):
+            return json.dumps(dados, ensure_ascii=False, indent=2)
+        antes = self._linhas.get(nome, {})
+        linhas = {
+            id(registro): antes.get(id(registro))
+            or (registro, json.dumps(registro, ensure_ascii=False))
+            for registro in (dados.values() if da_base else dados)
+        }
+        self._linhas[nome] = linhas
+        if da_base:
+            textos = [f"{json.dumps(chave)}: {linhas[id(r)][1]}" for chave, r in dados.items()]
+            return "{\n" + ",\n".join(textos) + "\n}"
+        return "[\n" + ",\n".join(linhas[id(registro)][1] for registro in dados) + "\n]"
 
     def _gravar_juntos(self, arquivos: dict[str, Any]) -> None:
         """Grava vários arquivos que só fazem sentido juntos: ou mudam todos, ou nenhum.
@@ -160,6 +197,7 @@ class Armazenamento:
             for nome, dados in self._gravando.items():
                 self._trocar_arquivo(nome, dados)
             _insistir((self.pasta / ARQUIVO_GRAVANDO).unlink)
+            self._lidos.pop(ARQUIVO_GRAVANDO, None)
             self._gravando = {}
 
     def _salvar(self, tipo: str, dados: Any) -> None:
@@ -205,94 +243,122 @@ class Armazenamento:
         self.ao_mudar_agenda()
 
     # ---- orçamentos -------------------------------------------------------
+    def procurar_orcamentos(self, termo: str = "") -> Iterator[Orcamento]:
+        """Do mais novo para o mais antigo, os que têm o ``termo`` no cliente ou no número.
+
+        Monta um de cada vez: a lista da tela só mostra o começo.
+        """
+        termo = termo.strip().lower()
+        achados = [
+            dados
+            for dados in self.registros("orcamentos").values()
+            if termo in dados["cliente"]["nome"].lower()
+            or termo in (str(dados["numero"]), str(dados.get("numero_antigo")))
+        ]
+        achados.sort(key=lambda dados: dados["numero"], reverse=True)
+        return map(Orcamento.de_dict, achados)
+
     def listar_orcamentos(self) -> list[Orcamento]:
         """Orçamentos do mais novo para o mais antigo."""
-        dados = self._ler(ARQUIVO_ORCAMENTOS) or []
-        orcamentos = [Orcamento.de_dict(item) for item in dados]
-        return sorted(orcamentos, key=lambda o: o.numero, reverse=True)
+        return list(self.procurar_orcamentos())
 
     def obter_orcamento(self, numero: int) -> Orcamento | None:
         """O orçamento desse número, ou ``None`` se não existe (foi excluído)."""
-        return next((o for o in self.listar_orcamentos() if o.numero == numero), None)
+        return self.orcamentos_de_numero([numero]).get(numero)
+
+    def orcamentos_de_numero(self, numeros: Iterable[int]) -> dict[int, Orcamento]:
+        """Número → orçamento, só dos que existem."""
+        numeros = set(numeros)
+        return {
+            dados["numero"]: Orcamento.de_dict(dados)
+            for dados in self.registros("orcamentos").values()
+            if dados["numero"] in numeros
+        }
 
     def orcamento_de_id(self, id_orcamento: str) -> Orcamento | None:
         """O mesmo orçamento, até quando o número dele mudou ao juntar com outro aparelho."""
-        return next((o for o in self.listar_orcamentos() if o.id == id_orcamento), None)
-
-    def _salvar_orcamentos(self, orcamentos: list[Orcamento]) -> None:
-        ordenados = sorted(orcamentos, key=lambda o: o.numero)
-        self._salvar("orcamentos", [o.para_dict() for o in ordenados])
+        dados = self.registros("orcamentos").get(id_orcamento)
+        return dados and Orcamento.de_dict(dados)
 
     def salvar_orcamento(self, orcamento: Orcamento) -> Orcamento:
         """Salva (ou atualiza) o orçamento. Orçamento novo ganha o próximo número."""
-        orcamentos = self.listar_orcamentos()
-        outros = [o for o in orcamentos if o.id != orcamento.id]
-        salvo = next((o for o in orcamentos if o.id == orcamento.id), None)
+        orcamentos = self.registros("orcamentos")
+        salvo = self.orcamento_de_id(orcamento.id)
         if salvo is not None:
             # O número só muda ao juntar com outro aparelho, e aí o do arquivo é o certo.
             orcamento.numero, orcamento.numero_antigo = salvo.numero, salvo.numero_antigo
             if orcamento == salvo:
                 return orcamento
-        elif not orcamento.numero or any(o.numero == orcamento.numero for o in outros):
-            ultimo = (self._ler(ARQUIVO_CONTADOR) or {}).get("ultimo_numero", 0)
-            orcamento.numero = max([ultimo, *(o.numero for o in outros)]) + 1
-            self._salvar("contador", {"ultimo_numero": orcamento.numero})
+        else:
+            usados = {dados["numero"] for dados in orcamentos.values()}
+            if not orcamento.numero or orcamento.numero in usados:
+                ultimo = (self._ler(ARQUIVO_CONTADOR) or {}).get("ultimo_numero", 0)
+                orcamento.numero = max([ultimo, *usados]) + 1
+                self._salvar("contador", {"ultimo_numero": orcamento.numero})
         orcamento.alterado_em = _agora()
-        self._salvar_orcamentos([*outros, orcamento])
+        orcamentos[orcamento.id] = orcamento.para_dict()
+        self._salvar("orcamentos", list(orcamentos.values()))
         return orcamento
 
     def excluir_orcamento(self, numero: int) -> None:
-        orcamentos = self.listar_orcamentos()
-        self._anotar_exclusao("orcamentos", [o.id for o in orcamentos if o.numero == numero])
-        self._salvar_orcamentos([o for o in orcamentos if o.numero != numero])
+        orcamentos = self.registros("orcamentos")
+        chaves = [chave for chave, dados in orcamentos.items() if dados["numero"] == numero]
+        self._excluir("orcamentos", chaves)
 
     # ---- projetos (estruturas) ------------------------------------------------
+    def procurar_projetos(self, termo: str = "") -> Iterator[Projeto]:
+        """Do alterado mais recente para o mais antigo, os que têm o ``termo`` no nome ou no
+        cliente. Monta um de cada vez."""
+        termo = termo.strip().lower()
+        achados = [
+            dados
+            for dados in self.registros("projetos").values()
+            if termo in str(dados.get("nome", "")).lower()
+            or termo in str(dados.get("cliente", "")).lower()
+        ]
+        achados.sort(key=lambda dados: str(dados.get("alterado_em", "")), reverse=True)
+        return map(Projeto.de_dict, achados)
+
     def listar_projetos(self) -> list[Projeto]:
         """Projetos do alterado mais recente para o mais antigo."""
-        dados = self._ler(ARQUIVO_PROJETOS) or []
-        projetos = [Projeto.de_dict(item) for item in dados if isinstance(item, dict)]
-        return sorted(projetos, key=lambda p: p.alterado_em, reverse=True)
+        return list(self.procurar_projetos())
 
     def obter_projeto(self, id_projeto: str) -> Projeto | None:
-        return next((p for p in self.listar_projetos() if p.id == id_projeto), None)
+        dados = self.registros("projetos").get(id_projeto)
+        return dados and Projeto.de_dict(dados)
 
     def salvar_projeto(self, projeto: Projeto) -> None:
-        projetos = self.listar_projetos()
-        if projeto in projetos:
+        if projeto == self.obter_projeto(projeto.id):
             return  # nada mudou (só abriu e fechou)
         projeto.alterado_em = _agora()
-        outros = [p for p in projetos if p.id != projeto.id]
-        self._salvar("projetos", [p.para_dict() for p in [projeto, *outros]])
+        outros = self.registros("projetos")
+        outros.pop(projeto.id, None)
+        self._salvar("projetos", [projeto.para_dict(), *outros.values()])
 
     def excluir_projeto(self, id_projeto: str) -> None:
-        restantes = [p for p in self.listar_projetos() if p.id != id_projeto]
-        self._anotar_exclusao("projetos", [id_projeto])
-        self._salvar("projetos", [p.para_dict() for p in restantes])
+        self._excluir("projetos", [id_projeto])
 
     # ---- agenda ---------------------------------------------------------------
     def listar_servicos(self) -> list[Servico]:
         """Todos os serviços da agenda, por dia e hora (os sem dia ficam no fim)."""
-        dados = self._ler(ARQUIVO_AGENDA) or []
-        servicos = [Servico.de_dict(item) for item in dados if isinstance(item, dict)]
+        servicos = map(Servico.de_dict, self.registros("agenda").values())
         return sorted(servicos, key=agenda.ordem)
 
     def obter_servico(self, id_servico: str) -> Servico | None:
-        return next((s for s in self.listar_servicos() if s.id == id_servico), None)
+        dados = self.registros("agenda").get(id_servico)
+        return dados and Servico.de_dict(dados)
 
     def salvar_servico(self, servico: Servico) -> None:
-        servicos = self.listar_servicos()
-        if servico in servicos:
+        if servico == self.obter_servico(servico.id):
             return  # nada mudou (só abriu e fechou)
         servico.alterado_em = datetime.now().replace(microsecond=0)
-        outros = [s for s in servicos if s.id != servico.id]
-        ordenados = sorted([*outros, servico], key=agenda.ordem)
-        self._salvar("agenda", [s.para_dict() for s in ordenados])
+        servicos = self.registros("agenda")
+        servicos[servico.id] = servico.para_dict()
+        self._salvar("agenda", list(servicos.values()))
         self.ao_mudar_agenda()
 
     def excluir_servico(self, id_servico: str) -> None:
-        restantes = [s for s in self.listar_servicos() if s.id != id_servico]
-        self._anotar_exclusao("agenda", [id_servico])
-        self._salvar("agenda", [s.para_dict() for s in restantes])
+        self._excluir("agenda", [id_servico])
 
     # ---- página que os clientes acompanham ---------------------------------------
     def carregar_ligacao(self) -> Ligacao:
@@ -313,12 +379,17 @@ class Armazenamento:
             self.salvar_ligacao(ligacao)
 
     # ---- os mesmos dados nos outros aparelhos (aplicativo.sincronia) ----------------
+    def _excluir(self, tipo: str, chaves: list[str]) -> None:
+        self._anotar_exclusao(tipo, chaves)
+        registros = self.registros(tipo)
+        self._salvar(tipo, [dados for chave, dados in registros.items() if chave not in chaves])
+
     def _anotar_exclusao(self, tipo: str, chaves: list[str]) -> None:
         """Antes de excluir: é o que separa o excluído do que se perdeu num arquivo estragado."""
         if chaves and (self.origem or self.carregar_ligacao().copia):
             excluidos = self._ler(ARQUIVO_EXCLUIDOS) or {}
-            excluidos[tipo] = sorted({*excluidos.get(tipo, ()), *chaves})
-            self._gravar(ARQUIVO_EXCLUIDOS, excluidos)
+            juntos = sorted({*excluidos.get(tipo, ()), *chaves})
+            self._gravar(ARQUIVO_EXCLUIDOS, {**excluidos, tipo: juntos})
 
     def pegar_mudados(self) -> set[str]:
         """Os tipos que mudaram desde a última vez que alguém perguntou."""
@@ -326,7 +397,7 @@ class Armazenamento:
         return mudados
 
     def registros(self, tipo: str) -> Registros:
-        """O que este aparelho tem de um tipo."""
+        """O que este aparelho tem de um tipo. Ninguém pode mudar um registro: faça outro."""
         if tipo == "links":
             codigos = self.carregar_ligacao().codigos
             return {chave: {"codigo": codigo} for chave, codigo in codigos.items()}
@@ -345,7 +416,8 @@ class Armazenamento:
     def _registros_da_base(self, tipo: str) -> Registros:
         if not self.origem:
             return {}
-        dados = self._ler(f"base-{tipo}.json")
+        nome = f"base-{tipo}.json"
+        dados = self._ler(nome)
         if dados is None:  # sem comparar com nada: recebe tudo de novo
             self.desde, self.enviando = 0, {}
             self._gravar_juntos(
@@ -353,7 +425,15 @@ class Armazenamento:
                 | {ARQUIVO_SINCRONIA: {"origem": self.origem, "desde": 0}, ARQUIVO_ENVIANDO: {}}
             )
             raise BasePerdida
-        return dados
+        # Quase tudo é igual ao que está aqui: os dois usam o mesmo registro, e a memória não dobra.
+        daqui = self.registros(tipo)
+        juntos = {
+            chave: meu if (meu := daqui.get(chave)) == registro else registro
+            for chave, registro in dados.items()
+        }
+        if nome in self._lidos:
+            self._lidos[nome] = (self._lidos[nome][0], juntos)
+        return dict(juntos)
 
     @contextmanager
     def copias(
@@ -454,11 +534,10 @@ class Armazenamento:
         return pasta
 
 
-def _para_texto(nome: str, dados: Any) -> str:
-    """Os arquivos com os dados da empresa ficam fáceis de ler; os de controle, pequenos."""
-    if nome in (ARQUIVO_GRAVANDO, ARQUIVO_ENVIANDO) or nome.startswith("base-"):
-        return json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
-    return json.dumps(dados, ensure_ascii=False, indent=2)
+def _carimbo(caminho: Path | str) -> tuple[int, ...]:
+    """Muda sempre que o arquivo é trocado (até por outra janela do aplicativo)."""
+    arquivo = _insistir(lambda: os.stat(caminho))
+    return arquivo.st_mtime_ns, arquivo.st_size, arquivo.st_ino
 
 
 def _insistir(mexer: Callable[[], T]) -> T:

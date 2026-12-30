@@ -1,6 +1,7 @@
 """O aplicativo de verdade com uma página de mentira, para testar as telas sem o Flutter."""
 
 import asyncio
+import json
 from collections.abc import Coroutine, Iterator
 from types import SimpleNamespace
 from typing import Any
@@ -93,6 +94,23 @@ class PaginaDeMentira:
         janelinha.open = True
         janelinha.on_dismiss = tirar_da_lista  # o Flet põe a função dele aqui
         self.janelinhas.append(janelinha)
+
+
+@pytest.fixture(autouse=True)
+def memoria_igual_ao_arquivo(monkeypatch) -> None:
+    """O que o ``Armazenamento`` guarda na memória tem que ser sempre o que está no arquivo.
+
+    Se alguém mudar por engano um registro que leu, o teste que passou por ali falha.
+    """
+    ler = Armazenamento._ler
+
+    def ler_e_conferir(dados: Armazenamento, nome: str) -> Any:
+        lido = ler(dados, nome)
+        if lido is not None and nome not in dados._gravando:
+            assert lido == json.loads((dados.pasta / nome).read_text(encoding="utf-8")), nome
+        return lido
+
+    monkeypatch.setattr(Armazenamento, "_ler", ler_e_conferir)
 
 
 @pytest.fixture

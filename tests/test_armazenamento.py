@@ -1,6 +1,7 @@
 import json
 from decimal import Decimal
 
+from aplicativo import armazenamento
 from aplicativo.armazenamento import Armazenamento
 from motor import Cliente, Empresa, ItemOrcamento, Orcamento, Regras, tabela_exemplo
 
@@ -53,6 +54,43 @@ def test_arquivo_estragado_nao_derruba_o_app(tmp_path):
     assert dados.listar_orcamentos() == []
     # O arquivo estragado é guardado com outro nome, para não perder nada.
     assert list(tmp_path.glob("orcamentos.corrompido-*.json"))
+
+
+def test_procura_pelo_cliente_ou_pelo_numero(tmp_path):
+    dados = Armazenamento(tmp_path)
+    for cliente in ("Ana Lúcia", "Bruno", "Mariana"):
+        dados.salvar_orcamento(Orcamento(cliente=Cliente(cliente)))
+
+    def nomes(termo: str) -> list[str]:
+        return [o.cliente.nome for o in dados.procurar_orcamentos(termo)]
+
+    assert nomes("") == ["Mariana", "Bruno", "Ana Lúcia"]  # mais novo primeiro
+    assert nomes(" ANA ") == ["Mariana", "Ana Lúcia"]
+    assert nomes("2") == ["Bruno"]
+    assert dados.obter_orcamento(3).cliente.nome == "Mariana" and dados.obter_orcamento(4) is None
+
+
+def test_le_de_novo_so_quando_o_arquivo_muda(tmp_path, monkeypatch):
+    """Com anos de orçamentos, ler tudo a cada toque travaria o celular."""
+    dados, outra_janela = Armazenamento(tmp_path), Armazenamento(tmp_path)
+    dados.salvar_orcamento(Orcamento(cliente=Cliente("Ana")))
+    with monkeypatch.context() as sem_ler:
+        sem_ler.setattr(armazenamento, "json", None)
+        assert dados.obter_orcamento(1).cliente.nome == "Ana"
+    outra_janela.salvar_orcamento(Orcamento(cliente=Cliente("Bruno")))
+    assert [o.cliente.nome for o in dados.listar_orcamentos()] == ["Bruno", "Ana"]
+
+
+def test_arquivo_tem_um_registro_por_linha(tmp_path):
+    """Muda uma linha, e o resto já está pronto: gravar fica rápido."""
+    dados = Armazenamento(tmp_path)
+    ana = dados.salvar_orcamento(Orcamento(cliente=Cliente("Ana")))
+    dados.salvar_orcamento(Orcamento(cliente=Cliente("Bruno")))
+    ana.observacoes = "Ligar antes"
+    dados.salvar_orcamento(ana)
+    linhas = (tmp_path / "orcamentos.json").read_text(encoding="utf-8").splitlines()
+    assert len(linhas) == 4 and "Ligar antes" in linhas[1] and "Bruno" in linhas[2]
+    assert Armazenamento(tmp_path).obter_orcamento(1).observacoes == "Ligar antes"
 
 
 def test_salva_lista_e_exclui_projetos(tmp_path):

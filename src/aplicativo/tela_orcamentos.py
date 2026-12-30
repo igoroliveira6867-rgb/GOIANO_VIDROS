@@ -6,6 +6,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
 from datetime import date
+from itertools import islice
 from typing import TYPE_CHECKING
 
 import flet as ft
@@ -13,6 +14,8 @@ import flet as ft
 from aplicativo.estilo import (
     COR_ERRO,
     COR_PRINCIPAL,
+    POR_VEZ,
+    botao_mostrar_mais,
     campo_decimal,
     cartao,
     linha_valor,
@@ -91,10 +94,11 @@ class TelaOrcamentos:
         self.busca = ft.TextField(
             hint_text="Buscar por cliente ou número",
             prefix_icon=ft.Icons.SEARCH,
-            on_change=lambda e: self.reler(),
+            on_change=lambda e: self._mostrar(POR_VEZ),
             dense=True,
         )
         self.lista = ft.Column(spacing=8)
+        self.quantos = POR_VEZ
 
     def botao_flutuante(self) -> ft.FloatingActionButton:
         return ft.FloatingActionButton(
@@ -105,7 +109,7 @@ class TelaOrcamentos:
         )
 
     def construir(self) -> ft.Control:
-        self.reler()
+        self._mostrar(POR_VEZ)
         return ft.ListView(
             [self.busca, self.lista, ft.Container(height=80)],
             padding=ft.Padding.all(16),
@@ -120,19 +124,17 @@ class TelaOrcamentos:
             return "—"
         return formatar_reais(resultado.total)
 
+    def _mostrar(self, quantos: int) -> None:
+        self.quantos = quantos
+        self.reler()
+
     def reler(self) -> None:
-        termo = (self.busca.value or "").strip().lower()
-        orcamentos = self.app.dados.listar_orcamentos()
-        if termo:
-            orcamentos = [
-                o
-                for o in orcamentos
-                if termo in o.cliente.nome.lower() or termo in (str(o.numero), str(o.numero_antigo))
-            ]
+        achados = self.app.dados.procurar_orcamentos(self.busca.value or "")
+        orcamentos = list(islice(achados, self.quantos))
         if not orcamentos:
             mensagem = (
                 "Nenhum orçamento encontrado."
-                if termo
+                if self.busca.value
                 else "Nenhum orçamento ainda.\nToque em “Novo” para criar o primeiro."
             )
             self.lista.controls = [
@@ -151,6 +153,9 @@ class TelaOrcamentos:
             return
         servicos = self.app.dados.listar_servicos()
         self.lista.controls = [self._cartao(o, servicos) for o in orcamentos]
+        if next(achados, None):
+            mais = botao_mostrar_mais(lambda: self._mostrar(self.quantos + POR_VEZ))
+            self.lista.controls.append(mais)
 
     def _cartao(self, orcamento: Orcamento, servicos: list[Servico]) -> ft.Control:
         quantidade = len(orcamento.itens)

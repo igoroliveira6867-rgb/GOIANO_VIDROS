@@ -10,12 +10,13 @@ import pytest
 from aplicativo import atualizacao
 from aplicativo.app import AppGoiano
 from aplicativo.atualizacao import NOVA, Busca
+from aplicativo.estilo import POR_VEZ
 from aplicativo.tela_agenda import EditorServico, TelaAgenda
 from aplicativo.tela_modelos import EditorComposicao
-from aplicativo.tela_orcamentos import EditorOrcamento
+from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
 from aplicativo.tela_precos import TelaPrecos
 from aplicativo.tela_projetos import TelaProjetos
-from motor import CATALOGO, Cliente, ItemOrcamento
+from motor import CATALOGO, Cliente, ItemOrcamento, Orcamento
 from motor.agenda import Servico, servico_do_orcamento
 from motor.estrutura import Projeto
 from tests.conftest import da_frente, dentro_de, orcamento_salvo, ultimo_aviso
@@ -32,6 +33,36 @@ def test_todas_as_abas_montam(app):
     agenda.modo.selected = ["fases"]
     agenda.construir()
     assert agenda.filtro.options[0].text == "Em andamento (2)"
+
+
+@pytest.mark.parametrize("qual", [TelaOrcamentos, TelaProjetos])
+def test_lista_comprida_aparece_aos_poucos(app, qual):
+    """Com anos de trabalho, montar todos de uma vez travaria a tela."""
+    for n in range(POR_VEZ + 3):
+        if qual is TelaOrcamentos:
+            app.dados.salvar_orcamento(Orcamento(cliente=Cliente(f"Cliente {n}")))
+        else:
+            app.dados.salvar_projeto(Projeto(nome=f"Projeto {n}"))
+    tela = next(tela for tela in app.telas if isinstance(tela, qual))
+    app.mostrar_aba(app.telas.index(tela))
+
+    def quantos() -> int:
+        return len(list(dentro_de(tela.lista, ft.Card)))
+
+    def mais() -> list[ft.OutlinedButton]:
+        return list(dentro_de(tela.lista, ft.OutlinedButton))
+
+    assert quantos() == POR_VEZ
+    mais()[0].on_click(None)
+    assert quantos() == POR_VEZ + 3 and mais() == []
+    app.reler_tela()  # chegou alguma coisa, ou fechou um editor: não encolhe
+    assert quantos() == POR_VEZ + 3
+    tela.busca.value = f" {POR_VEZ + 2} "
+    tela.busca.on_change(None)
+    assert quantos() == (2 if qual is TelaOrcamentos else 1)  # o cliente e o número
+    tela.busca.value = ""
+    tela.busca.on_change(None)
+    assert quantos() == POR_VEZ
 
 
 def test_aviso_de_versao_nova_some_sozinho_e_o_icone_fica(app, monkeypatch):
