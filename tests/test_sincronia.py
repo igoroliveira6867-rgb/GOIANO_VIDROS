@@ -1,5 +1,6 @@
 """Os mesmos dados em todos os aparelhos: as regras de juntar e a conversa com a página."""
 
+import shutil
 from datetime import datetime
 from decimal import Decimal
 
@@ -471,6 +472,40 @@ def test_resposta_perdida_nao_engana(aparelhos, pagina):
     assert chegada.disputas == []
     fim = computador.dados.obter_orcamento(1)
     assert (fim.observacoes, fim.situacao) == ("segunda", "Aprovado")
+
+
+def test_celular_novo_com_os_dados_de_ontem(tmp_path, pagina, aparelhos):
+    """O backup do Android põe no celular novo a pasta inteira, como o velho estava de noite."""
+    computador, velho = aparelhos
+
+    async def resposta_perdida(pedido: dict) -> dict:
+        pagina.atender(pedido)
+        raise SemInternet
+
+    for cliente in ("Ana", "Bia", "Caio"):
+        _novo(velho, cliente)
+    velho.sincronizar()
+    _novo(velho, "Davi")
+    with pytest.raises(SemInternet):
+        velho.sincronizar(resposta_perdida)
+    shutil.copytree(velho.pasta, tmp_path / "novo")
+
+    velho.sincronizar()  # no outro dia, ele ainda trabalhou
+    ana = velho.dados.obter_orcamento(1)
+    ana.observacoes = "Mudou de ideia"
+    velho.dados.salvar_orcamento(ana)
+    velho.dados.excluir_orcamento(2)
+    _novo(velho, "Edu")
+    velho.sincronizar()
+
+    novo = Aparelho(tmp_path / "novo", pagina)
+    assert _clientes(novo) == {"Ana": 1, "Bia": 2, "Caio": 3, "Davi": 4}
+    _novo(novo, "Fábio")  # ainda sem internet: sai com o mesmo número do Edu
+    for aparelho in (novo, velho, computador):  # o velho pode continuar em uso
+        assert aparelho.sincronizar().disputas == []
+    assert _iguais(novo, velho, computador)
+    assert _clientes(novo) == {"Ana": 1, "Caio": 3, "Davi": 4, "Edu": 5, "Fábio": 6}
+    assert novo.dados.obter_orcamento(1).observacoes == "Mudou de ideia"
 
 
 def test_disputa_e_avisada(aparelhos):

@@ -316,7 +316,7 @@ class TelaCopia:
 
     def view(self) -> ft.View:
         self._mostrar()
-        titulo = f"Cópia de {self.copia.em:%d/%m/%Y, %H:%M}"
+        titulo = titulo_da_copia(self.copia.em, date.today())
         return _view("/copia", titulo, [self.conteudo, ft.Container(height=80)], self.botao)
 
     def reler(self) -> None:
@@ -449,6 +449,12 @@ def quando(em: datetime, hoje: date) -> str:
     """ "hoje às 14:05", "ter, 29/12 às 08:10"."""
     dia = dia_relativo(em.date(), hoje) or data_curta(em.date(), hoje)
     return f"{dia} às {em:%H:%M}"
+
+
+def titulo_da_copia(em: datetime, hoje: date) -> str:
+    """ "Cópia de 29/12, 08:10": curto, para caber no celular estreito."""
+    dia = f"{em:%d/%m}" if em.year == hoje.year else f"{em:%d/%m/%y}"
+    return f"Cópia de {dia}, {em:%H:%M}"
 
 
 def contar(quantos: dict[str, int]) -> str:

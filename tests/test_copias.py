@@ -265,6 +265,14 @@ def test_arquivo_que_nao_serve(conteudo, mensagem):
     assert str(erro.value) == mensagem
 
 
+def test_arquivo_que_ficaria_enorme_ao_abrir_nao_e_aberto(monkeypatch):
+    conteudo = _zip(copia=_descricao(), orcamentos="[" + " " * 1000 + "]")
+    assert abrir(conteudo).registros["orcamentos"] == {}
+    monkeypatch.setattr(copias_guardadas, "TAMANHO_NO_MAXIMO", 1000)
+    with pytest.raises(CopiaInvalida, match=NAO_E_COPIA):
+        abrir(conteudo)
+
+
 def test_registro_sem_sentido_dentro_da_copia_e_avisado(tmp_path):
     dados, _ = aparelho(tmp_path)
     copia = abrir(_zip(copia=_descricao(), orcamentos='[{"id": "a", "cliente": 7}]'))
@@ -405,6 +413,36 @@ def test_o_que_volta_chega_tambem_nos_outros_aparelhos(tmp_path):
     um.sincronizar()
     outro.sincronizar()
     assert nomes(um.dados) == nomes(outro.dados) == {1: "Ana", 2: "Bia"}
+
+
+def test_o_que_volta_vale_mais_do_que_o_mudado_antes_em_outro_aparelho(tmp_path):
+    pagina = DadosDaEmpresa()
+    um, outro = Aparelho(tmp_path / "um", pagina), Aparelho(tmp_path / "outro", pagina)
+    ana = orcamento(um.dados, "Ana")
+    copia = fotografia(um.dados)
+    for quem, nome in ((um, "Ana Paula"), (outro, "Ana Lúcia")):
+        um.sincronizar()
+        outro.sincronizar()
+        mudado = quem.dados.orcamento_de_id(ana.id)
+        mudado.cliente.nome = nome
+        quem.dados.salvar_orcamento(mudado)
+    trazer(um.dados, copia, tudo(copia, um.dados))
+    for quem in (um, outro, um):
+        quem.sincronizar()
+    assert nomes(um.dados) == nomes(outro.dados) == {1: "Ana"}
+
+
+def test_o_que_voltou_nao_conta_mais_como_excluido(tmp_path):
+    um = Aparelho(tmp_path, DadosDaEmpresa())
+    orcamento(um.dados, "Ana")
+    um.sincronizar()
+    copia = fotografia(um.dados)
+    um.dados.excluir_orcamento(1)
+    trazer(um.dados, copia, tudo(copia, um.dados))
+    (tmp_path / "orcamentos.json").write_text("[{", encoding="utf-8")  # e aí o disco falhou
+    um.abrir()
+    um.sincronizar()
+    assert nomes(um.dados) == {1: "Ana"}
 
 
 # ---- quando algo dá errado ---------------------------------------------------------------------

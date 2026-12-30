@@ -6,6 +6,7 @@ Para rodar mais do que as de sempre: ``SITUACOES=2000 pytest tests/test_sincroni
 
 import os
 import random
+import shutil
 import uuid
 from datetime import date, time, timedelta
 from decimal import Decimal
@@ -60,6 +61,7 @@ class Situacao:
 
     def __init__(self, pasta: Path, semente: int) -> None:
         self.sorte = random.Random(semente)
+        self.pasta = pasta
         self.pagina = DadosDaEmpresa(letras_por_resposta=self.sorte.choice([0, 3000, 1_000_000]))
         self.aparelhos = [
             Aparelho(pasta / f"aparelho{n}", self.pagina) for n in range(self.sorte.randint(2, 4))
@@ -283,6 +285,25 @@ class Situacao:
             aparelho.dados.salvar_ligacao(Ligacao("https://exemplo", "chave", copia=True))
         aparelho.sincronizar()
 
+    def backup_do_android(self, quem: int) -> None:
+        """De noite, com o celular em dia, o Google guarda a pasta do aplicativo."""
+        self.aparelhos[quem].sincronizar()
+        guardada = self.pasta / f"backup{quem}"
+        shutil.rmtree(guardada, ignore_errors=True)
+        shutil.copytree(self.aparelhos[quem].pasta, guardada)
+
+    def celular_novo(self, quem: int) -> None:
+        """Vem com o que o velho tinha naquela noite, e busca o resto na página assim que abre."""
+        aparelho, guardada = self.aparelhos[quem], self.pasta / f"backup{quem}"
+        if not guardada.exists():
+            return
+        aparelho.sincronizar()
+        self.codigos -= set(aparelho.dados.carregar_ligacao().a_tirar)  # a fila se perde
+        shutil.rmtree(aparelho.pasta)
+        shutil.copytree(guardada, aparelho.pasta)
+        aparelho.abrir()
+        aparelho.sincronizar()
+
     def passo(self) -> None:
         sorte = self.sorte
         quem = sorte.randrange(len(self.aparelhos))
@@ -298,9 +319,11 @@ class Situacao:
                 self.link,
                 self.sincronizar,
                 self.estragar,
+                self.backup_do_android,
+                self.celular_novo,
                 lambda quem: aparelho.abrir(),
             ],
-            [8, 4, 6, 2, 3, 2, 14, 1, 1],
+            [8, 4, 6, 2, 3, 2, 14, 1, 1, 1, 1],
         )[0]
         self.depois = lambda: None
         if sorte.random() < 0.1:
