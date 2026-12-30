@@ -25,6 +25,8 @@ Dá para ir para qualquer fase, para a frente ou para trás. Medição e manuten
 
 Cada mudança de fase fica no **histórico** do serviço, com o dia, a hora e quem mudou.
 
+Com os [aparelhos ligados](aparelhos.md), a agenda é a mesma no computador e nos celulares.
+
 ## O que a agenda muda no orçamento
 
 - Todas as instalações e entregas do orçamento concluídas: o orçamento vira **Concluído**.
