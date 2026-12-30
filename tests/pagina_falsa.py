@@ -6,6 +6,10 @@ Ela tem que responder igual à de verdade: ``tests/test_pagina_falsa.py`` confer
 import json
 from copy import deepcopy
 
+from aplicativo.acompanhamento import QUEM_E_A_PAGINA, SEM_RESPOSTA, ErroDaPagina, _traduzir
+
+ENDERECO = "https://goiano-vidros.exemplo.workers.dev"
+
 
 class ErroDoServidor(Exception):
     """A página recusou o pedido: o código da resposta."""
@@ -82,3 +86,87 @@ class DadosDaEmpresa:
                 }
             )
         )
+
+
+class PaginaFalsa:
+    """A página toda, no lugar de ``aplicativo.acompanhamento.pedir``."""
+
+    def __init__(self) -> None:
+        self.chave = ""
+        self.fichas: dict[str, dict] = {}
+        self.dados = DadosDaEmpresa()
+        self.guarda_dados = True  # a que foi publicada antes da versão 0.8 não guarda
+        self.convites: dict[str, str] = {}  # código curto → chave
+        self.pedidos: list[str] = []
+        self.quedas = 0  # quantos pedidos ainda vão ficar sem resposta...
+        self.chegam = False  # ...e se eles chegam à página mesmo assim
+
+    def pedir(
+        self, metodo: str, url: str, chave: str = "", corpo: dict | None = None, tempo: float = 0
+    ) -> dict:
+        caminho = url.removeprefix(ENDERECO)
+        self.pedidos.append(f"{metodo} {caminho.partition('?')[0]}")
+        try:
+            if self.quedas:
+                self.quedas -= 1
+                if self.chegam:
+                    self._atender(metodo, caminho, chave, json.loads(json.dumps(corpo)))
+                raise ErroDaPagina(SEM_RESPOSTA, temporario=True)
+            return self._atender(metodo, caminho, chave, json.loads(json.dumps(corpo)))
+        except ErroDoServidor as erro:
+            raise _traduzir(erro.args[0]) from erro
+
+    def _atender(self, metodo: str, caminho: str, chave: str, corpo: dict | None) -> dict:
+        caminho, _, copia = caminho.partition("?copia=")
+        rota = f"{metodo} {caminho}"
+        if rota == "GET /api":
+            quem_sou = {"pagina": QUEM_E_A_PAGINA, "versao": 1, "ligada": bool(self.chave)}
+            return {**quem_sou, "dados": 1} if self.guarda_dados else quem_sou
+        if rota == "POST /api/entrar" and self.guarda_dados:
+            if corpo["codigo"] not in self.convites:
+                raise ErroDoServidor(403)
+            return {"chave": self.convites.pop(corpo["codigo"])}
+        if rota == "POST /api/ligar":
+            self.chave = self.chave or chave
+        if not chave or chave != self.chave:
+            raise ErroDoServidor(401)
+        if rota == "DELETE /api":
+            self.chave, self.fichas, self.convites = "", {}, {}
+            self.dados.apagar()
+        elif rota == "POST /api/dados" and self.guarda_dados:
+            return self._trocar_dados(corpo)
+        elif rota == "POST /api/convite" and self.guarda_dados:
+            codigo = f"{len(self.pedidos):08}"
+            self.convites = {codigo: chave}
+            return {"codigo": codigo, "segundos": 600}
+        elif rota == "POST /api/chave" and self.guarda_dados:
+            self.chave, self.convites = corpo["nova"], {}
+        elif metodo == "PUT" and caminho.startswith("/api/a/"):
+            if copia and copia != f"{self.dados.origem}:{self.dados.versao}":
+                raise ErroDoServidor(412)
+            self.fichas[caminho.removeprefix("/api/a/")] = corpo
+        elif metodo == "DELETE" and caminho.startswith("/api/a/"):
+            self.fichas.pop(caminho.removeprefix("/api/a/"), None)
+        elif rota != "POST /api/ligar":
+            raise ErroDoServidor(404)
+        return {"ok": True}
+
+    def _trocar_dados(self, pedido: dict) -> dict:
+        """Pela internet, os dados de cada registro são um texto que a página não abre."""
+        mudancas = [
+            {**mudanca, "dados": None if texto is None else json.loads(texto)}
+            for mudanca in pedido["mudancas"]
+            for texto in [mudanca["dados"]]
+        ]
+        resposta = self.dados.atender({**pedido, "mudancas": mudancas})
+        registros = [
+            {**registro, "dados": None if dados is None else json.dumps(dados)}
+            for registro in resposta["registros"]
+            for dados in [registro["dados"]]
+        ]
+        return {**resposta, "registros": registros}
+
+    @property
+    def situacoes(self) -> list[str]:
+        """O que cada cliente com link está vendo."""
+        return [ficha["situacao"]["nome"] for ficha in self.fichas.values()]
