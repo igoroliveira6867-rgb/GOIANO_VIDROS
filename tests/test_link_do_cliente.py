@@ -1,0 +1,446 @@
+"""O link do cliente no aplicativo: falar com a página, publicar sozinho e os botões."""
+
+import asyncio
+import json
+import re
+from datetime import date
+from pathlib import Path
+
+import flet as ft
+import pytest
+
+from aplicativo import acompanhamento, tela_sincronia
+from aplicativo.acompanhamento import (
+    CHAVE_RECUSADA,
+    FORMATO_DA_CHAVE,
+    QUEM_E_A_PAGINA,
+    SEM_RESPOSTA,
+    ErroDaPagina,
+    Ligacao,
+    Link,
+    ler_endereco,
+    nova_chave,
+)
+from aplicativo.tela_acompanhamento import CartaoDaPagina
+from aplicativo.tela_agenda import EditorServico, TelaAgenda
+from motor import Cliente, Empresa, link_whatsapp
+from motor.acompanhamento import VERSAO_DA_FICHA, novo_codigo
+from motor.agenda import Servico
+from tests.conftest import avisos, botao, dentro_de, textos, tocar
+from tests.pagina_falsa import ENDERECO
+
+CODIGO_DA_PAGINA = Path(__file__).parent.parent / "pagina_acompanhamento" / "src" / "fichas.js"
+
+
+# ---- endereço e o que fica guardado -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "colado",
+    [
+        "goiano-vidros.exemplo.workers.dev",
+        "  https://goiano-vidros.exemplo.workers.dev/  ",
+        "http://Goiano-Vidros.exemplo.workers.dev",
+        "https://goiano-vidros.exemplo.workers.dev/a/k3v9qpzmw7xhb2tncdfr?x=1",
+    ],
+)
+def test_aceita_o_endereco_de_qualquer_jeito_que_colarem(colado):
+    assert ler_endereco(colado) == (ENDERECO, "")
+
+
+@pytest.mark.parametrize(
+    "colado", ["", "   ", "goiano", "goiano vidros.com", "https://", "http://[x", "a.com:porta"]
+)
+def test_recusa_endereco_pela_metade(colado):
+    with pytest.raises(ErroDaPagina):
+        ler_endereco(colado)
+
+
+def test_codigo_de_outro_aparelho_leva_a_chave():
+    chave = nova_chave()
+    assert FORMATO_DA_CHAVE.fullmatch(chave)
+    codigo = Ligacao(ENDERECO, chave).codigo_de_recuperacao
+    assert ler_endereco(codigo) == (ENDERECO, chave)
+    with pytest.raises(ErroDaPagina, match="cortado"):
+        ler_endereco(codigo[:-3])
+
+
+def test_ligacao_ida_e_volta():
+    ligacao = Ligacao(ENDERECO, "chave", {"id": Link("codigo", "resumo")}, ["velho"])
+    assert Ligacao.de_dict(json.loads(json.dumps(ligacao.para_dict()))) == ligacao
+    assert ligacao.link("id") == f"{ENDERECO}/a/codigo"
+    assert ligacao.link("outro") == ""
+    assert Ligacao.de_dict({}) == Ligacao()
+
+
+def test_a_pagina_e_o_aplicativo_combinam():
+    """O que está escrito nos dois lados (Python e JavaScript) tem que ser igual."""
+    pagina = CODIGO_DA_PAGINA.read_text(encoding="utf-8")
+    assert f'QUEM_SOU = "{QUEM_E_A_PAGINA}"' in pagina
+    assert f"VERSAO_DA_FICHA = {VERSAO_DA_FICHA};" in pagina
+    formato = re.search(r"CODIGO = /(.+)/;", pagina).group(1)
+    assert re.fullmatch(formato, novo_codigo())
+    assert int(re.search(r"MENOR_CHAVE = (\d+)", pagina).group(1)) <= len(nova_chave())
+
+
+# ---- o aplicativo com uma página de mentira ---------------------------------------------------
+
+
+@pytest.fixture
+def ligado(app, pagina):
+    """O aplicativo com a página ligada, um serviço na agenda e os links abertos anotados."""
+    app.page.esperar(app.sincronia.ligar(ENDERECO))
+    app.empresa = Empresa(telefone="62999990000")
+    app.dados.salvar_servico(_servico())
+    app.abertos, app.copiados = [], []
+
+    async def abrir_link(url: str) -> None:
+        app.abertos.append(url)
+
+    async def copiar(texto: str, aviso: str = "") -> bool:
+        app.copiados.append(texto)
+        return True
+
+    app.abrir_link, app.copiar = abrir_link, copiar
+    return app
+
+
+def _servico(**campos) -> Servico:
+    campos.setdefault("cliente", Cliente("Dona Ana", "62 98888-7777"))
+    return Servico(id="ana", descricao="Box", fase="pedir_vidro", **campos)
+
+
+def _editor(app, id_servico: str = "ana") -> EditorServico:
+    app.abrir_servico(app.dados.obter_servico(id_servico))
+    return app.tela_da_frente
+
+
+def test_mandar_o_link_poe_no_ar_e_abre_o_whatsapp(ligado, pagina):
+    editor = _editor(ligado)
+    assert "Preços, endereço e observações não aparecem" in textos(editor.link.controle)
+    tocar(ligado, editor.link.controle, "Mandar pelo WhatsApp")
+
+    (codigo,) = pagina.fichas
+    link = f"{ENDERECO}/a/{codigo}"
+    assert pagina.fichas[codigo]["cliente"] == "Dona Ana"
+    (aberto,) = ligado.abertos
+    assert aberto.startswith("https://wa.me/5562988887777?text=")
+    assert link_whatsapp("", link).split("text=")[1] in aberto
+    assert "No ar. O cliente vê: “Pedido confirmado”." in textos(editor.link.controle)
+
+    # De novo: o mesmo link, sem publicar outra vez.
+    pedidos = len(pagina.pedidos)
+    tocar(ligado, editor.link.controle, "Copiar o link")
+    assert ligado.copiados == [link]
+    assert len(pagina.pedidos) == pedidos
+
+
+def test_toque_duplo_nao_cria_dois_links(ligado, pagina):
+    editor = _editor(ligado)
+    mandar = botao(editor.link.controle, "Mandar pelo WhatsApp").on_click
+
+    async def dois_toques() -> None:
+        await asyncio.gather(mandar(None), mandar(None))
+
+    ligado.page.esperar(dois_toques())
+    assert len(pagina.fichas) == len(ligado.abertos) == 1
+
+
+def test_muda_a_fase_e_a_pagina_do_cliente_muda_sozinha(ligado, pagina):
+    editor = _editor(ligado)
+    tocar(ligado, editor.link.controle, "Copiar o link")
+    editor._mudar_fase("na_tempera")
+    assert "Atualizando a página do cliente..." in textos(editor.link.controle)
+    assert "A página do cliente muda junto." in avisos(ligado)[-1]
+    ligado.page.esperar()
+    assert pagina.situacoes == ["Vidro em produção"]
+    assert "“Vidro em produção”" in textos(editor.link.controle)
+
+    # O que o cliente não vê não publica nada.
+    pedidos = len(pagina.pedidos)
+    editor.observacoes.value, editor.mexeu = "Cobrar", True
+    editor._salvar()
+    ligado.page.esperar()
+    assert len(pagina.pedidos) == pedidos
+
+
+def test_servico_sem_link_nao_vai_para_a_internet(ligado, pagina):
+    editor = _editor(ligado)
+    editor._mudar_fase("na_tempera")
+    ligado.page.esperar()
+    assert pagina.fichas == {}
+    assert "página do cliente" not in avisos(ligado)[-1]
+
+
+def test_na_lista_muda_a_fase_e_desfaz(ligado, pagina):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    ligado.mostrar_aba(3)
+    tela = ligado.tela_da_frente
+    assert isinstance(tela, TelaAgenda)
+    tela._mudar_fase(tela.servicos[0], "pronto_retirar")
+    ligado.page.esperar()
+    assert pagina.situacoes == ["Vidro pronto"]
+    tela._desfazer("ana", "pronto_retirar")
+    ligado.page.esperar()
+    assert pagina.situacoes == ["Pedido confirmado"]
+
+
+def test_sem_internet_o_link_novo_nao_sai(ligado, pagina):
+    pagina.quedas = 3
+    editor = _editor(ligado)
+    tocar(ligado, editor.link.controle, "Mandar pelo WhatsApp")
+    assert ligado.abertos == []
+    assert avisos(ligado)[-1] == SEM_RESPOSTA
+    assert ligado.dados.carregar_ligacao().links == {}
+    assert botao(editor.link.controle, "Mandar pelo WhatsApp")  # dá para tentar de novo
+
+
+def test_resposta_perdida_e_desfeita_nao_engana_o_cliente(ligado, pagina, monkeypatch):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    ligado.mostrar_aba(3)
+    tela = ligado.tela_da_frente
+    monkeypatch.setattr(tela_sincronia, "TENTAR_DE_NOVO", (60,))
+    pagina.quedas, pagina.chegam = 1, True
+
+    async def mudar_e_desfazer() -> None:
+        tela._mudar_fase(tela.servicos[0], "pronto_retirar")
+        enviando = [asyncio.ensure_future(tarefa) for tarefa in ligado.page._tarefas]
+        ligado.page._tarefas.clear()
+        while ligado.acompanhamento.erro is None:
+            await asyncio.sleep(0.001)
+        assert pagina.situacoes == ["Vidro pronto"]  # chegou, sem o aplicativo saber
+        tela._desfazer("ana", "pronto_retirar")
+        await asyncio.gather(*enviando)
+
+    ligado.page.esperar(mudar_e_desfazer())
+    assert pagina.situacoes == ["Pedido confirmado"]
+
+
+def test_resposta_perdida_do_link_novo_nao_deixa_pagina_sem_dono(ligado, pagina):
+    pagina.quedas, pagina.chegam = 1, True
+    editor = _editor(ligado)
+    tocar(ligado, editor.link.controle, "Mandar pelo WhatsApp")
+    assert ligado.abertos == []
+    assert pagina.fichas == {}
+    assert ligado.dados.carregar_ligacao().a_tirar == []
+
+
+def test_sem_internet_a_mudanca_vai_quando_ela_voltar(ligado, pagina, monkeypatch):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    ligado.mostrar_aba(3)
+    tela = ligado.tela_da_frente
+    tela.modo.selected = ["fases"]
+    tela.reler()
+
+    avisou = []
+    original = pagina.pedir
+
+    def pedir(*args) -> dict:
+        avisou.append("O cliente ainda não vê a última mudança no link." in textos(tela.corpo))
+        return original(*args)
+
+    monkeypatch.setattr(acompanhamento, "pedir", pedir)
+    pagina.quedas = 2
+    tela._mudar_fase(tela.servicos[0], "pronto_retirar")
+    ligado.page.esperar()
+    assert avisou == [False, True, True]
+    assert pagina.situacoes == ["Vidro pronto"]
+    assert "O cliente ainda não vê" not in textos(tela.corpo)
+    # Ninguém precisa fazer nada, então não aparece aviso de erro.
+    assert not any("Link do cliente" in aviso for aviso in avisos(ligado))
+
+    ligado.acompanhamento.erro = ErroDaPagina(SEM_RESPOSTA)  # já sabe que está sem: não promete
+    tela._mudar_fase(tela.servicos[0], "pronto_instalar")
+    assert "página do cliente" not in avisos(ligado)[-1]
+
+
+def test_o_que_faltou_vai_quando_o_aplicativo_abre(ligado, pagina, abrir_app):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    servico = ligado.dados.obter_servico("ana")
+    servico.mudar_fase("concluido")
+    ligado.dados.ao_mudar_agenda = lambda: None  # o aplicativo fechou antes de mandar
+    ligado.dados.salvar_servico(servico)
+    assert pagina.situacoes == ["Pedido confirmado"]
+    de_novo = abrir_app(ligado.dados.pasta)
+    de_novo.sincronia.chamar()  # o que ``iniciar`` faz
+    de_novo.page.esperar()
+    assert pagina.situacoes == ["Concluído"]
+
+
+def test_mudar_os_dados_da_empresa_muda_as_paginas(ligado, pagina):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    ligado.atualizar_ajustes(ligado.regras, Empresa(nome="Goiano", telefone="6233334444"))
+    ligado.page.esperar()
+    (ficha,) = pagina.fichas.values()
+    assert ficha["empresa"]["nome"] == "Goiano"
+
+
+def test_tirar_do_ar_e_mandar_de_novo_muda_o_link(ligado, pagina):
+    editor = _editor(ligado)
+    tocar(ligado, editor.link.controle, "Copiar o link")
+    tocar(ligado, editor.link.controle, "Tirar do ar")
+    janelinha = ligado.page.janelinhas[-1]
+    janelinha.actions[-1].on_click(None)
+    ligado.page.esperar()
+    assert pagina.fichas == {}
+    assert ligado.dados.carregar_ligacao().a_tirar == []
+    tocar(ligado, editor.link.controle, "Copiar o link")
+    assert ligado.copiados[0] != ligado.copiados[1]
+
+
+def test_excluir_o_servico_tira_a_pagina_do_ar(ligado, pagina):
+    editor = _editor(ligado)
+    tocar(ligado, editor.link.controle, "Copiar o link")
+    editor._confirmar_exclusao()
+    janelinha = ligado.page.janelinhas[-1]
+    assert "O link que o cliente recebeu para de funcionar." in janelinha.content.value
+    janelinha.actions[-1].on_click(None)
+    ligado.page.esperar()
+    assert ligado.dados.listar_servicos() == []
+    assert pagina.fichas == {}
+
+
+def test_excluido_enquanto_a_pagina_respondia_nao_fica_no_ar(ligado, pagina, monkeypatch):
+    original = pagina.pedir
+
+    def excluir_no_meio(*args) -> dict:
+        ligado.dados.excluir_servico("ana")
+        return original(*args)
+
+    monkeypatch.setattr(acompanhamento, "pedir", excluir_no_meio)
+    assert ligado.page.esperar(ligado.acompanhamento.criar_link("ana")) == ""
+    assert pagina.fichas == {}
+
+
+def test_o_aviso_do_whatsapp_leva_o_link(ligado, pagina):
+    editor = _editor(ligado)
+    ligado.page.esperar(editor._avisar_cliente())
+    assert "workers.dev" not in ligado.abertos[-1]
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    ligado.page.esperar(editor._avisar_cliente())
+    assert next(iter(pagina.fichas)) in ligado.abertos[-1]
+
+
+def test_servico_novo_ainda_nao_tem_link(ligado):
+    ligado.abrir_servico(Servico(data=date(2026, 12, 28)), novo=True)
+    assert not ligado.tela_da_frente.link.controle.visible
+
+
+# ---- ligar e desligar a página -------------------------------------------------------------------
+
+
+def _ligar(app, colado: str) -> ft.TextField:
+    """Faz pela janelinha, como a pessoa faria. Devolve o campo do endereço."""
+    app.sincronia.perguntar_endereco()
+    janelinha = app.page.janelinhas[-1]
+    (campo,) = dentro_de(janelinha.content, ft.TextField)
+    campo.value = colado
+    app.page.esperar(janelinha.actions[-1].on_click(None))
+    return campo
+
+
+def test_liga_pelo_cartao_dos_ajustes(app, pagina):
+    app.mostrar_aba(5)
+    cartao = app.tela_da_frente.pagina_do_cliente
+    assert botao(cartao.controle, "Ligar a página")
+    assert _ligar(app, "goiano").error.startswith("O endereço está incompleto")
+
+    campo = _ligar(app, ENDERECO)
+    assert campo.error is None
+    assert not app.page.janelinhas[-2].open  # fechou, e veio o aviso
+    assert avisos(app)[-1].startswith("Página ligada.")
+    assert pagina.chave == app.dados.carregar_ligacao().chave
+    texto = textos(cartao.controle)
+    assert "goiano-vidros.exemplo.workers.dev" in texto
+    assert "Preencha o telefone" in texto  # a empresa ainda não tem
+
+
+def test_a_chave_fica_guardada_mesmo_se_a_resposta_se_perder(app, pagina, monkeypatch):
+    def cadastrar_e_cair(metodo: str, *args) -> dict:
+        resposta = pagina.pedir(metodo, *args)
+        if metodo == "POST":
+            raise ErroDaPagina(SEM_RESPOSTA, temporario=True)
+        return resposta
+
+    monkeypatch.setattr(acompanhamento, "pedir", cadastrar_e_cair)
+    assert _ligar(app, ENDERECO).error == SEM_RESPOSTA
+    assert pagina.chave  # a página já guardou: agora só aceita esta
+    monkeypatch.setattr(acompanhamento, "pedir", pagina.pedir)
+    assert _ligar(app, ENDERECO).error is None
+    assert app.dados.carregar_ligacao() == Ligacao(ENDERECO, pagina.chave)
+
+
+def test_segundo_aparelho_so_entra_com_o_codigo(app, pagina):
+    pagina.chave = nova_chave()  # o primeiro já ligou
+    assert "Ligar outro aparelho" in _ligar(app, ENDERECO).error
+    assert app.dados.carregar_ligacao().endereco == ""
+    assert _ligar(app, f"{ENDERECO}#{pagina.chave}").error is None
+    assert app.dados.carregar_ligacao().chave == pagina.chave
+
+
+def test_desligar_tira_os_links_e_guarda_a_chave(ligado, pagina):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    cartao = CartaoDaPagina(ligado)
+    assert "1 serviço com link, tudo em dia." in textos(cartao.controle)
+    tocar(ligado, cartao.controle, "Desligar")
+    janelinha = ligado.page.janelinhas[-1]
+    janelinha.actions[-1].on_click(None)
+    ligado.page.esperar()
+    assert pagina.fichas == {}
+    assert ligado.dados.carregar_ligacao() == Ligacao(chave=pagina.chave)
+    assert botao(cartao.controle, "Ligar a página")
+    assert _ligar(ligado, ENDERECO).error is None  # a página ainda aceita este aparelho
+
+
+def test_desligar_sem_internet_pergunta_antes(ligado, pagina):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    pagina.quedas = 1
+    cartao = CartaoDaPagina(ligado)
+    cartao._confirmar_desligar(1)
+    janelinha = ligado.page.janelinhas[-1]
+    janelinha.actions[-1].on_click(None)
+    ligado.page.esperar()
+    assert ligado.dados.carregar_ligacao().endereco == ENDERECO
+    janelinha = ligado.page.janelinhas[-1]
+    assert janelinha.title == "Desligar assim mesmo?"
+    janelinha.actions[-1].on_click(None)
+    assert ligado.dados.carregar_ligacao() == Ligacao(chave=pagina.chave)
+
+
+def test_desistir_de_desligar_poe_os_links_no_ar_de_novo(ligado, pagina):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    pagina.quedas, pagina.chegam = 1, True  # o link saiu do ar, mas a resposta se perdeu
+    cartao = CartaoDaPagina(ligado)
+    ligado.page.esperar(cartao._desligar())
+    assert pagina.fichas == {}
+    ligado.page.janelinhas[-1].actions[0].on_click(None)  # "Voltar"
+    ligado.page.esperar()
+    assert pagina.situacoes == ["Pedido confirmado"]
+
+
+def test_pagina_refeita_liga_de_novo_e_manda_tudo(ligado, pagina):
+    ligado.page.esperar(ligado.acompanhamento.criar_link("ana"))
+    pagina.chave, pagina.fichas = "outra coisa", {}  # apagaram a página e fizeram outra
+    servico = ligado.dados.obter_servico("ana")
+    servico.mudar_fase("na_tempera")
+    ligado.dados.salvar_servico(servico)
+    ligado.page.esperar()
+    assert avisos(ligado)[-1] == f"Link do cliente: {CHAVE_RECUSADA}"
+    editor = _editor(ligado)
+    assert "O cliente ainda não vê a última mudança." in textos(editor.link.controle)
+
+    tocar(ligado, editor.link.controle, "Tentar agora")  # a página já é de outra pessoa
+    assert "outro aparelho" in avisos(ligado)[-1]
+    pagina.chave = ""  # nova em folha
+    tocar(ligado, editor.link.controle, "Tentar agora")
+    assert pagina.situacoes == ["Vidro em produção"]
+    assert avisos(ligado)[-1] == "Tudo em dia."
+
+
+def test_sem_pagina_ligada_nada_muda_no_aplicativo(app, pagina):
+    app.dados.salvar_servico(_servico())
+    editor = _editor(app)
+    editor._mudar_fase("na_tempera")
+    app.page.esperar()
+    assert pagina.pedidos == []
+    assert botao(editor.link.controle, "Ligar a página")

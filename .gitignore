@@ -12,8 +12,13 @@ build/
 dist/
 storage/
 
+# Página de acompanhamento (npm e Cloudflare)
+node_modules/
+.wrangler/
+
 # Dados locais e segredos
 .env
+.dev.vars
 dados_app/
 *.corrompido-*.json
 

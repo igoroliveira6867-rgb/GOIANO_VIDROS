@@ -25,6 +25,8 @@ Dá para ir para qualquer fase, para a frente ou para trás. Medição e manuten
 
 Cada mudança de fase fica no **histórico** do serviço, com o dia, a hora e quem mudou.
 
+Com os [aparelhos ligados](aparelhos.md), a agenda é a mesma no computador e nos celulares.
+
 ## O que a agenda muda no orçamento
 
 - Todas as instalações e entregas do orçamento concluídas: o orçamento vira **Concluído**.
@@ -43,6 +45,12 @@ O serviço mostra um aviso em laranja quando:
 - falta um dia (ou é hoje) e o vidro ainda não ficou pronto.
 
 Os dois primeiros contam em **atrasados**, em cima do calendário.
+
+## Link para o cliente
+
+Cada serviço pode ter um link que o cliente abre para ver o andamento, sempre em dia com a agenda. O que ele vê, como ligar e o que não vai para a internet: [acompanhamento.md](acompanhamento.md).
+
+Uma fase nova na agenda precisa também do nome e do texto que o cliente vai ler (`FASES_DO_CLIENTE`, em `src/motor/acompanhamento.py`); um teste confere.
 
 ## Para ligar com o site da têmpera (Blindex)
 

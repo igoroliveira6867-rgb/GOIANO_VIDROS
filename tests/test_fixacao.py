@@ -1,4 +1,4 @@
-"""Embaixo e nas laterais: parafuso, silicone PU ou nada, e o perfil U de 8 e de 10 mm."""
+"""Embaixo e nas laterais: parafuso, silicone ou nada, e o perfil U de 8 e de 10 mm."""
 
 from decimal import Decimal
 
@@ -56,13 +56,13 @@ def test_embaixo_vai_silicone_pu_e_nenhum_parafuso():
     assert not [f for f in resultado.fixacoes if f.y == 0 and not f.vertical]
     [cordao] = resultado.colagens
     assert (cordao.x, cordao.y, cordao.comprimento, cordao.vertical) == (0, 0, 3000, False)
-    assert _ferragem(resultado, "silicone_pu") == 1  # 3 m: um tubo dá uns 8 m
+    assert _ferragem(resultado, "silicone_pu") == 1  # 3 m: um tubo dá 3,5 m
     embaixo = _verificacao(resultado, "Embaixo")
-    assert embaixo.situacao == OK and embaixo.resumo.startswith("Só com silicone PU")
+    assert embaixo.situacao == OK and embaixo.resumo.startswith("Só com silicone")
     # a conta sai dos três jeitos: com parafuso, só com PU e sem nada
     texto = "\n".join(embaixo.linhas)
     assert "Com parafusos: 7 a cada" in texto
-    assert "Só com silicone PU: cordão de 8 mm × 3,00 m = 240 cm²" in texto
+    assert "Só com silicone: cordão de 8 mm × 3,00 m = 240 cm²" in texto
     assert "Sem nada: só o atrito" in texto
 
 
@@ -86,11 +86,11 @@ def test_com_parafuso_embaixo_volta_a_furar_o_piso():
 
 
 def test_conta_do_silicone_pu():
-    """30 kgf/m² em meia altura do vidro, contra 8 mm de cordão a 1,4 kgf/cm²."""
+    """30 kgf/m² em meia altura do vidro, contra 8 mm de cordão a 0,85 kgf/cm²."""
     resultado = calcular_estrutura(_light_holder())
     altura = resultado.paineis[0].altura
     por_metro = 30 * altura / 2 / 1000 * 1.5  # kgf em cada metro do trilho, com o fator
-    aguenta = 0.8 * 100 * 1.4  # cm² em cada metro × kgf/cm²
+    aguenta = 0.8 * 100 * 0.85  # cm² em cada metro × kgf/cm²
     opcao = _comparacao(resultado, "baixo").opcao("pu")
     assert opcao.aguenta == pytest.approx(30 * aguenta / por_metro)
 
@@ -99,7 +99,7 @@ def test_vento_forte_passa_com_parafuso_e_nao_so_com_pu():
     fachada = _light_holder(parametros={"pressao_kgf_m2": 100})
     resultado = calcular_estrutura(fachada)
     assert _verificacao(resultado, "Embaixo").situacao == NAO_PASSA
-    assert _verificacao(resultado, "Embaixo").resumo.startswith("NÃO PASSA só com silicone PU")
+    assert _verificacao(resultado, "Embaixo").resumo.startswith("NÃO PASSA só com silicone")
     assert resultado.situacao == NAO_PASSA
     comparacao = _comparacao(resultado, "baixo")
     assert comparacao.escolhida == "pu"
@@ -165,11 +165,19 @@ def test_laterais_com_parafuso_pu_ou_nada():
 def test_tubos_de_pu_pelos_metros_de_cordao():
     tudo = _light_holder(fixar_laterais="pu")  # 3 + 2,4 + 2,4 = 7,8 m
     assert calcular_estrutura(tudo).metros_de_pu == pytest.approx(7.8)
-    assert _ferragem(calcular_estrutura(tudo), "silicone_pu") == 1
-    tudo.largura = 3300  # 8,1 m
+    assert _ferragem(calcular_estrutura(tudo), "silicone_pu") == 3  # um tubo dá 3,5 m
+    tudo.largura = 2200  # 7 m
     assert _ferragem(calcular_estrutura(tudo), "silicone_pu") == 2
-    tudo.parametros = {"pu_metros_por_tubo": 4}
-    assert _ferragem(calcular_estrutura(tudo), "silicone_pu") == 3
+    tudo.parametros = {"pu_metros_por_tubo": 8}
+    assert _ferragem(calcular_estrutura(tudo), "silicone_pu") == 1
+
+
+def test_vidro_alto_so_com_silicone_nao_passa():
+    """O acético segura menos que o PU: acima de uns 3 m de altura, só com parafuso."""
+    fixo = Estrutura(largura=1500, altura=3200, modulos=[Modulo("fixo")])
+    comparacao = _comparacao(calcular_estrutura(fixo), "baixo")
+    assert comparacao.opcao("pu").situacao == NAO_PASSA
+    assert comparacao.opcao("parafuso").situacao == OK
 
 
 def _com_bandeira(juncao: str, fixar: str) -> Estrutura:
@@ -183,7 +191,7 @@ def _com_bandeira(juncao: str, fixar: str) -> Estrutura:
 
 
 def test_bandeira_pendurada_continua_parafusada():
-    """O silicone PU não segura peso o tempo todo: escolher PU não tira estes parafusos."""
+    """O silicone não segura peso o tempo todo: escolher PU não tira estes parafusos."""
     resultado = calcular_estrutura(_com_bandeira("perfil_u", "pu"))
     locais = [f.local for f in resultado.fixacoes]
     assert "Lateral esquerda (bandeira)" in locais and "Lateral esquerda" not in locais
@@ -334,6 +342,6 @@ def test_silicone_pu_entra_no_orcamento_do_projeto():
     linhas = {
         linha.descricao: linha for linha in calcular_item(item, tabela_exemplo(), Regras()).linhas
     }
-    assert linhas["Silicone PU (tubo)"].quantidade == 1
-    assert linhas["Silicone PU (tubo)"].total == Decimal("30.00")
+    assert linhas["Silicone (tubo)"].quantidade == 1
+    assert linhas["Silicone (tubo)"].total == Decimal("30.00")
     assert linhas["Perfil U 10 mm preto"].quantidade == Decimal("2.4")

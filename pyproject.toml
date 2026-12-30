@@ -1,11 +1,12 @@
 [project]
 name = "goiano-vidros"
-version = "0.6.0"
+version = "0.8.0"
 description = "Aplicativo de orçamentos e site da Goiano Vidros (vidro temperado)"
 readme = "README.md"
 requires-python = ">=3.11"
-# Dependências do aplicativo de celular. O motor de cálculo não tem dependências.
-dependencies = ["flet==1.1.4"]
+# Dependências do aplicativo. O motor de cálculo não tem dependências.
+# certifi: lista de certificados de sites (o Flet já a traz; aplicativo.rede usa).
+dependencies = ["certifi", "flet==1.1.4"]
 
 [project.optional-dependencies]
 site = [

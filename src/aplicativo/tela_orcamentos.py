@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import replace
 from datetime import date
+from itertools import islice
 from typing import TYPE_CHECKING
 
 import flet as ft
@@ -12,13 +14,18 @@ import flet as ft
 from aplicativo.estilo import (
     COR_ERRO,
     COR_PRINCIPAL,
+    POR_VEZ,
+    SE_FOR_ENGANO,
+    botao_mostrar_mais,
     campo_decimal,
     cartao,
     linha_valor,
+    mostrar_o_que_mudou,
     numero_para_campo,
     texto_ajuda,
 )
 from aplicativo.formulario_item import FormularioItem
+from aplicativo.sincronia import juntar_digitado, nome_do_registro
 from aplicativo.tela_agenda import cor_da_fase, linha_do_servico, mudar_fase
 from motor import (
     SITUACOES,
@@ -74,18 +81,26 @@ def situacao_colorida(orcamento: Orcamento, servicos: list[Servico]) -> list[ft.
     return trechos
 
 
+def numero_do_orcamento(orcamento: Orcamento) -> str:
+    """O número e, se ele precisou mudar, o que está no papel do cliente."""
+    antigo = f" (era nº {orcamento.numero_antigo})" if orcamento.numero_antigo else ""
+    return f"{orcamento.numero}{antigo}"
+
+
 class TelaOrcamentos:
     titulo = "Orçamentos"
+    mostra = ("orcamentos", "agenda", "precos", "regras")
 
     def __init__(self, app: AppGoiano) -> None:
         self.app = app
         self.busca = ft.TextField(
             hint_text="Buscar por cliente ou número",
             prefix_icon=ft.Icons.SEARCH,
-            on_change=lambda e: self._preencher(),
+            on_change=lambda e: self._mostrar(POR_VEZ),
             dense=True,
         )
         self.lista = ft.Column(spacing=8)
+        self.quantos = POR_VEZ
 
     def botao_flutuante(self) -> ft.FloatingActionButton:
         return ft.FloatingActionButton(
@@ -96,7 +111,7 @@ class TelaOrcamentos:
         )
 
     def construir(self) -> ft.Control:
-        self._preencher()
+        self._mostrar(POR_VEZ)
         return ft.ListView(
             [self.busca, self.lista, ft.Container(height=80)],
             padding=ft.Padding.all(16),
@@ -111,17 +126,17 @@ class TelaOrcamentos:
             return "—"
         return formatar_reais(resultado.total)
 
-    def _preencher(self) -> None:
-        termo = (self.busca.value or "").strip().lower()
-        orcamentos = self.app.dados.listar_orcamentos()
-        if termo:
-            orcamentos = [
-                o for o in orcamentos if termo in o.cliente.nome.lower() or termo == str(o.numero)
-            ]
+    def _mostrar(self, quantos: int) -> None:
+        self.quantos = quantos
+        self.reler()
+
+    def reler(self) -> None:
+        achados = self.app.dados.procurar_orcamentos(self.busca.value or "")
+        orcamentos = list(islice(achados, self.quantos))
         if not orcamentos:
             mensagem = (
                 "Nenhum orçamento encontrado."
-                if termo
+                if self.busca.value
                 else "Nenhum orçamento ainda.\nToque em “Novo” para criar o primeiro."
             )
             self.lista.controls = [
@@ -140,13 +155,17 @@ class TelaOrcamentos:
             return
         servicos = self.app.dados.listar_servicos()
         self.lista.controls = [self._cartao(o, servicos) for o in orcamentos]
+        if next(achados, None):
+            mais = botao_mostrar_mais(lambda: self._mostrar(self.quantos + POR_VEZ))
+            self.lista.controls.append(mais)
 
     def _cartao(self, orcamento: Orcamento, servicos: list[Servico]) -> ft.Control:
         quantidade = len(orcamento.itens)
         return ft.Card(
             content=ft.ListTile(
                 title=ft.Text(
-                    f"Nº {orcamento.numero} · {orcamento.cliente.nome or 'Cliente sem nome'}",
+                    f"Nº {numero_do_orcamento(orcamento)} · "
+                    f"{orcamento.cliente.nome or 'Cliente sem nome'}",
                     weight=ft.FontWeight.W_600,
                 ),
                 subtitle=ft.Text(
@@ -210,64 +229,73 @@ class EditorItem:
         self.ao_salvar(self.form.resultado.item)
         self.app.fechar_view()
 
+    def reler(self) -> bool:
+        """Os preços podem ter mudado em outro aparelho."""
+        self.form.atualizar_opcoes()
+        return True
+
 
 class EditorOrcamento:
     def __init__(self, app: AppGoiano, orcamento: Orcamento) -> None:
         self.app = app
         self.orc = orcamento
+        self.salvo = deepcopy(orcamento)  # como ele está no arquivo
         self.resultado: ResultadoOrcamento | None = None
         self.excluido = False
 
-        cliente = orcamento.cliente
-        self.cliente_salvo = replace(cliente)
         self.nome = ft.TextField(
             label="Nome do cliente",
-            value=cliente.nome,
             capitalization=ft.TextCapitalization.WORDS,
             on_change=self._mudou,
-            on_blur=self._salvar,
+            on_blur=self.guardar,
             dense=True,
         )
         self.telefone = ft.TextField(
             label="Telefone / WhatsApp",
-            value=cliente.telefone,
             keyboard_type=ft.KeyboardType.PHONE,
             on_change=self._mudou,
-            on_blur=self._salvar,
+            on_blur=self.guardar,
             dense=True,
         )
         self.endereco = ft.TextField(
             label="Endereço da obra",
-            value=cliente.endereco,
             on_change=self._mudou,
-            on_blur=self._salvar,
+            on_blur=self.guardar,
             dense=True,
         )
         self.lista_itens = ft.Column(spacing=8)
         self.desconto = campo_decimal(
             "Desconto",
-            numero_para_campo(orcamento.desconto_pct) if orcamento.desconto_pct else "",
             sufixo="%",
             on_change=self._mudou,
-            on_blur=self._salvar,
+            on_blur=self.guardar,
             expand=True,
         )
         self.deslocamento = campo_decimal(
             "Deslocamento",
-            numero_para_campo(orcamento.deslocamento) if orcamento.deslocamento else "",
             prefixo="R$ ",
             on_change=self._mudou,
-            on_blur=self._salvar,
+            on_blur=self.guardar,
             expand=True,
         )
         self.observacoes = ft.TextField(
             label="Observações para o cliente",
-            value=orcamento.observacoes,
             multiline=True,
             min_lines=2,
             on_change=self._mudou,
-            on_blur=self._salvar,
+            on_blur=self.guardar,
             dense=True,
+        )
+        self.campos = (
+            (self.nome, lambda o: o.cliente.nome),
+            (self.telefone, lambda o: o.cliente.telefone),
+            (self.endereco, lambda o: o.cliente.endereco),
+            (self.observacoes, lambda o: o.observacoes),
+            (self.desconto, lambda o: numero_para_campo(o.desconto_pct) if o.desconto_pct else ""),
+            (
+                self.deslocamento,
+                lambda o: numero_para_campo(o.deslocamento) if o.deslocamento else "",
+            ),
         )
         self.situacoes = {
             situacao: ft.Chip(situacao, on_select=lambda e, s=situacao: self._escolher_situacao(s))
@@ -281,13 +309,21 @@ class EditorOrcamento:
         self.botao_balanco = ft.TextButton(
             "Ver balanço (uso interno)", icon=ft.Icons.INSIGHTS, on_click=self._alternar_balanco
         )
-        self.titulo = ft.Text(self._titulo())
+        self.titulo = ft.Text()
+        mostrar_o_que_mudou(self.campos, None, orcamento)
+        self._atualizar()
+
+    def _atualizar(self) -> None:
+        """Desenha de novo tudo o que não é campo de digitar."""
+        self.titulo.value = self._titulo()
         self._atualizar_itens()
         self._atualizar_totais()
         self._atualizar_aprovacao()
 
     def _titulo(self) -> str:
-        return f"Orçamento nº {self.orc.numero}" if self.orc.numero else "Novo orçamento"
+        if not self.orc.numero:
+            return "Novo orçamento"
+        return f"Orçamento nº {numero_do_orcamento(self.orc)}"
 
     # ---- tela -------------------------------------------------------------
     def view(self) -> ft.View:
@@ -433,30 +469,39 @@ class EditorOrcamento:
         self.lista_itens.controls = controles
 
     def _novo_item(self, e=None) -> None:
-        def ao_salvar(item: ItemOrcamento) -> None:
-            self.orc.itens.append(item)
-            self._depois_de_mudar_itens()
-
-        self.app.abrir_view(EditorItem(self.app, None, ao_salvar).view())
+        editor = EditorItem(self.app, None, self._por_item)
+        self.app.abrir_view(editor.view(), editor=editor)
 
     def _editar_item(self, indice: int) -> None:
-        if self.orc.itens[indice].projeto is not None:
-            self._editar_item_do_projeto(indice)
+        item = self.orc.itens[indice]
+        if item.projeto is not None:
+            self._editar_item_do_projeto(item)
             return
+        editor = EditorItem(
+            self.app, item, lambda novo: self._por_item(replace(novo, id=item.id), antes=item)
+        )
+        self.app.abrir_view(editor.view(), editor=editor)
 
-        def ao_salvar(item: ItemOrcamento) -> None:
-            self.orc.itens[indice] = item
-            self._depois_de_mudar_itens()
+    def _por_item(self, item: ItemOrcamento, antes: ItemOrcamento | None = None) -> None:
+        """Põe o item no lugar dele. Um novo, ou o que tiraram enquanto isso, vai para o fim.
 
-        self.app.abrir_view(EditorItem(self.app, self.orc.itens[indice], ao_salvar).view())
+        ``antes``: como ele estava ao abrir. Se mudou outra coisa nele em outro aparelho, ficam as
+        duas mudanças.
+        """
+        itens = self.orc.itens
+        posicao = next((i for i, outro in enumerate(itens) if outro.id == item.id), None)
+        if posicao is None:
+            itens.append(item)
+        else:
+            itens[posicao] = juntar_digitado(antes, item, itens[posicao])
+        self._depois_de_mudar_itens()
 
-    def _editar_item_do_projeto(self, indice: int) -> None:
+    def _editar_item_do_projeto(self, item: ItemOrcamento) -> None:
         """Item que veio da aba Projetos: muda o nome, a quantidade e a instalação.
 
         As medidas e os materiais ficam como no projeto (para mudar, mude o projeto
         e gere o orçamento de novo).
         """
-        item = self.orc.itens[indice]
         materiais = item.projeto
         ambiente = ft.TextField(label="Ambiente (ex.: Sala)", value=item.ambiente, dense=True)
         quantidade = ft.TextField(
@@ -497,13 +542,14 @@ class EditorOrcamento:
             if numero < 1:
                 self.app.avisar("A quantidade precisa ser pelo menos 1.", erro=True)
                 return
-            self.orc.itens[indice] = replace(
-                item,
-                ambiente=(ambiente.value or "").strip(),
-                quantidade=numero,
-                com_instalacao=bool(instalacao.value),
+            self._por_item(
+                replace(
+                    item,
+                    ambiente=(ambiente.value or "").strip(),
+                    quantidade=numero,
+                    com_instalacao=bool(instalacao.value),
+                )
             )
-            self._depois_de_mudar_itens()
             self.app.fechar_dialogo(dialogo)
 
         dialogo = ft.AlertDialog(
@@ -534,7 +580,7 @@ class EditorOrcamento:
 
     def _duplicar_item(self, indice: int) -> None:
         original = self.orc.itens[indice]
-        self.orc.itens.insert(indice + 1, ItemOrcamento.de_dict(original.para_dict()))
+        self.orc.itens.insert(indice + 1, original.copiar())
         self._depois_de_mudar_itens()
 
     def _remover_item(self, indice: int) -> None:
@@ -545,7 +591,7 @@ class EditorOrcamento:
     def _depois_de_mudar_itens(self) -> None:
         self._atualizar_itens()
         self._atualizar_totais()
-        self._salvar()
+        self.guardar()
         self.app.page.update()
 
     # ---- campos e totais -----------------------------------------------------
@@ -676,7 +722,7 @@ class EditorOrcamento:
         mudou = situacao != self.orc.situacao
         self.orc.situacao = situacao
         self._mudou()
-        self._salvar()
+        self.guardar()
         self._atualizar_aprovacao()
         if not mudou or not self.orc.numero:
             return
@@ -726,7 +772,7 @@ class EditorOrcamento:
 
     def _marcar_na_agenda(self, e=None) -> None:
         """Aprovou: cria o serviço com os dados do orçamento e abre para escolher o dia."""
-        self._salvar()
+        self.guardar()
         if not self.orc.numero:
             self.app.avisar("Preencha o cliente ou os itens antes de marcar.", erro=True)
             return
@@ -738,39 +784,52 @@ class EditorOrcamento:
         self.app.avisar("O serviço está na agenda. Escolha o dia.")
 
     def _marcar_outro(self, e=None) -> None:
-        self._salvar()
+        self.guardar()
         servico = agenda.servico_do_orcamento(self.orc)
         servico.tipo, servico.descricao = "medicao", ""
         servico.comecar_em(agenda.CRONOGRAMA[0])
         self.app.abrir_servico(servico, novo=True)
 
-    def ao_voltar(self) -> None:
-        """Voltou da agenda: a situação pode ter mudado lá (ex.: serviço concluído)."""
-        salvo = self.app.dados.obter_orcamento(self.orc.numero)
-        if salvo is not None:
-            self.orc.situacao = salvo.situacao
-        self._atualizar_aprovacao()
+    @property
+    def o_que_e(self) -> str:
+        return nome_do_registro("orcamentos", self.orc.para_dict())
+
+    def reler(self) -> bool:
+        """Pega o que mudou fora desta tela: na agenda, em cima dela, ou em outro aparelho.
+
+        O que está digitado e ainda não foi salvo continua nos campos. Devolve se o orçamento
+        ainda existe.
+        """
+        if not self.orc.numero:
+            return True  # ainda não foi salvo
+        agora = self.app.dados.orcamento_de_id(self.orc.id)
+        if agora is None:
+            self.excluido = True
+            return False
+        mostrar_o_que_mudou(self.campos, self.salvo, agora)
+        self.salvo, self.orc = deepcopy(agora), agora
+        self._ler_campos()
+        self._atualizar()
+        return True
 
     # ---- salvar, excluir e enviar ------------------------------------------
     def tem_conteudo(self) -> bool:
         return bool(self.orc.itens or self.orc.cliente.nome or self.orc.cliente.telefone)
 
-    def _salvar(self, e=None) -> None:
+    def guardar(self, e=None) -> None:
         self._ler_campos()
         if self.excluido or not self.tem_conteudo():
             return
-        novo = not self.orc.numero
         self.app.dados.salvar_orcamento(self.orc)
-        if novo:
-            self.titulo.value = self._titulo()
-        if self.orc.cliente != self.cliente_salvo:
+        self.titulo.value = self._titulo()
+        if self.orc.cliente != self.salvo.cliente:
             for servico in self._servicos():
-                if agenda.acompanhar_cliente(servico, self.cliente_salvo, self.orc.cliente):
+                if agenda.acompanhar_cliente(servico, self.salvo.cliente, self.orc.cliente):
                     self.app.dados.salvar_servico(servico)
-            self.cliente_salvo = replace(self.orc.cliente)
+        self.salvo = deepcopy(self.orc)
 
     def ao_fechar(self) -> None:
-        self._salvar()
+        self.guardar()
 
     def _confirmar_exclusao(self, e=None) -> None:
         def excluir() -> None:
@@ -780,9 +839,9 @@ class EditorOrcamento:
             self.app.fechar_view()
             self.app.avisar("Orçamento excluído.")
 
-        texto = "Essa ação não pode ser desfeita."
+        texto = SE_FOR_ENGANO
         if self._servicos():
-            texto += " O serviço marcado na agenda continua lá."
+            texto = f"O serviço marcado na agenda continua lá. {texto}"
         dialogo = ft.AlertDialog(
             title="Excluir orçamento?",
             content=ft.Text(texto),
@@ -803,7 +862,7 @@ class EditorOrcamento:
         if self.resultado is None or not self.orc.itens:
             self.app.avisar("Adicione itens válidos antes de enviar.", erro=True)
             return False
-        self._salvar()
+        self.guardar()
         return True
 
     def _texto_cliente(self) -> str:

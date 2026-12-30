@@ -26,7 +26,7 @@ folhas penduradas no trilho preso nele e o dele: mesma conta de flecha e tensão
 
 Embaixo e nas laterais (``Estrutura.fixar_baixo`` e ``fixar_laterais``) os perfis
 só seguram vento e empurrão, porque o peso fica no piso. A conta é feita dos três
-jeitos (com parafusos, só com silicone PU e sem nada: ``ComparacaoFixacao``) e o
+jeitos (com parafusos, só com silicone e sem nada: ``ComparacaoFixacao``) e o
 escolhido vira a verificação. Onde há peso pendurado (laterais da bandeira, pontas
 do trilho e do tubo) sempre vão parafusos.
 
@@ -104,7 +104,7 @@ ALTURA_MINIMA_BANDEIRA_COM_TUBO = 200
 # Jeitos de prender o perfil de baixo e os das laterais.
 NOMES_FIXAR = {
     "parafuso": "com parafusos",
-    "pu": "só com silicone PU",
+    "pu": "só com silicone",
     "nada": "sem nada",
 }
 FERRAGEM_PU = "silicone_pu"
@@ -282,7 +282,7 @@ class Encontro:
 
 @dataclass(frozen=True)
 class Colagem:
-    """Um pedaço de perfil preso só com silicone PU."""
+    """Um pedaço de perfil preso só com silicone."""
 
     local: str
     modulo: int
@@ -304,7 +304,7 @@ class OpcaoFixacao:
 
 @dataclass(frozen=True)
 class ComparacaoFixacao:
-    """O mesmo lugar preso com parafusos, só com silicone PU e sem nada."""
+    """O mesmo lugar preso com parafusos, só com silicone e sem nada."""
 
     onde: str  # "baixo", "laterais" ou "bandeira"
     titulo: str
@@ -381,7 +381,7 @@ class ResultadoEstrutura:
     ferragens_colocadas: list[FerragemColocada] = field(default_factory=list)  # pela pessoa
     ferragens_automaticas: list[FerragemColocada] = field(default_factory=list)  # no desenho
     automaticas_da_peca: dict[int, dict[str, int]] = field(default_factory=dict)
-    colagens: list[Colagem] = field(default_factory=list)  # silicone PU
+    colagens: list[Colagem] = field(default_factory=list)  # silicone
     comparacoes: list[ComparacaoFixacao] = field(default_factory=list)
 
     @property
@@ -1511,7 +1511,7 @@ class _Calculo:
         )
 
     def _lista_de_ferragens(self) -> None:
-        """As automáticas que sobraram, as colocadas e o silicone PU."""
+        """As automáticas que sobraram, as colocadas e o silicone."""
         totais: dict[str, int] = {}
         for ferragem in self.automaticas:
             totais[ferragem.ferragem] = totais.get(ferragem.ferragem, 0) + 1
@@ -2038,7 +2038,7 @@ class _Calculo:
         )
 
     def _piso(self, m: ModuloCalculado) -> None:
-        """O trilho ou perfil de baixo: parafusos, silicone PU ou nada."""
+        """O trilho ou perfil de baixo: parafusos, silicone ou nada."""
         if m.tipo.chave == "pivotante":
             return  # o pivô de baixo é chumbado no piso
         paineis = self.r.paineis_do_modulo(m.indice)
@@ -2072,7 +2072,7 @@ class _Calculo:
         )
 
     def _laterais(self) -> None:
-        """Os perfis encostados nas paredes: parafusos, silicone PU ou nada."""
+        """Os perfis encostados nas paredes: parafusos, silicone ou nada."""
         if not self.r.modulos:
             return
         for lado, m in (("esquerda", self.r.modulos[0]), ("direita", self.r.modulos[-1])):
@@ -2109,7 +2109,7 @@ class _Calculo:
     ) -> None:
         """Prende um perfil que só segura vento e empurrão, do jeito escolhido.
 
-        Faz a conta dos três jeitos (com parafusos, só com silicone PU e sem nada), para
+        Faz a conta dos três jeitos (com parafusos, só com silicone e sem nada), para
         a pessoa ver se a estrutura aguenta com e sem parafuso.
 
         ``onde``: "baixo", "laterais" ou "bandeira" (as laterais dela).
@@ -2142,7 +2142,7 @@ class _Calculo:
         pior = max(grupos, key=lambda grupo: grupo[3])
         passo, faixa = pior[1], pior[3]
         com_parafuso = capacidade / (por_pressao * faixa)
-        # 2) Só com silicone PU
+        # 2) Só com silicone
         area_cm2 = p.pu_cordao * comprimento / 100
         segura_pu = area_cm2 * p.pu_empurrao_kgf_cm2
         com_pu = segura_pu / (por_pressao * comprimento)
@@ -2181,8 +2181,8 @@ class _Calculo:
             f"Com parafusos: {parafusos} ({substrato.nome.lower()}, {substrato.fixador}, até "
             f"{numero(capacidade, 0)} kgf). Cada um recebe {numero(q * faixa)} kgf "
             f"(× {numero(fator)} = {numero(fator * q * faixa)} kgf): {veredito(com_parafuso)}.",
-            f"Só com silicone PU: cordão de {p.pu_cordao} mm × {metros} = "
-            f"{numero(area_cm2, 0)} cm² × {numero(p.pu_empurrao_kgf_cm2)} kgf/cm² = "
+            f"Só com silicone: cordão de {p.pu_cordao} mm × {metros} = "
+            f"{numero(area_cm2, 0)} cm² × {numero(p.pu_empurrao_kgf_cm2, 2)} kgf/cm² = "
             f"{numero(segura_pu, 0)} kgf: {veredito(com_pu)}.",
         ]
         if em_pe:
@@ -2225,7 +2225,7 @@ class _Calculo:
                     )  # fmt: skip
                 )
         elif escolhida == "pu":
-            resumo = _resumo(opcao, f"só com silicone PU: aguenta {aguenta}")
+            resumo = _resumo(opcao, f"só com silicone: aguenta {aguenta}")
             for x, y, tamanho in trechos:
                 self.r.colagens.append(Colagem(local, indice, x, y, tamanho, em_pe))
         elif em_pe:
@@ -2519,12 +2519,12 @@ class _Calculo:
             self._comparar_com_peso(carga, faixa, situacao, quantidades)
             area_cm2 = p.pu_cordao * faixa / 100
             linhas.append(
-                f"Só com silicone PU não passa: {p.pu_cordao} mm × {centimetros(faixa)} × "
+                f"Só com silicone não passa: {p.pu_cordao} mm × {centimetros(faixa)} × "
                 f"{numero(p.pu_peso_kgf_cm2, 2)} kgf/cm² = {numero(area_cm2 * p.pu_peso_kgf_cm2)} "
                 f"kgf de peso, e precisa de {numero(p.fator_seguranca * carga)} kgf. A cola não "
                 "segura peso pendurado o tempo todo."
                 if area_cm2 * p.pu_peso_kgf_cm2 < p.fator_seguranca * carga
-                else "Mesmo com silicone PU, aqui vão parafusos: a cola não segura peso pendurado "
+                else "Mesmo com silicone, aqui vão parafusos: a cola não segura peso pendurado "
                 "o tempo todo."
             )
             if self.e.fixar_laterais != "parafuso":
@@ -2654,8 +2654,9 @@ class _Calculo:
             self.r.avisos.append(
                 Aviso(
                     "info",
-                    "Silicone PU: a conta é de referência e só vale para vento e empurrão. O peso "
-                    "do vidro fica no piso, com calço. Confira a ficha do fabricante.",
+                    "Silicone: a conta é de referência e só vale para vento e empurrão. O peso "
+                    "do vidro fica no piso, com calço. A ficha do silicone acético diz para "
+                    "não usar como colagem estrutural de vidro: na dúvida, use parafusos.",
                 )
             )
         if self.e.espessura >= 10 and self.e.aluminio == "auto" and self.fecha_no_perfil_u:

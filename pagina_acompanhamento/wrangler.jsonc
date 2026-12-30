@@ -1,0 +1,17 @@
+{
+  // Página onde o cliente acompanha o serviço. Como publicar: docs/acompanhamento.md
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "goiano-vidros", // o começo do endereço: goiano-vidros.<conta>.workers.dev
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  "rules": [{ "type": "Data", "globs": ["**/*.png"], "fallthrough": false }],
+  "vars": { "EMPRESA": "Goiano Vidros" }, // só para a página inicial e a de link errado
+  // Onde as fichas ficam guardadas (SQLite do Cloudflare, no plano grátis).
+  "durable_objects": { "bindings": [{ "name": "FICHAS", "class_name": "Fichas" }] },
+  "exports": { "Fichas": { "type": "durable-object", "storage": "sqlite" } },
+  // Sem registro das visitas: o endereço de cada uma tem o código secreto do cliente.
+  "observability": { "enabled": false }
+}

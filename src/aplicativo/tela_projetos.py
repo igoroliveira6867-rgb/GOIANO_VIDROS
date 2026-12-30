@@ -12,7 +12,7 @@ a cozinha...), escolhidas nas abas em cima do desenho. O editor abre por cima
   para escolher; arraste para mudar de lugar. Num alumínio (A1...) ou numa
   ferragem (F1...), o clique abre a janelinha com a medida certa e o "Tirar";
 * à direita, a peça escolhida (com o transpasse, que muda o desenho na hora), a
-  fixação (parafuso, silicone PU ou nada, com a conta dos três), o resultado, a
+  fixação (parafuso, silicone ou nada, com a conta dos três), o resultado, a
   estrutura, o alumínio e as ferragens, e os dados do projeto.
 
 Tudo é salvo sozinho a cada mudança. "Prancha (PDF)" gera a prancha com o
@@ -29,6 +29,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
+from itertools import islice
 from typing import TYPE_CHECKING, Any
 
 import flet as ft
@@ -54,11 +55,15 @@ from aplicativo.desenho_projeto import (
 from aplicativo.estilo import (
     COR_ERRO,
     COR_SECUNDARIA,
+    POR_VEZ,
+    SE_FOR_ENGANO,
+    botao_mostrar_mais,
     campo_decimal,
     campo_inteiro,
     texto_ajuda,
     titulo_secao,
 )
+from aplicativo.sincronia import nome_do_registro
 from aplicativo.tela_orcamentos import situacao_colorida
 from motor import ErroDeCalculo, Orcamento, calcular_orcamento, formatar_reais, ler_numero
 from motor.agenda import Servico
@@ -165,7 +170,7 @@ NOMES_MODO_FERRAGENS = {
     "auto": "Automáticas + as que eu colocar",
     "manual": "Só as que eu colocar",
 }
-NOMES_FIXACAO = {"parafuso": "Parafusos", "pu": "Silicone PU", "nada": "Nada"}
+NOMES_FIXACAO = {"parafuso": "Parafusos", "pu": "Silicone", "nada": "Nada"}
 # Onde se escolhe a fixação: chave da comparação, título e atributo da ``Estrutura``.
 FIXACOES = (
     ("baixo", "Embaixo", "fixar_baixo"),
@@ -262,16 +267,18 @@ def nome_curto(nome: str, criado: bool) -> str:
 
 class TelaProjetos:
     titulo = "Projetos"
+    mostra = ("projetos", "orcamentos", "agenda")
 
     def __init__(self, app: AppGoiano) -> None:
         self.app = app
         self.busca = ft.TextField(
             hint_text="Buscar por nome ou cliente",
             prefix_icon=ft.Icons.SEARCH,
-            on_change=lambda e: self._preencher(),
+            on_change=lambda e: self._mostrar(POR_VEZ),
             dense=True,
         )
         self.lista = ft.Column(spacing=8)
+        self.quantos = POR_VEZ
 
     def botao_flutuante(self) -> ft.FloatingActionButton:
         return ft.FloatingActionButton(
@@ -282,7 +289,7 @@ class TelaProjetos:
         )
 
     def construir(self) -> ft.Control:
-        self._preencher()
+        self._mostrar(POR_VEZ)
         return ft.ListView(
             [
                 texto_ajuda(
@@ -300,22 +307,22 @@ class TelaProjetos:
         )
 
     def novo(self) -> None:
-        quantidade = len(self.app.dados.listar_projetos())
+        quantidade = len(self.app.dados.registros("projetos"))
         projeto = Projeto(nome=f"Projeto {quantidade + 1}")
         self.app.dados.salvar_projeto(projeto)
         self.app.abrir_projeto(projeto)
 
-    def _preencher(self) -> None:
-        termo = (self.busca.value or "").strip().lower()
-        projetos = self.app.dados.listar_projetos()
-        if termo:
-            projetos = [
-                p for p in projetos if termo in p.nome.lower() or termo in p.cliente.lower()
-            ]
+    def _mostrar(self, quantos: int) -> None:
+        self.quantos = quantos
+        self.reler()
+
+    def reler(self) -> None:
+        achados = self.app.dados.procurar_projetos(self.busca.value or "")
+        projetos = list(islice(achados, self.quantos))
         if not projetos:
             mensagem = (
                 "Nenhum projeto encontrado."
-                if termo
+                if self.busca.value
                 else "Nenhum projeto ainda.\nToque em “Novo” para montar o primeiro."
             )
             self.lista.controls = [
@@ -332,11 +339,14 @@ class TelaProjetos:
                 )
             ]
             return
-        orcamentos = {o.numero: o for o in self.app.dados.listar_orcamentos()}
+        orcamentos = self.app.dados.orcamentos_de_numero(p.orcamento for p in projetos)
         servicos = self.app.dados.listar_servicos()
         self.lista.controls = [
             self._cartao(p, orcamentos.get(p.orcamento), servicos) for p in projetos
         ]
+        if next(achados, None):
+            mais = botao_mostrar_mais(lambda: self._mostrar(self.quantos + POR_VEZ))
+            self.lista.controls.append(mais)
 
     def _cartao(
         self, projeto: Projeto, orcamento: Orcamento | None, servicos: list[Servico]
@@ -386,19 +396,19 @@ class TelaProjetos:
 
     def _duplicar(self, projeto: Projeto) -> None:
         self.app.dados.salvar_projeto(projeto.copiar())
-        self._preencher()
+        self.reler()
         self.app.avisar("Projeto duplicado.")
 
     def _confirmar_exclusao(self, projeto: Projeto) -> None:
         def excluir(e) -> None:
             self.app.dados.excluir_projeto(projeto.id)
-            self._preencher()
+            self.reler()
             self.app.avisar("Projeto excluído.")
             self.app.fechar_dialogo(dialogo)
 
         dialogo = ft.AlertDialog(
             title="Excluir projeto?",
-            content=ft.Text(f"“{projeto.nome}” será apagado. Isso não pode ser desfeito."),
+            content=ft.Text(f"“{projeto.nome}” será apagado. {SE_FOR_ENGANO}"),
             actions=[
                 ft.TextButton("Cancelar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
                 ft.TextButton("Excluir", on_click=excluir, style=ft.ButtonStyle(color=COR_ERRO)),
@@ -421,6 +431,7 @@ class EditorProjeto:
         self.app = app
         self.page = app.page
         self.projeto = projeto
+        self.excluido = False
         self.indice = 0  # a estrutura escolhida (aba em cima do desenho)
         self.selecionado: int | None = None  # índice do módulo; -1 = bandeira
         self.resultado_projeto: ResultadoProjeto | None = None
@@ -512,9 +523,41 @@ class EditorProjeto:
 
     def ao_fechar(self) -> None:
         self.page.on_resize = self._antigo_ao_redimensionar
-        self.app.dados.salvar_projeto(self.projeto)
+        self.guardar()
         if self._no_computador():
             self.page.window.maximized = False
+
+    def guardar(self) -> None:
+        if not self.excluido:
+            self.app.dados.salvar_projeto(self.projeto)
+
+    @property
+    def o_que_e(self) -> str:
+        return nome_do_registro("projetos", self.projeto.para_dict())
+
+    def reler(self) -> bool:
+        """Pega o que mudou fora desta tela: o projeto, os preços ou os ajustes.
+
+        Devolve se o projeto ainda existe.
+        """
+        agora = self.app.dados.obter_projeto(self.projeto.id)
+        if agora is None:
+            self.excluido = True
+            return False
+        if agora != self.projeto:
+            aberta = self.e.id
+            ids = [estrutura.id for estrutura in agora.estruturas]
+            self.projeto = agora
+            self.indice = ids.index(aberta) if aberta in ids else 0
+            # Desfazer voltaria também o que a outra pessoa fez.
+            self.historico.clear()
+            self._antes_de_deslizar = None
+            self._atualizar_campos()
+        elif self._calculado_com == (self.app.tabela, self.app.regras):
+            return True  # nada mudou: não mexe no desenho
+        self._preencher_paleta()
+        self._mostrar()
+        return True
 
     def _no_computador(self) -> bool:
         return not self.page.web and self.page.platform.is_desktop()
@@ -741,7 +784,7 @@ class EditorProjeto:
         return {chave: self.nome_do_perfil(chave) for chave in dict.fromkeys(chaves)}
 
     def _ferragens(self) -> dict[str, str]:
-        """As ferragens que dá para colocar (o silicone PU sai da fixação escolhida)."""
+        """As ferragens que dá para colocar (o silicone sai da fixação escolhida)."""
         tabela = self.app.tabela
         chaves = [*PRIMEIRAS_FERRAGENS, *tabela.nomes_ferragens, *FERRAGENS, *tabela.ferragens]
         nomes = {chave: tabela.nome_ferragem(chave) for chave in dict.fromkeys(chaves)}
@@ -1042,7 +1085,7 @@ class EditorProjeto:
         setattr(self.projeto, atributo, valor)
         if atributo == "nome":
             self.titulo.value = valor or "Projeto"
-        self.app.dados.salvar_projeto(self.projeto)
+        self.guardar()
 
     def _atualizar_campos(self) -> None:
         """Depois de desfazer ou de trocar de estrutura: os campos mostram a estrutura."""
@@ -1087,13 +1130,17 @@ class EditorProjeto:
         del self.historico[:-60]
 
     def _depois_de_mudar(self) -> None:
+        self._mostrar()
+        self.guardar()
+
+    def _mostrar(self) -> None:
+        """Calcula e desenha de novo."""
         self.botao_desfazer.disabled = not self.historico
         self.linha_barra.visible = self.projeto.corte_aluminio == "barras"
         self._calcular()
         self._preencher_peca()
         self._preencher_estruturas()
         self.desenho.redesenhar()
-        self.app.dados.salvar_projeto(self.projeto)
 
     def _desfazer(self, e=None) -> None:
         if not self.historico:
@@ -1101,10 +1148,6 @@ class EditorProjeto:
         dados, indice = self.historico.pop()
         self.projeto = Projeto.de_dict(dados)
         self.indice = min(indice, len(self.projeto.estruturas) - 1)
-        if self.selecionado is not None and self.selecionado >= len(self.e.modulos):
-            self.selecionado = None
-        if self.selecionado == -1 and not self.e.bandeira:
-            self.selecionado = None
         self._atualizar_campos()
         self._depois_de_mudar()
 
@@ -1403,6 +1446,7 @@ class EditorProjeto:
     # ---- cálculo -------------------------------------------------------------------
     def _calcular(self) -> None:
         """Calcula todas as estruturas (e o plano de corte do projeto todo)."""
+        self._calculado_com = (self.app.tabela, self.app.regras)
         self.resultado_projeto = calcular_projeto(
             self.projeto,
             self.app.regras.ajustes_modelos,
@@ -1428,7 +1472,7 @@ class EditorProjeto:
         elif indice is not None and 0 <= indice < len(self.e.modulos):
             self.secao_peca.controls = self._campos_modulo(indice)
         else:
-            self.selecionado = None
+            self.selecionado = None  # nenhuma, ou uma que não existe mais
             self.secao_peca.controls = [
                 titulo_secao("Peça escolhida"),
                 texto_ajuda(
@@ -2258,7 +2302,7 @@ class EditorProjeto:
 
     # ---- painel: fixação -----------------------------------------------------------------
     def _preencher_fixacao(self) -> None:
-        """Parafuso, silicone PU ou nada: a escolha, com a conta dos três ao lado."""
+        """Parafuso, silicone ou nada: a escolha, com a conta dos três ao lado."""
         e, r = self.e, self.resultado
         comparacoes = {c.onde: c for c in r.com_e_sem_parafuso} if r else {}
         pressao = r.parametros.pressao_kgf_m2 if r else Parametros().pressao_kgf_m2
@@ -2402,7 +2446,7 @@ class EditorProjeto:
         if r.colagens:
             tubos = sum(i.quantidade for i in r.ferragens if i.ferragem == FERRAGEM_PU)
             controles += [
-                ft.Text("Silicone PU", weight=ft.FontWeight.W_600),
+                ft.Text("Silicone", weight=ft.FontWeight.W_600),
                 ft.Text(
                     f"{numero(r.metros_de_pu)} m de cordão · {tubos} tubo{'s' * (tubos != 1)}",
                     size=12,
@@ -2687,7 +2731,7 @@ class EditorProjeto:
             return
         orcamento = self.app.dados.salvar_orcamento(orcamento)
         self.projeto.orcamento = orcamento.numero
-        self.app.dados.salvar_projeto(self.projeto)
+        self.guardar()
         try:
             total = calcular_orcamento(orcamento, self.app.tabela, self.app.regras).total
             self.app.avisar(f"Orçamento nº {orcamento.numero} gerado: {formatar_reais(total)}.")

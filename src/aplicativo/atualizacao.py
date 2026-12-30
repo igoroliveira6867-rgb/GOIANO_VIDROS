@@ -18,10 +18,10 @@ Este módulo não usa o Flet; a parte da tela fica em ``aplicativo.tela_atualiza
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
-import ssl
 import subprocess
 import sys
 import tempfile
@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
+from aplicativo.rede import CONEXAO_SEGURA_FALHOU, certificado_recusado, contexto_seguro
 from aplicativo.versao import VERSAO
 
 REPOSITORIO = "igoroliveira6867-rgb/GOIANO_VIDROS"
@@ -51,6 +52,9 @@ SEM_VERSOES = "sem_versoes"
 OPCAO_ATUALIZAR = "/ATUALIZAR"
 
 Abridor = Callable[[str, str], AbstractContextManager[IO[bytes]]]
+
+# Sem internet, resposta cortada no meio ou que não é do GitHub (Wi-Fi com tela de login)
+FALHAS_DE_REDE = (OSError, http.client.HTTPException, ValueError)
 
 
 class ErroAtualizacao(Exception):
@@ -128,11 +132,6 @@ def interpretar(dados: dict | None, versao_atual: str = VERSAO) -> Busca:
     )
 
 
-def _contexto_ssl() -> ssl.SSLContext:
-    # No Windows usa os certificados do próprio Windows.
-    return ssl.create_default_context()
-
-
 def abrir_url(url: str, aceitar: str) -> AbstractContextManager[IO[bytes]]:
     """Abre um endereço do GitHub (segue os redirecionamentos do download)."""
     pedido = urllib.request.Request(
@@ -143,7 +142,7 @@ def abrir_url(url: str, aceitar: str) -> AbstractContextManager[IO[bytes]]:
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    return urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE, context=_contexto_ssl())
+    return urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE, context=contexto_seguro())
 
 
 def procurar(versao_atual: str = VERSAO, abrir: Abridor = abrir_url) -> Busca:
@@ -163,9 +162,11 @@ def procurar(versao_atual: str = VERSAO, abrir: Abridor = abrir_url) -> Busca:
         raise ErroAtualizacao(
             f"O GitHub respondeu com erro {erro.code}. Tente de novo mais tarde."
         ) from erro
-    except (urllib.error.URLError, OSError, ValueError) as erro:
+    except FALHAS_DE_REDE as erro:
         raise ErroAtualizacao(
-            "Não foi possível falar com o GitHub. Confira a internet e tente de novo."
+            CONEXAO_SEGURA_FALHOU
+            if certificado_recusado(erro)
+            else "Não foi possível falar com o GitHub. Confira a internet e tente de novo."
         ) from erro
     if not isinstance(dados, dict):
         raise ErroAtualizacao("O GitHub mandou uma resposta inesperada. Tente mais tarde.")
@@ -205,7 +206,7 @@ def baixar(
                     baixados += len(bloco)
                     if ao_progredir:
                         ao_progredir(baixados, total)
-    except (urllib.error.URLError, OSError, ValueError) as erro:
+    except FALHAS_DE_REDE as erro:
         parcial.unlink(missing_ok=True)
         raise ErroAtualizacao(
             "O download parou no meio. Confira a internet e tente de novo."

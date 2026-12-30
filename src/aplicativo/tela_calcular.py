@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import islice
 from typing import TYPE_CHECKING
 
 import flet as ft
@@ -15,16 +16,21 @@ if TYPE_CHECKING:
 
 class TelaCalcular:
     titulo = "Calcular"
+    mostra = ("precos", "regras")
 
     def __init__(self, app: AppGoiano) -> None:
         self.app = app
         self.form: FormularioItem | None = None
 
-    def construir(self) -> ft.Control:
+    def reler(self) -> None:
+        """Os preços podem ter mudado. O que a pessoa escolheu continua."""
         if self.form is None:
             self.form = FormularioItem(self.app)
         else:
-            self.form.atualizar_opcoes()  # preços podem ter mudado
+            self.form.atualizar_opcoes()
+
+    def construir(self) -> ft.Control:
+        self.reler()
         botoes = ft.Row(
             [
                 ft.FilledButton(
@@ -58,7 +64,8 @@ class TelaCalcular:
             self.app.avisar("Corrija as medidas antes de adicionar.", erro=True)
             return
         item = self.form.resultado.item
-        abertos = [o for o in self.app.dados.listar_orcamentos() if o.situacao == "Em aberto"][:6]
+        orcamentos = self.app.dados.procurar_orcamentos()
+        abertos = list(islice((o for o in orcamentos if o.situacao == "Em aberto"), 6))
         if not abertos:
             self._colocar_no_orcamento(Orcamento(), item)
             return
@@ -96,7 +103,9 @@ class TelaCalcular:
         self.app.abrir_dialogo(dialogo)
 
     def _colocar_no_orcamento(self, orcamento: Orcamento, item) -> None:
-        orcamento.itens.append(item)
+        # Pode ter chegado alguma mudança dele depois que a lista abriu.
+        orcamento = self.app.dados.orcamento_de_id(orcamento.id) or orcamento
+        orcamento.itens.append(item.copiar())
         self.app.dados.salvar_orcamento(orcamento)
         self.app.abrir_orcamento(orcamento)
         self.app.avisar(f"Item adicionado ao orçamento nº {orcamento.numero}.")

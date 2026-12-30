@@ -10,33 +10,18 @@ import pytest
 from aplicativo import atualizacao
 from aplicativo.app import AppGoiano
 from aplicativo.atualizacao import NOVA, Busca
+from aplicativo.estilo import POR_VEZ
 from aplicativo.tela_agenda import EditorServico, TelaAgenda
 from aplicativo.tela_modelos import EditorComposicao
-from aplicativo.tela_orcamentos import EditorOrcamento
+from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
 from aplicativo.tela_precos import TelaPrecos
 from aplicativo.tela_projetos import TelaProjetos
 from motor import CATALOGO, Cliente, ItemOrcamento, Orcamento
 from motor.agenda import Servico, servico_do_orcamento
 from motor.estrutura import Projeto
-from tests.conftest import dentro_de
+from tests.conftest import da_frente, dentro_de, orcamento_salvo, ultimo_aviso
 
 HOJE = date.today()
-
-
-def da_frente(app: AppGoiano):
-    return app._abertas[-1][1]
-
-
-def ultimo_aviso(app: AppGoiano) -> str:
-    avisos = [j for j in app.page.janelinhas if isinstance(j, ft.SnackBar)]
-    return avisos[-1].content.value
-
-
-def orcamento_salvo(app: AppGoiano, situacao: str = "Em aberto") -> Orcamento:
-    item = ItemOrcamento("janela_2f", {"largura": 1200, "altura": 1000}, ambiente="Cozinha")
-    return app.dados.salvar_orcamento(
-        Orcamento(cliente=Cliente("Maria", endereco="Rua 1"), itens=[item], situacao=situacao)
-    )
 
 
 def test_todas_as_abas_montam(app):
@@ -48,6 +33,36 @@ def test_todas_as_abas_montam(app):
     agenda.modo.selected = ["fases"]
     agenda.construir()
     assert agenda.filtro.options[0].text == "Em andamento (2)"
+
+
+@pytest.mark.parametrize("qual", [TelaOrcamentos, TelaProjetos])
+def test_lista_comprida_aparece_aos_poucos(app, qual):
+    """Com anos de trabalho, montar todos de uma vez travaria a tela."""
+    for n in range(POR_VEZ + 3):
+        if qual is TelaOrcamentos:
+            app.dados.salvar_orcamento(Orcamento(cliente=Cliente(f"Cliente {n}")))
+        else:
+            app.dados.salvar_projeto(Projeto(nome=f"Projeto {n}"))
+    tela = next(tela for tela in app.telas if isinstance(tela, qual))
+    app.mostrar_aba(app.telas.index(tela))
+
+    def quantos() -> int:
+        return len(list(dentro_de(tela.lista, ft.Card)))
+
+    def mais() -> list[ft.OutlinedButton]:
+        return list(dentro_de(tela.lista, ft.OutlinedButton))
+
+    assert quantos() == POR_VEZ
+    mais()[0].on_click(None)
+    assert quantos() == POR_VEZ + 3 and mais() == []
+    app.reler_tela()  # chegou alguma coisa, ou fechou um editor: não encolhe
+    assert quantos() == POR_VEZ + 3
+    tela.busca.value = f" {POR_VEZ + 2} "
+    tela.busca.on_change(None)
+    assert quantos() == (2 if qual is TelaOrcamentos else 1)  # o cliente e o número
+    tela.busca.value = ""
+    tela.busca.on_change(None)
+    assert quantos() == POR_VEZ
 
 
 def test_aviso_de_versao_nova_some_sozinho_e_o_icone_fica(app, monkeypatch):
@@ -81,7 +96,7 @@ def test_aprovar_marca_um_servico_so_e_concluir_volta_para_o_orcamento(app):
     sim.on_click(None)
     sim.on_click(None)  # toque duplo
     assert not pergunta.open
-    asyncio.run(pergunta.on_dismiss(None))  # a janelinha sumiu da tela
+    app.page.esperar()  # a janelinha sumiu da tela
     editor._marcar_na_agenda()  # o botão do cartão, tocado de novo antes de a tela mudar
     (servico,) = app.dados.listar_servicos()
     assert (servico.fase, servico.orcamento, servico.cliente.nome) == ("pedir_vidro", 1, "Maria")
@@ -104,7 +119,7 @@ def test_recusar_cancela_o_servico_se_a_pessoa_quiser(app):
     assert pergunta.title == "Cancelar também na agenda?"
     assert app.dados.listar_servicos()[0].fase == "pedir_vidro"
     pergunta.actions[-1].on_click(None)
-    asyncio.run(pergunta.on_dismiss(None))
+    app.page.esperar()
     assert app.dados.listar_servicos()[0].fase == "cancelado"
     assert app.dados.obter_orcamento(1).situacao == "Recusado"
 
@@ -271,7 +286,7 @@ def test_excluir_orcamento_e_projeto_apaga_um_so(app):
     pergunta = app.page.janelinhas[-1]
     pergunta.actions[-1].on_click(None)
     pergunta.actions[-1].on_click(None)
-    asyncio.run(pergunta.on_dismiss(None))  # a janelinha sumiu da tela
+    app.page.esperar()  # a janelinha sumiu da tela
     assert (app.dados.listar_orcamentos(), app._abertas) == ([], [])
     assert ultimo_aviso(app) == "Orçamento excluído."
 
@@ -310,4 +325,26 @@ def test_enter_duas_vezes_cria_uma_cor_sem_reclamar(app):
     campo.on_submit(None)
     campo.on_submit(None)
     assert precos.cores.count("Jateado") == 1
-    assert app.page.janelinhas == [janelinha] and not janelinha.open  # nenhum aviso de erro
+    assert app.page.janelinhas[-1] is janelinha and not janelinha.open  # nenhum aviso de erro
+
+
+def test_copiar_que_falha_vira_aviso(app):
+    """No Windows, outro programa pode travar o "copiar". O erro derrubava a tela inteira."""
+
+    class CopiarTravado:
+        falhas = 2
+
+        async def set(self, texto: str) -> None:
+            if self.falhas:
+                self.falhas -= 1
+                raise RuntimeError("Unable to open clipboard")
+            self.texto = texto
+
+    app.servico_copiar = CopiarTravado()
+    assert app.page.esperar(app.copiar("oi"))
+    assert app.servico_copiar.texto == "oi"
+    assert ultimo_aviso(app).startswith("Texto copiado")
+
+    app.servico_copiar.falhas = 99
+    assert not app.page.esperar(app.copiar("oi"))
+    assert ultimo_aviso(app) == "Não consegui copiar. Tente de novo."

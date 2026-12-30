@@ -6,6 +6,7 @@ on:
 
 jobs:
   testes:
+    name: Aplicativo, motor e site
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -18,3 +19,24 @@ jobs:
         run: pytest -q
       - name: Conferir o estilo do código
         run: ruff check .
+
+  pagina:
+    name: Página de acompanhamento
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pagina_acompanhamento
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: pagina_acompanhamento/package-lock.json
+      - name: Instalar dependências
+        run: npm ci
+      - name: Rodar os testes
+        run: npm test
+      # Monta o que iria para a internet, sem enviar nada
+      - name: Conferir se dá para publicar
+        run: npx wrangler deploy --dry-run

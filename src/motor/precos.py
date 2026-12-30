@@ -53,7 +53,7 @@ FERRAGENS: dict[str, str] = {
     "rodizio_lh": "Rodízio Light Holder",
     "guia_lh": "Guia superior Light Holder (holder)",
     "conector_bandeira": "Conector de vidro",
-    "silicone_pu": "Silicone PU (tubo)",
+    "silicone_pu": "Silicone (tubo)",
 }
 
 

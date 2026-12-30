@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from decimal import Decimal
 from typing import Any
 
@@ -19,6 +19,12 @@ FILTRO_DECIMAL = ft.InputFilter(
 )
 
 Handler = Callable[..., Any] | None
+
+POR_VEZ = 40  # cartões numa lista comprida; os outros aparecem em "Mostrar mais"
+SE_FOR_ENGANO = (
+    "Se for engano, dá para trazer de volta por 30 dias, neste mesmo aparelho, em Ajustes > "
+    "Cópias de segurança."
+)
 
 
 def numero_para_campo(valor: Decimal | int) -> str:
@@ -85,6 +91,19 @@ def campo_decimal(
     )
 
 
+def mostrar_o_que_mudou(
+    campos: Iterable[tuple[ft.TextField, Callable[[Any], str]]], antes: Any, agora: Any
+) -> None:
+    """Põe nos campos o que é diferente entre dois registros (``antes=None``: põe tudo).
+
+    Nos outros campos não mexe: pode ter alguém digitando neles.
+    """
+    for campo, texto in campos:
+        if antes is None or texto(antes) != texto(agora):
+            campo.value = texto(agora)
+            campo.error = None
+
+
 def titulo_secao(texto: str) -> ft.Text:
     return ft.Text(texto, size=16, weight=ft.FontWeight.BOLD)
 
@@ -126,6 +145,25 @@ def linha_valor(
         ],
         vertical_alignment=ft.CrossAxisAlignment.START,
     )
+
+
+def linha_de_aviso(texto: str) -> ft.Control:
+    """Uma linha pequena de atenção, para dentro de um cartão."""
+    return ft.Row(
+        [
+            ft.Icon(ft.Icons.WARNING_AMBER, size=16, color=ft.Colors.DEEP_ORANGE_900),
+            ft.Text(texto, size=12, color=ft.Colors.DEEP_ORANGE_900, expand=True),
+        ],
+        spacing=6,
+    )
+
+
+def botao_mostrar_mais(ao_tocar: Callable[[], None]) -> ft.Control:
+    """No fim de uma lista: com todos de uma vez, a tela ficaria cada ano mais lenta."""
+    botao = ft.OutlinedButton(
+        "Mostrar mais", icon=ft.Icons.EXPAND_MORE, on_click=lambda e: ao_tocar()
+    )
+    return ft.Row([botao], alignment=ft.MainAxisAlignment.CENTER)
 
 
 def aviso(texto: str, icone: ft.IconData = ft.Icons.INFO_OUTLINE) -> ft.Container:

@@ -139,10 +139,10 @@ def test_prancha_mostra_transpasse_silicone_e_ferragens():
         "FERRAGENS NO VIDRO",
         "60 mm da direita e 1000 mm de baixo",
         "COM E SEM PARAFUSO",
-        "* Silicone PU: 3,00 m de cordão",
+        "* Silicone: 3,00 m de cordão",
         "* Nada: beirada solta",
         "Mão amiga entre os vidros 2 e 3 da peça 1",
-        "Silicone PU (tubo)",
+        "Silicone (tubo)",
     ):
         assert esperado in texto, esperado
     assert "puxador a 60 mm" not in texto  # na lista de corte vai só a etiqueta (F1, F2)
