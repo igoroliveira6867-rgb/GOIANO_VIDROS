@@ -59,6 +59,7 @@ from aplicativo.estilo import (
     texto_ajuda,
     titulo_secao,
 )
+from aplicativo.sincronia import nome_do_registro
 from aplicativo.tela_orcamentos import situacao_colorida
 from motor import ErroDeCalculo, Orcamento, calcular_orcamento, formatar_reais, ler_numero
 from motor.agenda import Servico
@@ -268,7 +269,7 @@ class TelaProjetos:
         self.busca = ft.TextField(
             hint_text="Buscar por nome ou cliente",
             prefix_icon=ft.Icons.SEARCH,
-            on_change=lambda e: self._preencher(),
+            on_change=lambda e: self.reler(),
             dense=True,
         )
         self.lista = ft.Column(spacing=8)
@@ -282,7 +283,7 @@ class TelaProjetos:
         )
 
     def construir(self) -> ft.Control:
-        self._preencher()
+        self.reler()
         return ft.ListView(
             [
                 texto_ajuda(
@@ -305,7 +306,7 @@ class TelaProjetos:
         self.app.dados.salvar_projeto(projeto)
         self.app.abrir_projeto(projeto)
 
-    def _preencher(self) -> None:
+    def reler(self) -> None:
         termo = (self.busca.value or "").strip().lower()
         projetos = self.app.dados.listar_projetos()
         if termo:
@@ -386,13 +387,13 @@ class TelaProjetos:
 
     def _duplicar(self, projeto: Projeto) -> None:
         self.app.dados.salvar_projeto(projeto.copiar())
-        self._preencher()
+        self.reler()
         self.app.avisar("Projeto duplicado.")
 
     def _confirmar_exclusao(self, projeto: Projeto) -> None:
         def excluir(e) -> None:
             self.app.dados.excluir_projeto(projeto.id)
-            self._preencher()
+            self.reler()
             self.app.avisar("Projeto excluído.")
             self.app.fechar_dialogo(dialogo)
 
@@ -421,6 +422,7 @@ class EditorProjeto:
         self.app = app
         self.page = app.page
         self.projeto = projeto
+        self.excluido = False
         self.indice = 0  # a estrutura escolhida (aba em cima do desenho)
         self.selecionado: int | None = None  # índice do módulo; -1 = bandeira
         self.resultado_projeto: ResultadoProjeto | None = None
@@ -512,9 +514,42 @@ class EditorProjeto:
 
     def ao_fechar(self) -> None:
         self.page.on_resize = self._antigo_ao_redimensionar
-        self.app.dados.salvar_projeto(self.projeto)
+        self.guardar()
         if self._no_computador():
             self.page.window.maximized = False
+
+    def guardar(self) -> None:
+        if not self.excluido:
+            self.app.dados.salvar_projeto(self.projeto)
+
+    @property
+    def o_que_e(self) -> str:
+        return nome_do_registro("projetos", self.projeto.para_dict())
+
+    def reler(self) -> bool:
+        """Pega o que mudou fora desta tela: o projeto, os preços ou os ajustes.
+
+        Devolve se o projeto ainda existe.
+        """
+        agora = self.app.dados.obter_projeto(self.projeto.id)
+        if agora is None:
+            self.excluido = True
+            return False
+        if agora != self.projeto:
+            aberta = self.e.id
+            ids = [estrutura.id for estrutura in agora.estruturas]
+            self.projeto = agora
+            self.indice = ids.index(aberta) if aberta in ids else 0
+            # Desfazer voltaria também o que a outra pessoa fez.
+            self.historico.clear()
+            self._antes_de_deslizar = None
+            self._conferir_escolhida()
+            self._atualizar_campos()
+        elif self._calculado_com == (self.app.tabela, self.app.regras):
+            return True  # nada mudou: não mexe no desenho
+        self._preencher_paleta()
+        self._mostrar()
+        return True
 
     def _no_computador(self) -> bool:
         return not self.page.web and self.page.platform.is_desktop()
@@ -1042,7 +1077,7 @@ class EditorProjeto:
         setattr(self.projeto, atributo, valor)
         if atributo == "nome":
             self.titulo.value = valor or "Projeto"
-        self.app.dados.salvar_projeto(self.projeto)
+        self.guardar()
 
     def _atualizar_campos(self) -> None:
         """Depois de desfazer ou de trocar de estrutura: os campos mostram a estrutura."""
@@ -1087,13 +1122,17 @@ class EditorProjeto:
         del self.historico[:-60]
 
     def _depois_de_mudar(self) -> None:
+        self._mostrar()
+        self.guardar()
+
+    def _mostrar(self) -> None:
+        """Calcula e desenha de novo."""
         self.botao_desfazer.disabled = not self.historico
         self.linha_barra.visible = self.projeto.corte_aluminio == "barras"
         self._calcular()
         self._preencher_peca()
         self._preencher_estruturas()
         self.desenho.redesenhar()
-        self.app.dados.salvar_projeto(self.projeto)
 
     def _desfazer(self, e=None) -> None:
         if not self.historico:
@@ -1101,12 +1140,16 @@ class EditorProjeto:
         dados, indice = self.historico.pop()
         self.projeto = Projeto.de_dict(dados)
         self.indice = min(indice, len(self.projeto.estruturas) - 1)
+        self._conferir_escolhida()
+        self._atualizar_campos()
+        self._depois_de_mudar()
+
+    def _conferir_escolhida(self) -> None:
+        """A peça escolhida pode não existir mais."""
         if self.selecionado is not None and self.selecionado >= len(self.e.modulos):
             self.selecionado = None
         if self.selecionado == -1 and not self.e.bandeira:
             self.selecionado = None
-        self._atualizar_campos()
-        self._depois_de_mudar()
 
     # estruturas do projeto
     def _preencher_estruturas(self) -> None:
@@ -1403,6 +1446,7 @@ class EditorProjeto:
     # ---- cálculo -------------------------------------------------------------------
     def _calcular(self) -> None:
         """Calcula todas as estruturas (e o plano de corte do projeto todo)."""
+        self._calculado_com = (self.app.tabela, self.app.regras)
         self.resultado_projeto = calcular_projeto(
             self.projeto,
             self.app.regras.ajustes_modelos,
@@ -2687,7 +2731,7 @@ class EditorProjeto:
             return
         orcamento = self.app.dados.salvar_orcamento(orcamento)
         self.projeto.orcamento = orcamento.numero
-        self.app.dados.salvar_projeto(self.projeto)
+        self.guardar()
         try:
             total = calcular_orcamento(orcamento, self.app.tabela, self.app.regras).total
             self.app.avisar(f"Orçamento nº {orcamento.numero} gerado: {formatar_reais(total)}.")

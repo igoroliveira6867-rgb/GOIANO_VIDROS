@@ -407,7 +407,7 @@ def test_sem_internet_a_mudanca_vai_quando_ela_voltar(ligado, pagina, monkeypatc
     ligado.mostrar_aba(3)
     tela = ligado.tela_da_frente
     tela.modo.selected = ["fases"]
-    tela.atualizar()
+    tela.reler()
 
     avisou = []
     original = pagina.pedir

@@ -20,11 +20,15 @@ class TelaCalcular:
         self.app = app
         self.form: FormularioItem | None = None
 
-    def construir(self) -> ft.Control:
+    def reler(self) -> None:
+        """Os preços podem ter mudado. O que a pessoa escolheu continua."""
         if self.form is None:
             self.form = FormularioItem(self.app)
         else:
-            self.form.atualizar_opcoes()  # preços podem ter mudado
+            self.form.atualizar_opcoes()
+
+    def construir(self) -> ft.Control:
+        self.reler()
         botoes = ft.Row(
             [
                 ft.FilledButton(
@@ -96,6 +100,8 @@ class TelaCalcular:
         self.app.abrir_dialogo(dialogo)
 
     def _colocar_no_orcamento(self, orcamento: Orcamento, item) -> None:
+        # Pode ter chegado alguma mudança dele depois que a lista abriu.
+        orcamento = self.app.dados.orcamento_de_id(orcamento.id) or orcamento
         orcamento.itens.append(item.copiar())
         self.app.dados.salvar_orcamento(orcamento)
         self.app.abrir_orcamento(orcamento)

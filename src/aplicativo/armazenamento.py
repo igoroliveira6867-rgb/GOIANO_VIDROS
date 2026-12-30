@@ -215,6 +215,10 @@ class Armazenamento:
         """O orçamento desse número, ou ``None`` se não existe (foi excluído)."""
         return next((o for o in self.listar_orcamentos() if o.numero == numero), None)
 
+    def orcamento_de_id(self, id_orcamento: str) -> Orcamento | None:
+        """O mesmo orçamento, até quando o número dele mudou ao juntar com outro aparelho."""
+        return next((o for o in self.listar_orcamentos() if o.id == id_orcamento), None)
+
     def _salvar_orcamentos(self, orcamentos: list[Orcamento]) -> None:
         ordenados = sorted(orcamentos, key=lambda o: o.numero)
         self._salvar("orcamentos", [o.para_dict() for o in ordenados])

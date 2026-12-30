@@ -53,8 +53,16 @@ class TelaPrecos:
         return [ft.IconButton(ft.Icons.SAVE, tooltip="Salvar preços", on_click=self.salvar)]
 
     # ---- montagem -------------------------------------------------------------
+    def reler(self) -> None:
+        """Chegaram preços de outro aparelho: mostra, se a pessoa não estiver mexendo nos daqui.
+
+        Se estiver, as mudanças dos dois se juntam ao salvar.
+        """
+        if self.app.tabela != self.mostrada and self._ler() == self.como_abriu:
+            self.app.mostrar_aba(self.app.aba_atual)
+
     def construir(self) -> ft.Control:
-        t = self.app.tabela
+        t = self.mostrada = self.app.tabela
         self.cores = t.cores()
         self.espessuras = t.espessuras()
         self.valores_vidro = {
@@ -99,6 +107,7 @@ class TelaPrecos:
             prefixo="R$ ",
             ajuda="Vale quando a área for pequena.",
         )
+        self.como_abriu = self._ler()
 
         conteudo: list[ft.Control] = []
         if self.app.dados.precos_sao_de_exemplo():
@@ -390,7 +399,8 @@ class TelaPrecos:
         self.app.avisar(f"{cor} removida. Toque em Salvar para confirmar.")
 
     # ---- salvar -----------------------------------------------------------------
-    def salvar(self, e=None) -> None:
+    def _ler(self) -> TabelaPrecos | None:
+        """A tabela do jeito que está na tela. ``None``: há valores errados (em vermelho)."""
         erros = 0
 
         def ler(campo: ft.TextField, obrigatorio: bool = False) -> Decimal | None:
@@ -419,28 +429,32 @@ class TelaPrecos:
         mao_minima = ler(self.mao_minima) or Decimal(0)
 
         if erros:
+            return None
+        return TabelaPrecos(
+            vidros=vidros,
+            aluminio=aluminio,
+            ferragens=ferragens,
+            mao_de_obra_m2=mao_m2,
+            mao_de_obra_minima=mao_minima,
+            margem_pct=margem,
+            nomes_perfis={
+                chave: self.nomes_perfis[chave] for chave in self.perfis if chave not in PERFIS
+            },
+            nomes_ferragens={
+                chave: self.nomes_ferragens[chave]
+                for chave in self.ferragens
+                if chave not in FERRAGENS
+            },
+        )
+
+    def salvar(self, e=None) -> None:
+        tabela = self._ler()
+        if tabela is None:
             self.app.avisar("Há valores inválidos (marcados em vermelho).", erro=True)
             return
-        if not vidros:
+        if not tabela.vidros:
             self.app.avisar("Cadastre o preço de pelo menos um vidro.", erro=True)
             return
-        self.app.atualizar_tabela(
-            TabelaPrecos(
-                vidros=vidros,
-                aluminio=aluminio,
-                ferragens=ferragens,
-                mao_de_obra_m2=mao_m2,
-                mao_de_obra_minima=mao_minima,
-                margem_pct=margem,
-                nomes_perfis={
-                    chave: self.nomes_perfis[chave] for chave in self.perfis if chave not in PERFIS
-                },
-                nomes_ferragens={
-                    chave: self.nomes_ferragens[chave]
-                    for chave in self.ferragens
-                    if chave not in FERRAGENS
-                },
-            )
-        )
+        self.app.atualizar_tabela(tabela, antes=self.como_abriu)
         self.app.avisar("Preços salvos.")
         self.app.mostrar_aba(self.app.aba_atual)  # tira o aviso de "preços de exemplo"

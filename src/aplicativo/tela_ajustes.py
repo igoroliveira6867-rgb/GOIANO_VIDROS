@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -49,8 +50,24 @@ class TelaAjustes:
     def acoes(self) -> list[ft.Control]:
         return [ft.IconButton(ft.Icons.SAVE, tooltip="Salvar ajustes", on_click=self.salvar)]
 
+    def _o_que_vale(self) -> tuple[Regras, Empresa]:
+        """Os ajustes salvos, sem o alumínio e as ferragens dos modelos (são de outra tela)."""
+        return replace(self.app.regras, composicoes={}), self.app.empresa
+
+    def reler(self) -> None:
+        """Pega o que mudou fora desta tela: num modelo, ou em outro aparelho.
+
+        Se a pessoa estiver mexendo nos campos, as mudanças dos dois se juntam ao salvar.
+        """
+        for chave, resumo in self.resumos.items():
+            resumo.value = resumo_composicao(self.app.regras.composicao_do_modelo(chave), self.app)
+        self.pagina_do_cliente.atualizar()
+        if self._o_que_vale() != self.mostrados and self._ler() == self.como_abriu:
+            self.app.mostrar_aba(self.app.aba_atual)
+
     def construir(self) -> ft.Control:
         empresa, regras = self.app.empresa, self.app.regras
+        self.mostrados = self._o_que_vale()
 
         def texto(rotulo: str, valor: str, **kwargs) -> ft.TextField:
             return ft.TextField(label=rotulo, value=valor, dense=True, **kwargs)
@@ -133,6 +150,7 @@ class TelaAjustes:
                 )
             )
 
+        self.como_abriu = self._ler()
         self.pagina_do_cliente = CartaoDaPagina(self.app)
         conteudo: list[ft.Control] = [
             self.app.atualizador.cartao(),
@@ -175,11 +193,8 @@ class TelaAjustes:
         self.pagina_do_cliente.atualizar()
 
     def _editar_composicao(self, modelo) -> None:
-        def ao_salvar() -> None:
-            composicao = self.app.regras.composicao_do_modelo(modelo.chave)
-            self.resumos[modelo.chave].value = resumo_composicao(composicao, self.app)
-
-        self.app.abrir_view(EditorComposicao(self.app, modelo, ao_salvar).view())
+        editor = EditorComposicao(self.app, modelo)
+        self.app.abrir_view(editor.view(), editor=editor)
 
     def _restaurar_padroes(self, e=None) -> None:
         for (chave_modelo, chave_parametro), campo in self.campos_modelos.items():
@@ -190,7 +205,8 @@ class TelaAjustes:
             campo.error = None
         self.app.avisar("Medidas voltaram ao padrão. Toque em Salvar para confirmar.")
 
-    def salvar(self, e=None) -> None:
+    def _ler(self) -> tuple[Regras, Empresa] | None:
+        """Os ajustes do jeito que estão na tela. ``None``: há valores errados (em vermelho)."""
         arredondamento = _ler_inteiro(self.arredondamento)
         area_minima = _ler_decimal(self.area_minima)
         desconto_avista = _ler_decimal(self.desconto_avista)
@@ -211,13 +227,7 @@ class TelaAjustes:
 
         valores = (arredondamento, area_minima, desconto_avista, parcelas, validade)
         if erros or any(valor is None for valor in valores):
-            self.app.avisar("Há valores inválidos (marcados em vermelho).", erro=True)
-            return
-        if desconto_avista > 100:
-            self.desconto_avista.error = "Máximo 100%"
-            self.app.avisar("O desconto à vista não pode passar de 100%.", erro=True)
-            return
-
+            return None
         empresa = Empresa(
             **{chave: (campo.value or "").strip() for chave, campo in self.campos_empresa.items()}
         )
@@ -230,7 +240,19 @@ class TelaAjustes:
             parcelas_sem_juros=parcelas,
             validade_dias=validade,
             ajustes_modelos=ajustes,
-            composicoes=self.app.regras.composicoes,  # editadas em "Alumínio e ferragens"
         )
-        self.app.atualizar_ajustes(regras, empresa)
+        return regras, empresa
+
+    def salvar(self, e=None) -> None:
+        lidos = self._ler()
+        if lidos is None:
+            self.app.avisar("Há valores inválidos (marcados em vermelho).", erro=True)
+            return
+        if lidos[0].desconto_avista_pct > 100:
+            self.desconto_avista.error = "Máximo 100%"
+            self.app.avisar("O desconto à vista não pode passar de 100%.", erro=True)
+            return
+        self.app.atualizar_ajustes(*lidos, antes=self.como_abriu)
+        self.como_abriu = self.mostrados = lidos
+        self.reler()  # pode ter juntado com o que chegou de outro aparelho
         self.app.avisar("Ajustes salvos.")
