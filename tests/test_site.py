@@ -81,6 +81,70 @@ def test_escolha_de_cores_comeca_marcada(site):
     assert re.findall(r'value="(\w+)" data-tom="[^"]+" checked', html) == ["Verde", "Preto"]
 
 
+def cores(html: str, campo: str) -> dict[str, tuple[str, str]]:
+    """Cada cor de uma lista: como está o botão dela e o que se lê embaixo do desenho."""
+    achadas = re.findall(
+        rf'<input type="radio" name="{campo}" value="([^"]+)" data-tom="[^"]+"([^>]*)>'
+        r"\s*<svg.*?</svg>(.*?)</label>",
+        html,
+        re.S,
+    )
+    return {
+        nome: (estado.strip(), " ".join(re.sub("<[^>]+>", " ", texto).split()))
+        for nome, estado, texto in achadas
+    }
+
+
+def test_cor_esgotada_aparece_mas_nao_da_para_escolher(tmp_path):
+    acabou = replace(
+        COMPLETO,
+        cores_do_vidro={"Incolor": "#dff3ee2e", "Verde": "#2f8f6466", "Fumê": "#15191c99"},
+        vidros_esgotados=["Verde"],
+        aluminios_esgotados=["Preto"],  # a que costuma vir marcada
+    )
+    html = ler(gerar.gerar(tmp_path / "publico", acabou))
+    assert cores(html, "vidro") == {
+        "Incolor": ("", "Incolor"),
+        "Verde": ("disabled", "Verde Esgotado"),
+        "Fumê": ("checked", "Fumê"),
+    }
+    assert cores(html, "aluminio") == {
+        "Branco": ("checked", "Branco"),
+        "Preto": ("disabled", "Preto Esgotado"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("campo", "nomes", "aviso"),
+    [
+        ("vidros_esgotados", ["verde"], "verde"),  # tem que ser igual ao da lista
+        ("aluminios_esgotados", ["Bronze"], "Bronze"),
+        ("aluminios_esgotados", ["Branco", "Preto"], "pelo menos uma"),
+    ],
+)
+def test_cor_esgotada_errada_nao_passa(tmp_path, campo, nomes, aviso):
+    with pytest.raises(FaltaDado, match=aviso):
+        gerar.gerar(tmp_path / "publico", replace(COMPLETO, **{campo: nomes}))
+
+
+def test_sem_endereco_o_site_so_diz_a_cidade(tmp_path):
+    """É como a empresa quer: a localização fica só no Google."""
+    sem_endereco = replace(COMPLETO, endereco="", cep="")
+    for nome, previa in {"publico": False, "previa": True}.items():
+        html = ler(gerar.gerar(tmp_path / nome, sem_endereco, previa=previa))
+        assert "<dt>Cidade</dt><dd>Cuiabá - MT</dd>" in html
+        assert "Endereço" not in html and "google.com/maps" not in html
+        assert "<mark title" not in html  # não falta nada: nem na prévia aparece um exemplo
+    empresa = dados_para_o_google(ler(tmp_path / "publico"))
+    assert "hasMap" not in empresa
+    assert empresa["address"].keys() == {
+        "@type",
+        "addressLocality",
+        "addressRegion",
+        "addressCountry",
+    }
+
+
 def test_o_que_esta_vazio_nao_aparece(tmp_path):
     so_o_minimo = Dados(whatsapp="65999990000", cidade="Cuiabá - MT")
     html = ler(gerar.gerar(tmp_path / "publico", so_o_minimo))
@@ -120,9 +184,14 @@ def test_site_de_verdade_nao_tem_sobra_da_previa(site):
     assert "noindex" not in ler(site)
 
 
+def dados_para_o_google(html: str) -> dict:
+    return json.loads(
+        re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)[1]
+    )
+
+
 def test_dados_para_o_google(site):
-    bloco = re.search(r'<script type="application/ld\+json">(.*?)</script>', ler(site), re.S)
-    empresa = json.loads(bloco[1])
+    empresa = dados_para_o_google(ler(site))
     assert empresa["name"] == "Goiano Vidros"
     assert empresa["telephone"] == "+556533334444"
     assert empresa["address"] == {

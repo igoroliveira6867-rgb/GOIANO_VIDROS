@@ -182,6 +182,8 @@ mark { background: #ffd84d; color: var(--tinta); padding: 0 0.3em; }
 .escolha svg { width: 100%; margin-bottom: 0.4rem; outline: 1px solid rgb(18 21 23 / 0.35); }
 .escolha input:checked + svg { outline: 3px solid var(--vermelho); outline-offset: 3px; }
 .escolha label:has(:checked) { font-weight: 600; }
+.escolha label:has(:disabled) { color: var(--cinza); cursor: not-allowed; }
+.escolha small { display: block; font-size: 0.75rem; font-weight: 600; line-height: 1.2; color: var(--tinta); }
 .escolha input:focus-visible + svg { outline: 3px solid var(--tinta); outline-offset: 3px; }
 .cores .botao { margin-top: 1.8rem; }
 .cores__cena { position: relative; margin-inline: var(--lado); }

@@ -6,9 +6,22 @@ São páginas prontas: um programa em Python monta tudo de uma vez, e o que vai 
 
 ## Mudar os dados da empresa
 
-Tudo o que muda fica em [`site_clientes/empresa.toml`](../site_clientes/empresa.toml): WhatsApp, endereço, horário, Instagram, cores e fotos. O que ficar vazio não aparece no site. Só o WhatsApp e a cidade são obrigatórios.
+Tudo o que muda fica em [`site_clientes/empresa.toml`](../site_clientes/empresa.toml): WhatsApp, horário, Instagram, cores e fotos. O que ficar vazio não aparece no site. Só o WhatsApp e a cidade são obrigatórios.
+
+O **endereço** está vazio de propósito: a empresa pediu para a localização ficar só no Google. O site mostra a cidade, sem link para o mapa.
 
 Os **produtos** vêm do catálogo do aplicativo (`src/motor/modelos.py`): um modelo novo lá aparece no site sozinho. O desenho dele se faz em `site_clientes/desenhos.py`.
+
+## Marcar uma cor como esgotada
+
+Quando uma cor acabar, escreva o nome dela no `empresa.toml`, igual ao da lista de cores:
+
+```toml
+vidros_esgotados = ["Verde"]
+aluminios_esgotados = ["Bronze"]
+```
+
+Ela continua no site, riscada e com a palavra **Esgotado**, e ninguém consegue escolher. Para mais de uma, separe com vírgula: `["Verde", "Bronze"]`. Quando chegar de novo, tire o nome; se não sobrar nenhum, deixe `[]`. Depois é só publicar de novo.
 
 ## Pôr uma foto
 

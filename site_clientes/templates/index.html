@@ -17,15 +17,16 @@
 <a class="{{ classe }}" href="#orcamento" data-produto="{{ foto.produto }}" data-recado="Quero um parecido com a foto do site: {{ foto.legenda }}.">Quero um parecido</a>
 {% endmacro %}
 
-{% macro escolha(titulo, campo, cores, marcada) %}
+{% macro escolha(titulo, campo, cores) %}
 <fieldset class="escolha">
   <legend>{{ titulo }}</legend>
   <div class="escolha__cores">
-  {% for nome, tom in cores.items() %}
+  {% for cor in cores %}
   <label>
-    <input type="radio" name="{{ campo }}" value="{{ nome }}" data-tom="{{ tom }}"{% if nome == marcada or (loop.first and marcada not in cores) %} checked{% endif %}>
-    <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#fff" d="M0 0h48v48H0z"/>{% if campo == "vidro" %}<path fill="#8fc4dc" d="M0 0h48v26H0z"/><path fill="#7fa24c" d="M0 26h48v22H0z"/>{% endif %}<path fill="{{ tom }}" d="M0 0h48v48H0z"/><path fill="#fff" fill-opacity=".28" d="M0 36 36 0h12L0 48z"/></svg>
-    {{ nome }}
+    <input type="radio" name="{{ campo }}" value="{{ cor.nome }}" data-tom="{{ cor.tom }}"{% if cor.esgotada %} disabled{% elif cor.marcada %} checked{% endif %}>
+    <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#fff" d="M0 0h48v48H0z"/>{% if campo == "vidro" %}<path fill="#8fc4dc" d="M0 0h48v26H0z"/><path fill="#7fa24c" d="M0 26h48v22H0z"/>{% endif %}<path fill="{{ cor.tom }}" d="M0 0h48v48H0z"/><path fill="#fff" fill-opacity=".28" d="M0 36 36 0h12L0 48z"/>{% if cor.esgotada %}<path fill="#fff" fill-opacity=".55" d="M0 0h48v48H0z"/><path stroke="#121517" stroke-width="2" d="M0 48 48 0"/>{% endif %}</svg>
+    {{ cor.nome }}{% if cor.esgotada %} <small>Esgotado</small>{% endif %}
+
   </label>
   {% endfor %}
   </div>
@@ -59,7 +60,7 @@
   {% if fotos %}<a href="#servicos">Serviços</a>{% endif %}
 
   <a href="#produtos">Produtos</a>
-  {% if dados.cores_do_vidro and dados.cores_do_aluminio %}<a href="#cores">Cores</a>{% endif %}
+  {% if vidros and aluminios %}<a href="#cores">Cores</a>{% endif %}
 
   <a href="#como-funciona">Como funciona</a>
   <a href="#contato">Contato</a>
@@ -142,7 +143,7 @@
   </ul>
 </section>
 
-{% if dados.cores_do_vidro and dados.cores_do_aluminio %}
+{% if vidros and aluminios %}
 <section class="cores" id="cores">
   <div class="cores__titulo">
     <h2>Veja como fica</h2>
@@ -150,8 +151,8 @@
   </div>
   <div class="cores__cena">{% include "porta.svg" %}</div>
   <form class="cores__escolhas" id="escolhas">
-    {{ escolha("Vidro", "vidro", dados.cores_do_vidro, "Fumê") }}
-    {{ escolha("Alumínio", "aluminio", dados.cores_do_aluminio, "Preto") }}
+    {{ escolha("Vidro", "vidro", vidros) }}
+    {{ escolha("Alumínio", "aluminio", aluminios) }}
     <a class="botao" href="#orcamento" id="pedir-cores">Pedir com estas cores</a>
   </form>
 </section>
@@ -274,8 +275,10 @@
       {% if instagram %}
       <div><dt>Instagram</dt><dd><a href="{{ instagram }}" target="_blank" rel="noopener">{{ mostrar(dados.instagram, "instagram") }}</a></dd></div>
       {% endif %}
-      <div><dt>{{ "Endereço" if dados.endereco else "Cidade" }}</dt><dd><a href="{{ mapa }}" target="_blank" rel="noopener">
-        {%- if dados.endereco %}{{ mostrar(dados.endereco, "endereco") }}<br>{% endif %}{{ mostrar(dados.cidade, "cidade") }}{% if dados.cep %}, {{ dados.cep }}{% endif %}</a></dd></div>
+      <div><dt>{{ "Endereço" if dados.endereco else "Cidade" }}</dt><dd>
+        {%- if mapa %}<a href="{{ mapa }}" target="_blank" rel="noopener">{% endif %}
+        {%- if dados.endereco %}{{ dados.endereco }}<br>{% endif %}{{ mostrar(dados.cidade, "cidade") }}{% if dados.cep %}, {{ dados.cep }}{% endif %}
+        {%- if mapa %}</a>{% endif %}</dd></div>
       {% if dados.horario %}
       <div><dt>Horário</dt><dd>{% for linha in dados.horario %}{{ mostrar(linha, "horario") }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div>
       {% endif %}

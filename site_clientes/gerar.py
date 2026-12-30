@@ -29,6 +29,7 @@ PUBLICO = PASTA / "publico"
 PREVIA = PASTA / "previa"
 
 OUTRO_PRODUTO = "Outro projeto"
+BUSCA_NO_MAPA = "https://www.google.com/maps/search/?api=1&query="
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,8 @@ class Dados:
     loja: dict[str, str] = field(default_factory=dict)
     cores_do_vidro: dict[str, str] = field(default_factory=dict)
     cores_do_aluminio: dict[str, str] = field(default_factory=dict)
+    vidros_esgotados: list[str] = field(default_factory=list)
+    aluminios_esgotados: list[str] = field(default_factory=list)
     fotos: list[dict[str, str]] = field(default_factory=list)
     nome: str = "Goiano Vidros"
     site: str = "https://www.goianovidros.com.br"
@@ -58,7 +61,6 @@ class Dados:
 EXEMPLO = Dados(
     whatsapp="(65) 90000-0000",
     cidade="Sua cidade - MT",
-    endereco="Rua de exemplo, 100",
     horario=["Segunda a sexta: 8h às 18h"],
     instagram="@seuinstagram",
 )
@@ -115,6 +117,22 @@ def _fotos_dos_servicos(dados: Dados) -> list[dict]:
     return [_com_versoes(foto) for foto in dados.fotos]
 
 
+def _cores(cores: dict[str, str], esgotadas: list[str], preferida: str) -> list[dict]:
+    """As cores na ordem do arquivo. Vem marcada a preferida ou, se acabou, a primeira que tem."""
+    if estranhas := [nome for nome in esgotadas if nome not in cores]:
+        raise FaltaDado(f"{estranhas[0]} está como esgotado, mas não é uma das cores da lista.")
+    livres = [nome for nome in cores if nome not in esgotadas]
+    if cores and not livres:
+        raise FaltaDado(
+            f"Todas as cores estão esgotadas ({', '.join(cores)}): deixe pelo menos uma."
+        )
+    marcada = preferida if preferida in livres else next(iter(livres), "")
+    return [
+        {"nome": nome, "tom": tom, "esgotada": nome not in livres, "marcada": nome == marcada}
+        for nome, tom in cores.items()
+    ]
+
+
 def _para_o_google(dados: Dados) -> dict:
     """Os dados da empresa no formato que os buscadores leem (schema.org)."""
     cidade, _, estado = dados.cidade.partition(" - ")
@@ -158,7 +176,7 @@ def _contexto(dados: Dados, previa: bool) -> dict:
     numero = numero_whatsapp(dados.whatsapp)
     telefone = numero_whatsapp(dados.telefone)
     completos = replace(dados, **exemplos)
-    lugar = ", ".join(parte for parte in (completos.endereco, completos.cidade) if parte)
+    lugar = f"{dados.endereco}, {completos.cidade}"
 
     def mostrar(texto: str, campo: str) -> str:
         """O texto como está ou, na prévia, marcado como exemplo."""
@@ -174,12 +192,14 @@ def _contexto(dados: Dados, previa: bool) -> dict:
         "numero": numero,
         "whatsapp": link_whatsapp(numero, "Olá! Vim pelo site."),
         "telefone_link": f"tel:+{telefone}" if telefone else "",
-        "mapa": dados.mapa or f"https://www.google.com/maps/search/?api=1&query={quote(lugar)}",
+        "mapa": dados.mapa or (dados.endereco and f"{BUSCA_NO_MAPA}{quote(lugar)}"),
         "instagram": _link_do_instagram(completos),
         "para_o_google": None if previa else _para_o_google(dados),
         "capa": dados.capa and _com_versoes(dados.capa),
         "loja": dados.loja and _com_versoes(dados.loja),
         "fotos": _fotos_dos_servicos(dados),
+        "vidros": _cores(dados.cores_do_vidro, dados.vidros_esgotados, "Fumê"),
+        "aluminios": _cores(dados.cores_do_aluminio, dados.aluminios_esgotados, "Preto"),
         "grupos": [(categoria, modelos_da_categoria(categoria)) for categoria in categorias()],
         "outro_produto": OUTRO_PRODUTO,
         "desenho": lambda chave: Markup(desenhos.desenho_do_produto(chave)),

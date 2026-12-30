@@ -7,13 +7,18 @@ cidade = "Cuiabá - MT"
 
 # Daqui para baixo, o que ficar vazio não aparece no site.
 telefone = ""  # só se for um número diferente do WhatsApp
-endereco = "Rua Onze, 7, Loteamento Belita Costa Marques"
-cep = "78091-321"
-mapa = "https://maps.google.com/?cid=6763597161990330032"  # a empresa no Google Maps
+endereco = ""  # vazio de propósito, com o CEP e o mapa: a localização fica só no Google
+cep = ""
+mapa = ""      # link da empresa no Google Maps
 atende = ""    # ex.: "Cuiabá, Várzea Grande e região"
 horario = ["Segunda a sexta: 8h às 18h"]  # uma linha para cada, ex.: "Sábado: 8h às 12h"
 instagram = "@goianovidros"
 marca_do_vidro = "Blindex"
+
+# Acabou uma cor? Escreva o nome dela aqui, igual ao da lista de baixo: ela continua no site,
+# riscada e com "Esgotado", e ninguém consegue escolher. Quando chegar de novo, tire o nome.
+vidros_esgotados = ["Verde"]
+aluminios_esgotados = ["Bronze"]
 
 # Nome da cor e o tom dela na porta de exemplo, com a força do escurecido nos dois últimos
 # algarismos (00 é transparente, ff tapa tudo). Para tirar uma cor do site, apague a linha.

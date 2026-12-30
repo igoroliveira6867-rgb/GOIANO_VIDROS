@@ -65,7 +65,9 @@ function ligarFormulario(formulario, balao) {
       mostrar();
     });
   }
-  mostrar(); // o navegador pode ter guardado o que já estava escrito
+  mostrar();
+  // Quem volta para a página: é só aqui que o navegador devolve o que estava escrito e marcado.
+  addEventListener("pageshow", mostrar);
   return (campo, texto) => {
     preencher(campo, texto);
     mostrar();
@@ -74,10 +76,15 @@ function ligarFormulario(formulario, balao) {
 
 /** A porta do desenho muda na hora, e o botão leva a escolha para o pedido. */
 function ligarCores(escolhas, cena, botao, preencher) {
-  const marcada = (campo) => escolhas.querySelector(`[name="${campo}"]:checked`);
+  /** A cor marcada ou, se ela acabou depois que a pessoa escolheu, a que já vem marcada no site. */
+  const marcada = (campo) =>
+    escolhas.querySelector(`[name="${campo}"]:checked:enabled`) ??
+    escolhas.querySelector(`[name="${campo}"][checked]`);
   function pintar() {
     for (const campo of ["vidro", "aluminio"]) {
-      cena.style.setProperty(`--${campo}`, marcada(campo).dataset.tom);
+      const cor = marcada(campo);
+      cor.checked = true;
+      cena.style.setProperty(`--${campo}`, cor.dataset.tom);
     }
   }
   escolhas.addEventListener("change", pintar);
@@ -86,6 +93,7 @@ function ligarCores(escolhas, cena, botao, preencher) {
     preencher("cor", `vidro ${vidro}, alumínio ${aluminio}`);
   });
   pintar();
+  addEventListener("pageshow", pintar);
 }
 
 /** Botões que andam uma fila de fotos, apagados quando ela chega na ponta. */
