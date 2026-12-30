@@ -35,7 +35,7 @@ O que o aparelho novo já tinha não se perde: os orçamentos, os projetos e os 
 
 ## Perdi um aparelho
 
-Em outro aparelho ligado, toque em **Perdi um aparelho > Trocar a chave**. O perdido não recebe nem muda mais nada. O que já estava nele continua lá, por isso use senha na tela dos celulares e do computador.
+Em outro aparelho ligado, toque em **Perdi um aparelho > Trocar a chave**. O perdido não recebe nem muda mais nada. O que já estava nele continua lá, por isso use senha na tela dos celulares e do computador. Faça o mesmo quando sair da empresa alguém que tem o aplicativo no celular.
 
 Os outros aparelhos precisam ser ligados de novo, com um código. Nada se perde neles. Guarde também o código de recuperação novo: o antigo não vale mais.
 
@@ -76,6 +76,8 @@ Para usar, toque em **Abrir uma de fora** e escolha o arquivo. Funciona também 
 - Quem entra na conta da empresa no Cloudflare. Ligue a verificação em duas etapas nela.
 
 Os dados vão pela internet com criptografia e ficam [criptografados nos servidores do Cloudflare](https://developers.cloudflare.com/durable-objects/reference/data-security/), que guarda a chave dessa criptografia (não é de ponta a ponta, como a do WhatsApp). Hoje eles ficam nos Estados Unidos: esse serviço do Cloudflare [ainda não funciona na América do Sul](https://developers.cloudflare.com/durable-objects/reference/data-location/).
+
+No Android, se o backup do Google estiver ligado, [o próprio celular guarda os dados do aplicativo](https://developer.android.com/identity/data/autobackup) na conta Google do dono dele, com criptografia. Num celular novo com essa conta, o aplicativo pode abrir já ligado, com os dados do último backup, e aí busca o resto sozinho. Não conte com isso no lugar das cópias de segurança: acima de 25 MB, o Google para de guardar.
 
 O cliente não vê nada disso, só [a página do serviço dele](acompanhamento.md#o-que-o-cliente-vê).
 

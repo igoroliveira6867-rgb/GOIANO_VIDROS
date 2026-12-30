@@ -181,6 +181,18 @@ def test_a_aba_so_se_refaz_se_usa_o_que_chegou(app, outro):
 # ---------------------------------------------------------------------------
 
 
+def test_servico_excluido_nao_volta_com_o_que_estava_digitado(app):
+    servico = Servico(cliente=Cliente("Maria"))
+    app.dados.salvar_servico(servico)
+    app.abrir_servico(servico)
+    da_frente(app).observacoes.value = "Levar escada"
+    da_frente(app)._marcar_mudanca()
+    app.dados.excluir_servico(servico.id)
+    assert da_frente(app).reler() is False
+    app.fechar_view()
+    assert app.dados.listar_servicos() == []
+
+
 def test_excluido_em_outro_aparelho_fecha_e_avisa(app, outro):
     orcamento = orcamento_salvo(app, "Aprovado")
     servico = servico_do_orcamento(orcamento)
