@@ -1,8 +1,9 @@
 """O link do cliente: publica sozinho o que muda na agenda e cuida dos botões da página.
 
 ``Acompanhamento`` é avisado toda vez que um serviço ou os dados da empresa são salvos
-(``Armazenamento.ao_mudar_agenda``) e manda para a página o que mudou nos serviços que têm
-link. Sem internet, tenta de novo sozinho; se o aplicativo fechar antes, manda quando abrir.
+(``Armazenamento.ao_mudar_agenda``) e manda para a página o que mudou nos serviços que têm link.
+Quem escolhe a hora é ``aplicativo.tela_sincronia``: sem internet, tenta de novo sozinho; se o
+aplicativo fechar antes, manda quando abrir.
 
 ``CartaoDoLink`` fica no serviço e ``CartaoDaPagina`` em Ajustes. A conversa com a página está em
 ``aplicativo.acompanhamento``, e o que o cliente vê em ``motor.acompanhamento``.
@@ -18,26 +19,32 @@ from urllib.parse import urlsplit
 import flet as ft
 
 from aplicativo import acompanhamento
-from aplicativo.acompanhamento import ErroDaPagina, Ligacao, Link, ler_endereco, nova_chave, resumo
-from aplicativo.estilo import COR_ERRO, cartao, linha_de_aviso, texto_ajuda
-from motor import link_whatsapp, texto_link_do_cliente
+from aplicativo.acompanhamento import (
+    DE_OUTRO_APARELHO,
+    NAO_ESTA_EM_DIA,
+    ErroDaPagina,
+    Ligacao,
+    Link,
+    resumo,
+)
+from aplicativo.estilo import COR_ERRO, linha_de_aviso, texto_ajuda
+from aplicativo.tela_sincronia import CartaoDaInternet, linha_em_dia, linha_esperando
+from motor import Empresa, link_whatsapp, texto_link_do_cliente
 from motor.acompanhamento import ficha_do_cliente, nome_para_o_cliente, novo_codigo
 from motor.agenda import Servico
 
 if TYPE_CHECKING:
     from aplicativo.app import AppGoiano
 
-JUNTAR_MUDANCAS = 0.3  # segundos: várias mudanças seguidas vão de uma vez
-TENTAR_DE_NOVO = (10, 30, 60, 300)  # segundos entre as tentativas; a última se repete
-
 
 class Acompanhamento:
     def __init__(self, app: AppGoiano) -> None:
         self.app = app
         self.erro: ErroDaPagina | None = None  # por que o último envio não foi
-        self._mudou = asyncio.Event()
-        self._enviando = False
-        self._um_por_vez = asyncio.Lock()
+        self.conferir = True  # pode haver alguma página de cliente atrasada
+        self.enviadas = 0  # quantas mudaram desde que o aplicativo abriu
+        # Id do serviço → (o registro, a empresa, o resumo da ficha que saiu deles).
+        self._resumos: dict[str, tuple[Any, Empresa, str]] = {}
         app.dados.ao_mudar_agenda = self.mudou
 
     # ---- o que o cliente está vendo -------------------------------------------------
@@ -57,73 +64,92 @@ class Acompanhamento:
 
     def faltam(self, ligacao: Ligacao) -> int:
         """Quantas páginas ainda não mostram a última mudança."""
-        servicos = self.app.dados.listar_servicos()
-        return len(ligacao.a_tirar) + sum(not self.em_dia(s, ligacao) for s in servicos)
+        return len(ligacao.a_tirar) + len(self._atrasados(ligacao))
+
+    def _atrasados(self, ligacao: Ligacao) -> list[str]:
+        """Os serviços com link em que o cliente não vê o que está na agenda."""
+        servicos = self.app.dados.registros("agenda")
+        return [
+            chave
+            for chave, link in ligacao.links.items()
+            if chave in servicos and link.publicado != self._resumo(chave, servicos[chave])
+        ]
 
     def _ficha(self, servico: Servico) -> dict[str, Any]:
         return ficha_do_cliente(servico, self.app.empresa)
 
+    def _resumo(self, id_servico: str, registro: dict[str, Any]) -> str:
+        """O da ficha do serviço. Só monta de novo a que mudou: podem ser milhares."""
+        empresa = self.app.empresa
+        guardado = self._resumos.get(id_servico)
+        if guardado is None or guardado[0] is not registro or guardado[1] is not empresa:
+            guardado = (registro, empresa, resumo(self._ficha(Servico.de_dict(registro))))
+            self._resumos[id_servico] = guardado
+        return guardado[2]
+
     # ---- publicar sozinho -----------------------------------------------------------
     def mudou(self) -> None:
-        """A agenda ou a empresa mudou: publica daqui a pouco, sem atrapalhar a tela."""
-        if not self.app.dados.carregar_ligacao().endereco:
+        """A agenda, a empresa ou um link mudou: publica daqui a pouco, sem atrapalhar a tela."""
+        self.conferir = True
+        self.app.sincronia.chamar()
+
+    async def enviar(self) -> None:
+        """Deixa as páginas dos clientes iguais à agenda.
+
+        Quem chama é a ``Sincronia``, com este aparelho em dia. Se mudar mais alguma coisa no meio,
+        para: os dados vão primeiro, e o que faltou das páginas vai logo depois.
+        """
+        if not self.conferir:
             return
-        self._mudou.set()
-        if not self._enviando:
-            self._enviando = True
-            self.app.page.run_task(self._enviar_ate_acabar)
-
-    async def _enviar_ate_acabar(self) -> None:
-        falhas = 0
+        self.conferir = False
+        terminou = False
+        dados = self.app.dados
         try:
-            while self._mudou.is_set():
-                await asyncio.sleep(JUNTAR_MUDANCAS)
-                self._mudou.clear()
-                antes = str(self.erro or "")
-                await self._enviar()
-                if self.erro is None or not self.erro.temporario:
-                    falhas = 0
-                    if self.erro is not None and str(self.erro) != antes:
-                        self.app.avisar(f"Link do cliente: {self.erro}", erro=True)
-                    continue
-                espera = TENTAR_DE_NOVO[min(falhas, len(TENTAR_DE_NOVO) - 1)]
-                falhas += 1
-                try:
-                    await asyncio.wait_for(self._mudou.wait(), espera)
-                except TimeoutError:
-                    self._mudou.set()
+            for codigo in dados.carregar_ligacao().a_tirar:
+                await self._tirar(codigo)
+            self._confiar_no_outro_aparelho()
+            for id_servico in self._atrasados(dados.carregar_ligacao()):
+                if self.app.sincronia.chamada:
+                    return
+                await self._publicar(id_servico)
+            terminou = True
         finally:
-            self._enviando = False
+            self.conferir = self.conferir or not terminou
 
-    async def _enviar(self) -> None:
-        """Deixa a página igual à agenda. Se não deu, o motivo fica em ``erro``."""
-        try:
-            async with self._um_por_vez:
-                dados = self.app.dados
-                for codigo in dados.carregar_ligacao().a_tirar:
-                    await self._tirar(codigo)
-                servicos = {servico.id: servico for servico in dados.listar_servicos()}
-                for id_servico in dados.carregar_ligacao().links:
-                    if id_servico in servicos:
-                        await self._publicar(servicos[id_servico])
-            self.erro = None
-        except ErroDaPagina as erro:
-            self.erro = erro
-        self._mostrar()
+    def _confiar_no_outro_aparelho(self) -> None:
+        """Dos links que chegaram prontos, publica de novo só os de serviço em andamento.
 
-    async def _publicar(self, servico: Servico) -> None:
+        O aparelho que fez o link já publicou. Mandar outra vez é uma garantia, se ele parou no
+        meio; nos serviços antigos, que são muitos, não vale a pena.
+        """
+        dados = self.app.dados
+        ligacao, servicos = dados.carregar_ligacao(), dados.registros("agenda")
+        antigos = [
+            chave
+            for chave, link in ligacao.links.items()
+            if link.publicado == DE_OUTRO_APARELHO
+            and chave in servicos
+            and Servico.de_dict(servicos[chave]).encerrado
+        ]
+        for chave in antigos:
+            ligacao.links[chave].publicado = self._resumo(chave, servicos[chave])
+        if antigos:
+            dados.salvar_ligacao(ligacao)
+
+    async def _publicar(self, id_servico: str) -> None:
         """Manda a ficha do serviço, se o cliente ainda não vê ela assim."""
         dados = self.app.dados
-        ligacao = dados.carregar_ligacao()
-        if self.em_dia(servico, ligacao):
+        servico, ligacao = dados.obter_servico(id_servico), dados.carregar_ligacao()
+        if servico is None or self.em_dia(servico, ligacao):
             return
-        codigo, ficha = ligacao.links[servico.id].codigo, self._ficha(servico)
+        codigo, ficha = ligacao.links[id_servico].codigo, self._ficha(servico)
         self._sem_certeza(codigo)
-        await self._pedir(acompanhamento.publicar, ligacao, codigo, ficha)
+        await self._pedir(acompanhamento.publicar, ligacao, codigo, ficha, self._ponto(ligacao))
         ligacao = dados.carregar_ligacao()  # pode ter mudado enquanto a página respondia
-        if servico.id in ligacao.links:
-            ligacao.links[servico.id].publicado = resumo(ficha)
+        if id_servico in ligacao.links:
+            ligacao.links[id_servico].publicado = resumo(ficha)
             dados.salvar_ligacao(ligacao)
+        self.enviadas += 1
 
     async def _tirar(self, codigo: str) -> None:
         dados = self.app.dados
@@ -133,6 +159,12 @@ class Acompanhamento:
         ligacao.a_tirar = [outro for outro in ligacao.a_tirar if outro != codigo]
         ligacao.links = {c: link for c, link in ligacao.links.items() if link.codigo != codigo}
         dados.salvar_ligacao(ligacao)
+        self.enviadas += 1
+
+    def _ponto(self, ligacao: Ligacao) -> str:
+        """De que ponto dos dados da empresa a ficha saiu (se este aparelho recebe os dados)."""
+        dados = self.app.dados
+        return f"{dados.origem}:{dados.desde}" if ligacao.copia else ""
 
     def _sem_certeza(self, codigo: str) -> None:
         """Antes de um pedido: se a resposta se perder, não se sabe o que a página mostra.
@@ -151,46 +183,50 @@ class Acompanhamento:
         if ligacao.endereco:  # vazio: acabou de ser desligada
             await asyncio.to_thread(pedido, ligacao.endereco, ligacao.chave, *valores)
 
-    def _mostrar(self) -> None:
-        """A tela da frente mostra se a página do cliente está em dia."""
-        tela = self.app.tela_da_frente
-        if hasattr(tela, "link_mudou"):
-            tela.link_mudou()
-            self.app.page.update()
-
     # ---- link de um serviço ---------------------------------------------------------
     async def criar_link(self, id_servico: str) -> str:
         """Põe o serviço no ar e devolve o link (o mesmo, se já tem)."""
-        dados = self.app.dados
-        async with self._um_por_vez:
-            servico, ligacao = dados.obter_servico(id_servico), dados.carregar_ligacao()
-            if servico is None or not ligacao.endereco:
-                raise ErroDaPagina("Este serviço saiu da agenda, ou a página foi desligada.")
-            if servico.id in ligacao.links:
-                await self._publicar(servico)
-                return ligacao.link(servico.id)
-            # Só guarda o link depois que a página recebe: ou funciona, ou fica como estava.
-            codigo, ficha = novo_codigo(), self._ficha(servico)
-            try:
-                await self._pedir(acompanhamento.publicar, ligacao, codigo, ficha)
-            except ErroDaPagina as erro:
-                if erro.temporario:  # pode ter chegado, e só a resposta se perdeu
-                    self._tirar_depois(codigo)
-                raise
-            ligacao = dados.carregar_ligacao()
-            ligacao.links[servico.id] = Link(codigo, resumo(ficha))
-            dados.salvar_ligacao(ligacao)
+        dados, sincronia = self.app.dados, self.app.sincronia
+        async with sincronia.um_por_vez:
+            for tentativa in range(5):
+                await sincronia.sincronizar()  # outro aparelho pode ter criado o link agora
+                try:
+                    link = await self._criar_link(id_servico)
+                    break
+                except ErroDaPagina as erro:
+                    if erro.codigo != NAO_ESTA_EM_DIA or tentativa == 4:
+                        raise
         if dados.obter_servico(id_servico) is None:  # foi excluído enquanto a página respondia
             self.tirar_do_ar(id_servico)
-        return dados.carregar_ligacao().link(id_servico)
+            return ""
+        return link
+
+    async def _criar_link(self, id_servico: str) -> str:
+        dados = self.app.dados
+        servico, ligacao = dados.obter_servico(id_servico), dados.carregar_ligacao()
+        if servico is None or not ligacao.endereco:
+            raise ErroDaPagina("Este serviço saiu da agenda, ou a página foi desligada.")
+        if servico.id in ligacao.links:
+            await self._publicar(servico.id)
+            return ligacao.link(servico.id)
+        # Só guarda o link depois que a página recebe: ou funciona, ou fica como estava.
+        codigo, ficha = novo_codigo(), self._ficha(servico)
+        try:
+            ponto = self._ponto(ligacao)
+            await self._pedir(acompanhamento.publicar, ligacao, codigo, ficha, ponto)
+        except ErroDaPagina as erro:
+            if erro.temporario and erro.codigo != NAO_ESTA_EM_DIA:
+                self._tirar_depois(codigo)  # pode ter chegado, e só a resposta se perdeu
+            raise
+        ligacao = dados.carregar_ligacao()
+        ligacao.links[servico.id] = Link(codigo, resumo(ficha))
+        dados.salvar_ligacao(ligacao)
+        return ligacao.link(servico.id)
 
     def tirar_do_ar(self, id_servico: str) -> None:
         """O link para de funcionar (sem internet, assim que ela voltar)."""
-        ligacao = self.app.dados.carregar_ligacao()
-        link = ligacao.links.pop(id_servico, None)
-        if link is not None:
-            self.app.dados.salvar_ligacao(ligacao)
-            self._tirar_depois(link.codigo)
+        self.app.dados.tirar_link(id_servico)
+        self.mudou()
 
     def _tirar_depois(self, codigo: str) -> None:
         ligacao = self.app.dados.carregar_ligacao()
@@ -198,172 +234,28 @@ class Acompanhamento:
         self.app.dados.salvar_ligacao(ligacao)
         self.mudou()
 
-    # ---- a página da empresa ----------------------------------------------------------
-    async def ligar(self, colado: str) -> None:
-        """Liga a página do endereço (ou do código de outro aparelho) que a pessoa colou."""
-        dados = self.app.dados
-        endereco, chave = ler_endereco(colado)
-        ligacao = dados.carregar_ligacao()
-        if not chave and not ligacao.chave:
-            # Guardada antes de ir: se a resposta se perder, a página já só aceita esta.
-            ligacao.chave = nova_chave()
-            dados.salvar_ligacao(ligacao)
-        chave = chave or ligacao.chave
-        async with self._um_por_vez:
-            await asyncio.to_thread(acompanhamento.ligar, endereco, chave)
-            ligacao = dados.carregar_ligacao()
-            ligacao.endereco, ligacao.chave = endereco, chave
-            for link in ligacao.links.values():
-                link.publicado = ""  # se a página foi refeita, ela está vazia: manda tudo
-            dados.salvar_ligacao(ligacao)
-        self.erro = None
-        self.mudou()
-
-    async def tentar_agora(self) -> None:
-        """Não espera a próxima tentativa."""
-        ligacao = self.app.dados.carregar_ligacao()
-        try:
-            if self.erro is not None and self.erro.chave_recusada:
-                await self.ligar(ligacao.codigo_para_outro_aparelho)
-        except ErroDaPagina as erro:
-            self.erro = erro
-        else:
-            await self._enviar()
-        if self.erro is None:
-            self.app.avisar("Tudo em dia na página dos clientes.")
-        else:
-            self.app.avisar(str(self.erro), erro=True)
-
     async def desligar(self) -> None:
-        """Tira todos os links do ar e esquece o endereço (a chave fica, para ligar de novo)."""
-        ligacao = self.app.dados.carregar_ligacao()
-        async with self._um_por_vez:
-            for codigo in [*ligacao.a_tirar, *(link.codigo for link in ligacao.links.values())]:
+        """Tira todos os links do ar e esquece o endereço (a chave fica, para ligar de novo).
+
+        Só para quem usa a página sem mandar os dados: com eles, quem cuida é a ``Sincronia``.
+        """
+        sincronia = self.app.sincronia
+        async with sincronia.um_por_vez:
+            ligacao = self.app.dados.carregar_ligacao()
+            for codigo in [*ligacao.a_tirar, *ligacao.codigos.values()]:
                 await self._tirar(codigo)
-        self.esquecer()
-
-    def esquecer(self) -> None:
-        self.app.dados.salvar_ligacao(Ligacao(chave=self.app.dados.carregar_ligacao().chave))
-        self.erro = None
-
-    # ---- janelinhas ---------------------------------------------------------------------
-    def perguntar_endereco(self, e=None) -> None:
-        """Botão "Ligar a página" (no serviço e em Ajustes)."""
-        campo = ft.TextField(
-            label="Endereço da página",
-            hint_text="goiano-vidros.sua-conta.workers.dev",
-            keyboard_type=ft.KeyboardType.URL,
-            error_max_lines=5,
-            dense=True,
-        )
-
-        async def ligar(e=None) -> None:
-            if botao.disabled:
-                return
-            botao.disabled, botao.content, campo.error = True, "Ligando...", None
-            self.app.page.update()
-            try:
-                await self.ligar(campo.value or "")
-            except ErroDaPagina as erro:
-                campo.error = str(erro)
-                return
-            finally:
-                botao.disabled, botao.content = False, "Ligar"
-                self.app.page.update()
-            self._mostrar()
-            self.app.fechar_dialogo(dialogo)
-            self.app.avisar("Página ligada. O link de cada cliente fica no serviço, na Agenda.")
-
-        botao = ft.FilledButton("Ligar", on_click=ligar)
-        dialogo = ft.AlertDialog(
-            title=ft.Text("Ligar a página do cliente", size=18),
-            content=ft.Column(
-                [
-                    ft.Text(
-                        "Cole o endereço da página da empresa. Em outro aparelho da empresa, "
-                        "cole o código que o primeiro mostra."
-                    ),
-                    campo,
-                ],
-                tight=True,
-                spacing=14,
-                width=380,
-                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            ),
-            actions=[
-                ft.TextButton("Voltar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
-                botao,
-            ],
-        )
-        self.app.abrir_dialogo(dialogo)
+        sincronia.esquecer()
 
 
-def _linha(icone: ft.Control, texto: str) -> ft.Control:
-    return ft.Row([icone, ft.Text(texto, expand=True)], spacing=10)
-
-
-def _em_dia(texto: str) -> ft.Control:
-    return _linha(ft.Icon(ft.Icons.CHECK_CIRCLE, color=ft.Colors.GREEN_700), texto)
-
-
-def _esperando(texto: str) -> ft.Control:
-    return _linha(ft.ProgressRing(width=20, height=20, stroke_width=3), texto)
-
-
-def _coluna() -> ft.Column:
-    return ft.Column(spacing=10, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
-
-
-class _ComTentarAgora:
-    """O que os dois cartões têm em comum: mostrar que a página parou e tentar de novo."""
-
-    app: AppGoiano
-    ocupado = False
-
-    def atualizar(self) -> None:
-        raise NotImplementedError
-
-    def _parada(self, texto: str) -> list[ft.Control]:
-        erro = self.app.acompanhamento.erro
-        sozinho = " O aplicativo tenta de novo sozinho." if erro.temporario else ""
-        return [
-            linha_de_aviso(f"{texto} {erro}{sozinho}"),
-            ft.Row([ft.OutlinedButton("Tentar agora", ft.Icons.REFRESH, on_click=self._tentar)]),
-        ]
-
-    async def _tentar(self, e=None) -> None:
-        await self._ocupar(self.app.acompanhamento.tentar_agora())
-
-    async def _ocupar(self, tarefa) -> Any:
-        """Mostra que está trabalhando enquanto espera a página (e ignora o segundo toque)."""
-        if self.ocupado:
-            tarefa.close()
-            return None
-        self.ocupado = True
-        self.atualizar()
-        self.app.page.update()
-        try:
-            return await tarefa
-        except ErroDaPagina as erro:
-            self.app.avisar(str(erro), erro=True)
-            return None
-        finally:
-            self.ocupado = False
-            self.atualizar()
-            self.app.page.update()
-
-
-class CartaoDoLink(_ComTentarAgora):
+class CartaoDoLink(CartaoDaInternet):
     """No serviço: manda o link para o cliente e mostra o que ele está vendo."""
 
     def __init__(
         self, app: AppGoiano, servico: Callable[[], Servico], salvar: Callable[[], None]
     ) -> None:
-        self.app = app
+        super().__init__(app, "Link para o cliente acompanhar")
         self._servico = servico
         self._salvar = salvar
-        self.corpo = _coluna()
-        self.controle = cartao(self.corpo, titulo="Link para o cliente acompanhar")
         # Sempre os mesmos: a situação muda sozinha e não pode levar embora o botão tocado.
         self.mandar = [
             ft.FilledButton("Mandar pelo WhatsApp", ft.Icons.SEND, on_click=self._mandar),
@@ -386,7 +278,7 @@ class CartaoDoLink(_ComTentarAgora):
     def atualizar(self) -> None:
         ligacao = self.app.dados.carregar_ligacao()
         if self.ocupado:
-            self.corpo.controls = [_esperando("Falando com a página do cliente...")]
+            self.corpo.controls = [linha_esperando("Falando com a página do cliente...")]
         elif not ligacao.endereco:
             self.corpo.controls = self._sem_pagina()
         elif self._servico().id in ligacao.links:
@@ -403,7 +295,7 @@ class CartaoDoLink(_ComTentarAgora):
             ft.OutlinedButton(
                 "Ligar a página",
                 icon=ft.Icons.LINK,
-                on_click=self.app.acompanhamento.perguntar_endereco,
+                on_click=self.app.sincronia.perguntar_endereco,
             ),
         ]
 
@@ -420,11 +312,11 @@ class CartaoDoLink(_ComTentarAgora):
         servico = self._servico()
         if self.app.acompanhamento.em_dia(servico, ligacao):
             nome = nome_para_o_cliente(servico, servico.fase)
-            situacao = [_em_dia(f"No ar. O cliente vê: “{nome}”.")]
-        elif self.app.acompanhamento.erro is None:
-            situacao = [_esperando("Atualizando a página do cliente...")]
+            situacao = [linha_em_dia(f"No ar. O cliente vê: “{nome}”.")]
+        elif (erro := self.app.acompanhamento.erro) is None:
+            situacao = [linha_esperando("Atualizando a página do cliente...")]
         else:
-            situacao = self._parada("O cliente ainda não vê a última mudança.")
+            situacao = self.parou("O cliente ainda não vê a última mudança.", erro)
         return [*situacao, *self.mandar, self.outros]
 
     async def _pegar_link(self) -> str:
@@ -433,7 +325,7 @@ class CartaoDoLink(_ComTentarAgora):
         link = self.app.acompanhamento.link(self._servico())
         if link:
             return link  # já existe: abre na hora, mesmo sem internet
-        return await self._ocupar(self.app.acompanhamento.criar_link(self._servico().id)) or ""
+        return await self.ocupar(self.app.acompanhamento.criar_link(self._servico().id)) or ""
 
     async def _mandar(self, e=None) -> None:
         link = await self._pegar_link()
@@ -469,19 +361,17 @@ class CartaoDoLink(_ComTentarAgora):
         self.app.abrir_dialogo(dialogo)
 
 
-class CartaoDaPagina(_ComTentarAgora):
+class CartaoDaPagina(CartaoDaInternet):
     """Em Ajustes: liga a página da empresa e mostra se está tudo publicado."""
 
     def __init__(self, app: AppGoiano) -> None:
-        self.app = app
-        self.corpo = _coluna()
-        self.controle = cartao(self.corpo, titulo="Página do cliente")
+        super().__init__(app, "Página do cliente")
         self.atualizar()
 
     def atualizar(self) -> None:
         ligacao = self.app.dados.carregar_ligacao()
         if self.ocupado:
-            self.corpo.controls = [_esperando("Falando com a página...")]
+            self.corpo.controls = [linha_esperando("Falando com a página...")]
         elif ligacao.endereco:
             self.corpo.controls = self._ligada(ligacao)
         else:
@@ -493,23 +383,23 @@ class CartaoDaPagina(_ComTentarAgora):
                 ft.OutlinedButton(
                     "Ligar a página",
                     icon=ft.Icons.LINK,
-                    on_click=self.app.acompanhamento.perguntar_endereco,
+                    on_click=self.app.sincronia.perguntar_endereco,
                 ),
             ]
 
     def _ligada(self, ligacao: Ligacao) -> list[ft.Control]:
-        faltam = self.app.acompanhamento.faltam(ligacao)
+        faltam, erro = self.app.acompanhamento.faltam(ligacao), self.app.acompanhamento.erro
         com_link = len(ligacao.links)
-        if faltam and self.app.acompanhamento.erro is not None:
+        if faltam and erro is not None:
             paginas = "1 página" if faltam == 1 else f"{faltam} páginas"
-            situacao = self._parada(f"Falta atualizar {paginas}.")
+            situacao = self.parou(f"Falta atualizar {paginas}.", erro)
         elif faltam:
-            situacao = [_esperando("Atualizando a página dos clientes...")]
+            situacao = [linha_esperando("Atualizando a página dos clientes...")]
         elif com_link:
             links = "1 serviço com link" if com_link == 1 else f"{com_link} serviços com link"
-            situacao = [_em_dia(f"Ligada. {links}, tudo em dia.")]
+            situacao = [linha_em_dia(f"Ligada. {links}, tudo em dia.")]
         else:
-            situacao = [_em_dia("Ligada. O link de cada cliente fica no serviço, na Agenda.")]
+            situacao = [linha_em_dia("Ligada. O link de cada cliente fica no serviço, na Agenda.")]
         if not self.app.empresa.numero_whatsapp:
             situacao.append(
                 linha_de_aviso(
@@ -517,58 +407,22 @@ class CartaoDaPagina(_ComTentarAgora):
                     "vocês na página."
                 )
             )
+        if not ligacao.copia:  # senão, quem desliga é o cartão dos aparelhos
+            situacao.append(
+                ft.Row(
+                    [
+                        ft.TextButton(
+                            "Desligar",
+                            style=ft.ButtonStyle(color=COR_ERRO),
+                            on_click=lambda e: self._confirmar_desligar(com_link),
+                        )
+                    ]
+                )
+            )
         return [
             ft.Text(urlsplit(ligacao.endereco).netloc, weight=ft.FontWeight.BOLD, selectable=True),
             *situacao,
-            ft.Row(
-                [
-                    ft.TextButton(
-                        "Ligar outro aparelho",
-                        ft.Icons.DEVICES,
-                        on_click=lambda e: self._mostrar_codigo(ligacao),
-                    ),
-                    ft.TextButton(
-                        "Desligar",
-                        style=ft.ButtonStyle(color=COR_ERRO),
-                        on_click=lambda e: self._confirmar_desligar(com_link),
-                    ),
-                ],
-                wrap=True,
-                spacing=4,
-                run_spacing=0,
-            ),
         ]
-
-    def _mostrar_codigo(self, ligacao: Ligacao) -> None:
-        codigo = ligacao.codigo_para_outro_aparelho
-
-        async def copiar(e=None) -> None:
-            if await self.app.copiar(codigo, "Código copiado. Cole no outro aparelho."):
-                self.app.fechar_dialogo(dialogo)
-
-        dialogo = ft.AlertDialog(
-            title=ft.Text("Ligar outro aparelho", size=18),
-            content=ft.Column(
-                [
-                    ft.Text(
-                        "No outro aparelho, abra Ajustes, toque em “Ligar a página” e cole este "
-                        "código:"
-                    ),
-                    ft.Text(codigo, selectable=True, size=13, weight=ft.FontWeight.W_600),
-                    linha_de_aviso(
-                        "Só para aparelhos da empresa: o código deixa mudar as páginas."
-                    ),
-                ],
-                tight=True,
-                spacing=12,
-                width=380,
-            ),
-            actions=[
-                ft.TextButton("Voltar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
-                ft.FilledButton("Copiar", ft.Icons.CONTENT_COPY, on_click=copiar),
-            ],
-        )
-        self.app.abrir_dialogo(dialogo)
 
     def _confirmar_desligar(self, com_link: int) -> None:
         texto = "O aplicativo para de publicar as mudanças da agenda."
@@ -590,7 +444,7 @@ class CartaoDaPagina(_ComTentarAgora):
         self.app.abrir_dialogo(dialogo)
 
     async def _desligar(self) -> None:
-        await self._ocupar(self._tentar_desligar())
+        await self.ocupar(self._tentar_desligar())
 
     async def _tentar_desligar(self) -> None:
         try:
@@ -604,7 +458,7 @@ class CartaoDaPagina(_ComTentarAgora):
             self.app.fechar_dialogo(dialogo)
 
         def desligar(e=None) -> None:
-            self.app.acompanhamento.esquecer()
+            self.app.sincronia.esquecer()
             self.atualizar()
             self.app.fechar_dialogo(dialogo)
 

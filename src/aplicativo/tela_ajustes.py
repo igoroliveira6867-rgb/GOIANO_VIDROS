@@ -1,4 +1,4 @@
-"""Aba Ajustes: empresa, página do cliente, cobrança, folgas e composição de cada modelo."""
+"""Aba Ajustes: aparelhos, página do cliente, empresa, cobrança, folgas e modelos."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import flet as ft
 from aplicativo.estilo import campo_decimal, campo_inteiro, cartao, numero_para_campo, texto_ajuda
 from aplicativo.tela_acompanhamento import CartaoDaPagina
 from aplicativo.tela_modelos import EditorComposicao, resumo_composicao
+from aplicativo.tela_sincronia import CartaoDosAparelhos
 from aplicativo.versao import VERSAO
 from motor import CATALOGO, Empresa, Regras, ler_numero
 
@@ -43,6 +44,7 @@ def _ler_decimal(campo: ft.TextField) -> Decimal | None:
 
 class TelaAjustes:
     titulo = "Ajustes"
+    mostra = ("precos", "regras", "empresa", "agenda", "links")
 
     def __init__(self, app: AppGoiano) -> None:
         self.app = app
@@ -61,7 +63,7 @@ class TelaAjustes:
         """
         for chave, resumo in self.resumos.items():
             resumo.value = resumo_composicao(self.app.regras.composicao_do_modelo(chave), self.app)
-        self.pagina_do_cliente.atualizar()
+        self.link_mudou()
         if self._o_que_vale() != self.mostrados and self._ler() == self.como_abriu:
             self.app.mostrar_aba(self.app.aba_atual)
 
@@ -151,9 +153,11 @@ class TelaAjustes:
             )
 
         self.como_abriu = self._ler()
+        self.aparelhos = CartaoDosAparelhos(self.app)
         self.pagina_do_cliente = CartaoDaPagina(self.app)
         conteudo: list[ft.Control] = [
             self.app.atualizador.cartao(),
+            self.aparelhos.controle,
             self.pagina_do_cliente.controle,
             cartao(*self.campos_empresa.values(), titulo="Dados da empresa"),
             cartao(
@@ -189,7 +193,8 @@ class TelaAjustes:
         return ft.ListView(conteudo, padding=ft.Padding.all(16), spacing=12, expand=True)
 
     def link_mudou(self) -> None:
-        """Acabou de mandar para a página dos clientes (ou não conseguiu)."""
+        """Acabou de falar com a página da empresa (ou não conseguiu)."""
+        self.aparelhos.atualizar()
         self.pagina_do_cliente.atualizar()
 
     def _editar_composicao(self, modelo) -> None:

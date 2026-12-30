@@ -88,6 +88,7 @@ def numero_do_orcamento(orcamento: Orcamento) -> str:
 
 class TelaOrcamentos:
     titulo = "Orçamentos"
+    mostra = ("orcamentos", "agenda", "precos", "regras")
 
     def __init__(self, app: AppGoiano) -> None:
         self.app = app

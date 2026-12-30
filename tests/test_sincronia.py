@@ -6,12 +6,13 @@ from decimal import Decimal
 import pytest
 
 from aplicativo import sincronia
-from aplicativo.acompanhamento import Link
+from aplicativo.acompanhamento import DE_OUTRO_APARELHO, Link
 from aplicativo.sincronia import (
     DA_EMPRESA,
     DESTE_APARELHO,
     TIPOS,
     VERSAO_DOS_DADOS,
+    Disputa,
     PrecisaEscolher,
     RespostaEstranha,
     juntar_registros,
@@ -65,20 +66,20 @@ def _mais_tarde(dados: dict, minuto: int) -> dict:
 def test_campos_diferentes_ficam_os_dois():
     meu = _mais_tarde(_orcamento(observacoes="Ligar antes"), 1)
     outro = _mais_tarde(_orcamento(situacao="Aprovado", cliente=Cliente("Ana", "9999")), 2)
-    junto, perdidos = juntar_registros("orcamentos", _orcamento(), meu, outro)
+    junto, disputas = juntar_registros("orcamentos", _orcamento(), meu, outro)
     assert (junto["observacoes"], junto["situacao"]) == ("Ligar antes", "Aprovado")
     assert junto["cliente"] == {"nome": "Ana", "telefone": "9999", "endereco": ""}
     assert junto["alterado_em"] == outro["alterado_em"]
-    assert perdidos == []
+    assert disputas == []
 
 
 def test_mesmo_campo_fica_o_mais_novo():
     cedo = _mais_tarde(_orcamento(observacoes="cedo"), 1)
     tarde = _mais_tarde(_orcamento(observacoes="tarde"), 2)
     for meu, outro in ((cedo, tarde), (tarde, cedo)):
-        junto, perdidos = juntar_registros("orcamentos", _orcamento(), meu, outro)
+        junto, disputas = juntar_registros("orcamentos", _orcamento(), meu, outro)
         assert junto["observacoes"] == "tarde"
-        assert perdidos == ["observacoes"]
+        assert disputas == [Disputa("observacoes", ficou="tarde", saiu="cedo")]
 
 
 def test_itens_do_orcamento_um_a_um():
@@ -87,10 +88,10 @@ def test_itens_do_orcamento_um_a_um():
     meu["itens"][0]["quantidade"] = 3
     outro["itens"].pop()  # tirou o do quarto
     outro["itens"][0]["cor"] = "Fumê"
-    junto, perdidos = juntar_registros("orcamentos", _orcamento(), meu, outro)
+    junto, disputas = juntar_registros("orcamentos", _orcamento(), meu, outro)
     sala, cozinha = junto["itens"]
     assert (sala["quantidade"], sala["cor"], cozinha["ambiente"]) == (3, "Fumê", "cozinha")
-    assert perdidos == []
+    assert disputas == []
 
     # Um tirou e o outro mudou o mesmo item: ele fica.
     meu, outro = _orcamento(), _orcamento()
@@ -105,9 +106,9 @@ def test_modelo_e_medidas_sao_do_mesmo_aparelho():
     meu, outro = _mais_tarde(_orcamento(), 1), _mais_tarde(_orcamento(), 2)
     meu["itens"][0] |= {"modelo": "box_frontal", "medidas": {"largura": 900, "altura": 1900}}
     outro["itens"][0]["medidas"] = {"largura": 1500, "altura": 1000}
-    junto, perdidos = juntar_registros("orcamentos", _orcamento(), meu, outro)
+    junto, disputas = juntar_registros("orcamentos", _orcamento(), meu, outro)
     assert junto["itens"][0] == outro["itens"][0]
-    assert len(perdidos) == 1
+    assert len(disputas) == 1
 
 
 def test_fase_e_historico_sao_do_mesmo_aparelho():
@@ -119,10 +120,15 @@ def test_fase_e_historico_sao_do_mesmo_aparelho():
     servico.mudar_fase("cancelado", quando=datetime(2026, 12, 3))
     servico.observacoes = "Desistiu"
     outro = _mais_tarde(servico.para_dict(), 2)
-    junto, perdidos = juntar_registros("agenda", base, meu, outro)
+    junto, disputas = juntar_registros("agenda", base, meu, outro)
     assert junto["fase"] == "cancelado" == junto["historico"][-1]["fase"]
     assert junto["observacoes"] == "Desistiu"
-    assert perdidos == ["fase+historico"]
+    (disputa,) = disputas
+    assert (disputa.campo, disputa.ficou[0], disputa.saiu[0]) == (
+        "fase+historico",
+        "cancelado",
+        "na_tempera",
+    )
 
 
 def test_ferragem_tirada_num_aparelho_sai_por_inteiro():
@@ -462,7 +468,7 @@ def test_resposta_perdida_nao_engana(aparelhos, pagina):
 
     computador.abrir()
     chegada = computador.sincronizar()
-    assert chegada.disputados == []
+    assert chegada.disputas == []
     fim = computador.dados.obter_orcamento(1)
     assert (fim.observacoes, fim.situacao) == ("segunda", "Aprovado")
 
@@ -477,7 +483,9 @@ def test_disputa_e_avisada(aparelhos):
         orc.observacoes = texto
         aparelho.dados.salvar_orcamento(orc)
     computador.sincronizar()
-    assert celular.sincronizar().disputados == ["o orçamento nº 1 (Ana)"]
+    assert celular.sincronizar().disputas == [
+        Disputa("observacoes", "do celular", "do computador", "o orçamento nº 1 (Ana)")
+    ]
     computador.sincronizar()
     assert computador.dados.obter_orcamento(1).observacoes == "do celular"
 
@@ -538,7 +546,7 @@ def test_os_dois_saindo_dos_valores_de_fabrica(aparelhos):
     computador.dados.salvar_regras(Regras(validade_dias=30))
     celular.dados.salvar_regras(Regras(parcelas_sem_juros=6))
     computador.sincronizar()
-    assert celular.sincronizar().disputados == []
+    assert celular.sincronizar().disputas == []
     regras = celular.dados.carregar_regras()
     assert (regras.validade_dias, regras.parcelas_sem_juros) == (30, 6)
 
@@ -646,6 +654,6 @@ def test_link_criado_nos_dois_fica_o_da_pagina(aparelhos):
         aparelho.sincronizar()
     computador, celular = (aparelho.dados.carregar_ligacao() for aparelho in aparelhos)
     assert computador.links == {"servico": Link("codigo-pc", publicado="resumo")}
-    assert celular.links == {"servico": Link("codigo-pc")}
+    assert celular.links == {"servico": Link("codigo-pc", DE_OUTRO_APARELHO)}
     assert (computador.a_tirar, celular.a_tirar) == ([], ["codigo-celular"])
     assert celular.endereco and celular.chave and celular.copia

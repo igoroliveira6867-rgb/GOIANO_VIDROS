@@ -5,9 +5,8 @@ from decimal import Decimal
 import flet as ft
 import pytest
 
-from aplicativo.acompanhamento import Ligacao
+from aplicativo import app as app_goiano
 from aplicativo.app import AppGoiano
-from aplicativo.sincronia import sincronizar
 from aplicativo.tela_agenda import EditorServico
 from aplicativo.tela_ajustes import TelaAjustes
 from aplicativo.tela_calcular import TelaCalcular
@@ -17,30 +16,30 @@ from motor import CATALOGO, Cliente, ItemOrcamento, Orcamento
 from motor.agenda import Servico, servico_do_orcamento
 from motor.estrutura import Estrutura, Modulo, Projeto
 from tests.aparelhos import Aparelho, relogio  # noqa: F401
-from tests.conftest import da_frente, dentro_de, orcamento_salvo, ultimo_aviso
-from tests.pagina_falsa import DadosDaEmpresa
+from tests.conftest import (
+    da_frente,
+    dentro_de,
+    janelinha,
+    orcamento_salvo,
+    tocar,
+    ultimo_aviso,
+)
+from tests.pagina_falsa import ENDERECO
 
 
 @pytest.fixture
-def outro(app, tmp_path) -> Aparelho:
+def outro(app, pagina, tmp_path) -> Aparelho:
     """O celular de outra pessoa da empresa, ligado à mesma página que o ``app``."""
-    app.dados.salvar_ligacao(Ligacao("https://exemplo", "chave", copia=True))
-    outro = Aparelho(tmp_path / "outro", DadosDaEmpresa())
-    trocar(app, outro)
-    return outro
+    app.page.esperar(app.sincronia.ligar(ENDERECO, copia=True))
+    return Aparelho(tmp_path / "outro", pagina.dados)
 
 
 def trocar(app: AppGoiano, outro: Aparelho) -> None:
     """Os dois ficam iguais, com as telas do ``app`` como estão."""
     outro.sincronizar()
-    app.page.esperar(
-        sincronizar(
-            app.dados,
-            outro.pedir,
-            antes_de_juntar=app.guardar_tela,
-            depois_de_juntar=app.dados_mudaram,
-        )
-    )
+    app.page.esperar(app.sincronia.conversar())
+    if app.tem_janelinha:
+        tocar(app, janelinha(app), "Entendi")
     outro.sincronizar()
 
 
@@ -164,6 +163,17 @@ def test_lista_em_dia_quando_chega_e_quando_a_tela_de_cima_fecha(app, outro):
     da_frente(app).nome.value = "João Pedro"
     app.fechar_view()
     assert titulos(lista) == ["Nº 1 · João Pedro"]
+
+
+def test_a_aba_so_se_refaz_se_usa_o_que_chegou(app, outro):
+    lista = mostrar(app, TelaOrcamentos)
+    antes = lista.lista.controls
+    outro.dados.salvar_projeto(Projeto(nome="Sacada"))
+    trocar(app, outro)
+    assert lista.lista.controls is antes  # quem está rolando a lista não perde o lugar
+    outro.dados.salvar_orcamento(Orcamento(cliente=Cliente("João")))
+    trocar(app, outro)
+    assert titulos(lista) == ["Nº 1 · João"]
 
 
 # ---------------------------------------------------------------------------
@@ -410,13 +420,14 @@ def test_calculadora_usa_os_precos_que_chegaram_com_as_medidas_digitadas(app, ou
 # ---------------------------------------------------------------------------
 
 
-def test_sabe_se_ha_uma_janelinha_aberta(app):
+def test_sabe_se_ha_uma_janelinha_aberta(app, monkeypatch):
+    monkeypatch.setattr(app_goiano, "JANELINHA_SUMINDO", 1)
     app.avisar("Os avisos não contam")
     assert not app.tem_janelinha
-    janelinha = ft.AlertDialog(title="Oi")
-    app.abrir_dialogo(janelinha)
+    aberta = ft.AlertDialog(title="Oi")
+    app.abrir_dialogo(aberta)
     assert app.tem_janelinha
-    app.fechar_dialogo(janelinha)
+    app.fechar_dialogo(aberta)
     assert app.tem_janelinha  # ainda está sumindo: o que ela faz por último está por vir
     app._ultima_fechou -= 2
     assert not app.tem_janelinha

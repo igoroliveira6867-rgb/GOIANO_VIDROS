@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 class TelaCalcular:
     titulo = "Calcular"
+    mostra = ("precos", "regras")
 
     def __init__(self, app: AppGoiano) -> None:
         self.app = app

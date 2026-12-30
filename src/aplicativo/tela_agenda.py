@@ -138,6 +138,7 @@ def linha_do_servico(servico: Servico, hoje: date, ao_tocar: Callable[[], None])
 
 class TelaAgenda:
     titulo = "Agenda"
+    mostra = ("agenda", "links")
 
     def __init__(self, app: AppGoiano) -> None:
         self.app = app
@@ -1055,8 +1056,8 @@ class EditorServico:
     def _confirmar_exclusao(self, e=None) -> None:
         def excluir() -> None:
             self.excluido = True
-            self.app.dados.excluir_servico(self.servico.id)
             self.app.acompanhamento.tirar_do_ar(self.servico.id)
+            self.app.dados.excluir_servico(self.servico.id)
             self.app.fechar_view()
             self.app.avisar("Serviço excluído da agenda.")
 

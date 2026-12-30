@@ -86,7 +86,7 @@ class Aparelho:
         for chegada in self.chegadas[antes:]:
             junto.mudaram |= chegada.mudaram
             junto.renumerados |= chegada.renumerados
-            junto.disputados += chegada.disputados
+            junto.disputas += chegada.disputas
         return junto
 
     def tudo(self) -> dict:

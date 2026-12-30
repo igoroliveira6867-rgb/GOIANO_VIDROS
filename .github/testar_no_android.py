@@ -7,7 +7,8 @@ Uso (no workflow "APK Android", com o APK já instalado):
 No Android, o Python vai dentro do aplicativo e usa os certificados que vieram junto. Se eles
 faltarem, nenhum https funciona: nem o link do cliente, nem o botão de atualização. Para saber, o
 teste pede ao aplicativo para ligar a página do cliente num endereço que existe, mas é de outro
-site. "Não é o da página" quer dizer que ele falou com a internet.
+site. "Não é o da página" quer dizer que ele falou com a internet. O celular simulado às vezes
+perde a conexão por um instante, por isso são três tentativas.
 
 Deixa os prints em ``teste-android*.png`` e as mensagens do celular em ``logcat.txt``.
 """
@@ -23,6 +24,7 @@ from pathlib import Path
 
 ESPERA_ABRIR = 180  # segundos: na primeira vez o aplicativo ainda descompacta o Python
 ESPERA = 45
+TENTATIVAS = 3
 ARQUIVO_DA_TELA = "/sdcard/tela.xml"
 
 OUTRO_SITE = "api.github.com"
@@ -95,6 +97,20 @@ def tocar(coisa: Coisa) -> None:
     adb("shell", "input", "tap", str(coisa.x), str(coisa.y))
 
 
+def escrever(texto: str) -> None:
+    """Troca o que está no campo de texto. Só segue se ele ficou exatamente assim.
+
+    O campo já vem com o endereço da página de verdade da empresa, e o teste nunca pode ligar nela.
+    """
+    tocar(esperar("", tipo="EditText"))
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END", *["KEYCODE_DEL"] * 60)
+    adb("shell", "input", "text", texto)
+    time.sleep(2)
+    escrito = esperar(texto, tipo="EditText").texto.splitlines()[0]
+    if escrito != texto:
+        raise SystemExit(f"::error::No campo ficou escrito {escrito!r}, e não {texto!r}.")
+
+
 def fotografar(nome: str) -> None:
     Path(nome).write_bytes(adb("exec-out", "screencap", "-p"))
 
@@ -108,16 +124,19 @@ def testar(pacote: str) -> None:
     tocar(esperar("Ajustes"))
     tocar(esperar("Ligar a página"))
     esperar("Ligar a página do cliente")
-    tocar(esperar("", tipo="EditText"))
-    adb("shell", "input", "text", OUTRO_SITE)
-    time.sleep(2)
+    escrever(OUTRO_SITE)
     fotografar("teste-android-digitando.png")
-    tocar(esperar("Ligar"))
-    resposta = esperar(FALOU, *NAO_FALOU)
-    fotografar("teste-android-internet.png")
-    if resposta.texto.startswith(NAO_FALOU):
-        raise SystemExit(f"::error::No Android, o aplicativo ficou sem internet: {resposta.texto}")
-    print("O aplicativo falou com a internet (https).")
+    for tentativa in range(1, TENTATIVAS + 1):
+        tocar(esperar("Ligar"))
+        time.sleep(2)  # o erro da tentativa anterior sai da tela
+        resposta = esperar(FALOU, *NAO_FALOU)
+        fotografar(f"teste-android-internet-{tentativa}.png")
+        if resposta.texto.startswith(FALOU):
+            print("O aplicativo falou com a internet (https).")
+            return
+        print(f"Tentativa {tentativa}: {resposta.texto}")
+        time.sleep(10)
+    raise SystemExit("::error::No Android, o aplicativo ficou sem internet.")
 
 
 if __name__ == "__main__":
