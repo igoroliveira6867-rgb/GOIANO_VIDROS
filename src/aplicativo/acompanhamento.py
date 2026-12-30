@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 from aplicativo.rede import CONEXAO_SEGURA_FALHOU, certificado_recusado, contexto_seguro
 from aplicativo.versao import VERSAO
 
-QUEM_E_A_PAGINA = "goiano-vidros/acompanhamento"  # o mesmo de pagina_acompanhamento/src/index.js
+QUEM_E_A_PAGINA = "goiano-vidros/acompanhamento"  # o mesmo de pagina_acompanhamento/src/fichas.js
 TEMPO_LIMITE = 15  # segundos sem resposta até desistir
 FORMATO_DA_CHAVE = re.compile(r"[A-Za-z0-9_-]{43}")
 

@@ -587,11 +587,11 @@ def test_copia_que_voltou_no_tempo_recebe_o_que_faltou(aparelhos, pagina):
     computador, celular = aparelhos
     _novo(computador, "Ana")
     computador.sincronizar()
-    antes = (pagina.versao, dict(pagina.registros), dict(pagina.envios))
+    antes = pagina.fotografar()
     _novo(computador, "Bruno")
     computador.sincronizar()
     celular.sincronizar()
-    pagina.versao, pagina.registros, pagina.envios = antes
+    pagina.voltar(antes)
     celular.sincronizar()
     computador.sincronizar()
     assert _iguais(computador, celular)

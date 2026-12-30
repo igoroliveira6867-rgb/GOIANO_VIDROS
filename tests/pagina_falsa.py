@@ -1,6 +1,10 @@
-"""A página da empresa na internet (``pagina_acompanhamento/src``) de mentira, na memória."""
+"""A página da empresa na internet (``pagina_acompanhamento/src``) de mentira, na memória.
+
+Ela tem que responder igual à de verdade: ``tests/test_pagina_falsa.py`` confere.
+"""
 
 import json
+from copy import deepcopy
 
 
 class ErroDoServidor(Exception):
@@ -12,19 +16,27 @@ class DadosDaEmpresa:
 
     def __init__(self, letras_por_resposta: int = 1_000_000) -> None:
         self.letras_por_resposta = letras_por_resposta
-        self.copias = 1  # quantas vezes a cópia começou de novo
+        self.copias = 0  # quantas vezes a cópia começou de novo
+        self.apagar()
+
+    def apagar(self) -> None:
         self.versao = 0
         self.formato = 0
         self.registros: dict[tuple[str, str], tuple[int, dict | None]] = {}
         self.envios: dict[str, int] = {}  # os que já foram aceitos, e a versão que cada um fez
+        self._outra_origem()
 
-    @property
-    def origem(self) -> str:
-        return f"copia-{self.copias}"
-
-    def apagar(self) -> None:
+    def _outra_origem(self) -> None:
         self.copias += 1
-        self.versao, self.formato, self.registros, self.envios = 0, 0, {}, {}
+        self.origem = f"copia-{self.copias}"
+
+    def fotografar(self) -> dict:
+        guardado = ("versao", "formato", "registros", "envios", "origem")
+        return deepcopy({campo: getattr(self, campo) for campo in guardado})
+
+    def voltar(self, foto: dict) -> None:
+        """A cópia é trocada pela de um dia antes (o Cloudflare sabe fazer isso)."""
+        vars(self).update(deepcopy(foto))
 
     def atender(self, pedido: dict) -> dict:
         pedido = json.loads(json.dumps(pedido))  # pela internet só passa o que cabe em JSON
@@ -34,7 +46,7 @@ class DadosDaEmpresa:
             return self._resposta(True, self.envios[pedido["envio"]], [], False)
         mesma, desde = pedido["origem"] == self.origem, pedido["desde"]
         if mesma and desde > self.versao:  # a cópia voltou no tempo: para todos, é outra
-            self.copias += 1
+            self._outra_origem()
             mesma = False
         if desde == self.versao if mesma else not (pedido["origem"] or self.versao):
             if pedido["mudancas"]:

@@ -34,7 +34,7 @@ from motor.agenda import Servico
 from tests.conftest import dentro_de
 
 ENDERECO = "https://goiano-vidros.exemplo.workers.dev"
-CODIGO_DA_PAGINA = Path(__file__).parent.parent / "pagina_acompanhamento" / "src" / "index.js"
+CODIGO_DA_PAGINA = Path(__file__).parent.parent / "pagina_acompanhamento" / "src" / "fichas.js"
 
 
 # ---- endereço e o que fica guardado -----------------------------------------------------
@@ -196,7 +196,7 @@ def test_sem_internet_e_temporario(servidor):
 
 
 class PaginaFalsa:
-    """Faz o que pagina_acompanhamento/src/index.js faz, na memória."""
+    """Faz o que pagina_acompanhamento/src/fichas.js faz, na memória."""
 
     def __init__(self) -> None:
         self.chave = ""
