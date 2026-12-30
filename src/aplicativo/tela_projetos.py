@@ -56,6 +56,7 @@ from aplicativo.estilo import (
     COR_ERRO,
     COR_SECUNDARIA,
     POR_VEZ,
+    SE_FOR_ENGANO,
     botao_mostrar_mais,
     campo_decimal,
     campo_inteiro,
@@ -407,7 +408,7 @@ class TelaProjetos:
 
         dialogo = ft.AlertDialog(
             title="Excluir projeto?",
-            content=ft.Text(f"“{projeto.nome}” será apagado. Isso não pode ser desfeito."),
+            content=ft.Text(f"“{projeto.nome}” será apagado. {SE_FOR_ENGANO}"),
             actions=[
                 ft.TextButton("Cancelar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
                 ft.TextButton("Excluir", on_click=excluir, style=ft.ButtonStyle(color=COR_ERRO)),

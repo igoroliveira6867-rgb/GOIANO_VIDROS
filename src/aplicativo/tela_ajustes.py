@@ -1,4 +1,4 @@
-"""Aba Ajustes: aparelhos, página do cliente, empresa, cobrança, folgas e modelos."""
+"""Aba Ajustes: aparelhos, cópias, página do cliente, empresa, cobrança, folgas e modelos."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import flet as ft
 
 from aplicativo.estilo import campo_decimal, campo_inteiro, cartao, numero_para_campo, texto_ajuda
 from aplicativo.tela_acompanhamento import CartaoDaPagina
+from aplicativo.tela_copias import CartaoDasCopias
 from aplicativo.tela_modelos import EditorComposicao, resumo_composicao
 from aplicativo.tela_sincronia import CartaoDosAparelhos
 from aplicativo.versao import VERSAO
@@ -155,9 +156,11 @@ class TelaAjustes:
         self.como_abriu = self._ler()
         self.aparelhos = CartaoDosAparelhos(self.app)
         self.pagina_do_cliente = CartaoDaPagina(self.app)
+        self.copias = CartaoDasCopias(self.app)
         conteudo: list[ft.Control] = [
             self.app.atualizador.cartao(),
             self.aparelhos.controle,
+            self.copias.controle,
             self.pagina_do_cliente.controle,
             cartao(*self.campos_empresa.values(), titulo="Dados da empresa"),
             cartao(
@@ -195,6 +198,7 @@ class TelaAjustes:
     def link_mudou(self) -> None:
         """Acabou de falar com a página da empresa (ou não conseguiu)."""
         self.aparelhos.atualizar()
+        self.copias.atualizar()
         self.pagina_do_cliente.atualizar()
 
     def _editar_composicao(self, modelo) -> None:

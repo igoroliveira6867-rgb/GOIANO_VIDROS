@@ -86,6 +86,15 @@ def normalizar(tipo: str, dados: Dados) -> Dados:
     return _NORMALIZAR[tipo](dados)
 
 
+def por_id(tipo: str, conteudo: Any) -> Registros:
+    """Os registros que estão num arquivo de dados (``None``: ele não existe)."""
+    if tipo in UNICOS:
+        return {UNICO: conteudo} if conteudo else {}
+    itens = [item for item in conteudo or [] if isinstance(item, dict)]
+    com_id = [item if item.get("id") else normalizar(tipo, item) for item in itens]
+    return {item["id"]: item for item in com_id}
+
+
 def iguais(tipo: str, um: Dados, outro: Dados) -> bool:
     """O conteúdo é o mesmo, ainda que salvo em horas diferentes (pôs um item e tirou)."""
     if um == outro:

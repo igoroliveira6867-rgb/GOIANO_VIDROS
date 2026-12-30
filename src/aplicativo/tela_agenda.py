@@ -19,6 +19,7 @@ from aplicativo.estilo import (
     COR_ERRO,
     COR_PRINCIPAL,
     COR_SECUNDARIA,
+    SE_FOR_ENGANO,
     cartao,
     linha_de_aviso,
     mostrar_o_que_mudou,
@@ -1061,14 +1062,14 @@ class EditorServico:
             self.app.fechar_view()
             self.app.avisar("Serviço excluído da agenda.")
 
-        texto = "O serviço some da agenda. Isso não pode ser desfeito."
+        texto = "O serviço some da agenda."
         if self.servico.orcamento:
             texto += f" O orçamento nº {self.servico.orcamento} continua salvo."
         if self.app.acompanhamento.link(self.servico):
             texto += " O link que o cliente recebeu para de funcionar."
         dialogo = ft.AlertDialog(
             title="Excluir da agenda?",
-            content=ft.Text(texto),
+            content=ft.Text(f"{texto} {SE_FOR_ENGANO}"),
             actions=[
                 ft.TextButton("Voltar", on_click=lambda e: self.app.fechar_dialogo(dialogo)),
                 ft.TextButton(

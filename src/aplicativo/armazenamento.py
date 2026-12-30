@@ -15,7 +15,8 @@ Arquivos na pasta de dados:
 * ``sincronia.json``, ``base-*.json``, ``excluidos.json`` e ``enviando.json``: até onde este
   aparelho e a cópia da empresa na internet estão iguais (``aplicativo.sincronia``);
 * ``gravando.json``: só existe no meio de uma gravação de vários arquivos. Se o aplicativo fechar
-  ali, ela termina na próxima vez que ele abrir.
+  ali, ela termina na próxima vez que ele abrir;
+* ``copias/``: como estava tudo antes (``aplicativo.copias_guardadas``).
 
 As pranchas em PDF vão para ``Documentos/Goiano Vidros/Pranchas`` no computador
 (ou para a pasta ``pranchas`` dentro da pasta de dados, se não houver Documentos).
@@ -47,7 +48,7 @@ from aplicativo.sincronia import (
     Copia,
     Copias,
     Registros,
-    normalizar,
+    por_id,
 )
 from motor import Empresa, Orcamento, Regras, TabelaPrecos, agenda, tabela_exemplo
 from motor.agenda import Servico
@@ -89,6 +90,11 @@ class Armazenamento:
         self.ao_mudar_agenda: Callable[[], None] = lambda: None
         # Chamado depois de salvar qualquer coisa que os outros aparelhos também têm.
         self.ao_salvar: Callable[[], None] = lambda: None
+        # Chamado antes de mudar qualquer uma dessas coisas, com os registros que vão ser excluídos
+        # (por tipo).
+        self.antes_de_mudar: Callable[[dict[str, Registros]], None] = lambda vao_sair: None
+        # Os tipos cujo arquivo não abre mais. Quem avisa a pessoa esvazia.
+        self.estragados: set[str] = set()
         # Os tipos que podem estar diferentes da cópia da internet. Ao abrir, todos.
         self.mudados: set[str] = set(TIPOS)
         # O que já foi lido (com o carimbo do arquivo) e o texto de cada registro, para gravar. Com
@@ -133,29 +139,15 @@ class Armazenamento:
             carimbo = datetime.now().strftime("%Y%m%d-%H%M%S")
             caminho.replace(caminho.with_name(f"{caminho.stem}.corrompido-{carimbo}.json"))
             self.mudados = set(TIPOS)
+            self.estragados.add(caminho.stem)
             return None
 
     def _gravar(self, nome: str, dados: Any) -> None:
-        self._terminar_gravacao()
-        self._trocar_arquivo(nome, dados)
+        self._gravar_juntos({nome: dados})
 
     def _trocar_arquivo(self, nome: str, dados: Any) -> None:
-        # Grava num arquivo temporário e troca no fim: se o app fechar no meio,
-        # o arquivo antigo continua inteiro.
-        destino = self.pasta / nome
         texto = self._para_texto(nome, dados)
-        descritor, temporario = tempfile.mkstemp(dir=self.pasta, prefix=f".{nome}.", suffix=".tmp")
-        try:
-            with os.fdopen(descritor, "w", encoding="utf-8") as arquivo:
-                arquivo.write(texto)
-                arquivo.flush()
-                os.fsync(arquivo.fileno())  # já no disco: a luz pode acabar logo depois da troca
-            carimbo = _carimbo(temporario)
-            _insistir(lambda: os.replace(temporario, destino))
-        except BaseException:
-            Path(temporario).unlink(missing_ok=True)
-            raise
-        self._lidos[nome] = (carimbo, dados)
+        self._lidos[nome] = (gravar_inteiro(self.pasta / nome, texto.encode("utf-8")), dados)
 
     def _para_texto(self, nome: str, dados: Any) -> str:
         """Um registro por linha; o que não mudou desde a última vez já tem o texto pronto."""
@@ -184,6 +176,8 @@ class Armazenamento:
         disco encher) no meio, a gravação termina antes de qualquer outra leitura ou gravação.
         """
         self._terminar_gravacao()
+        if any(f"{tipo}.json" in arquivos for tipo in TIPOS):
+            self.antes_de_mudar({})
         if len(arquivos) > 1:
             self._trocar_arquivo(ARQUIVO_GRAVANDO, arquivos)
             self._gravando = arquivos
@@ -203,11 +197,14 @@ class Armazenamento:
     def _salvar(self, tipo: str, dados: Any) -> None:
         """Grava o que a pessoa mudou aqui e avisa quem leva para os outros aparelhos."""
         self._gravar(f"{tipo}.json", dados)
-        self._mudou(tipo)
+        self.mudou(tipo)
 
-    def _mudou(self, tipo: str) -> None:
-        self.mudados.add(tipo)
+    def mudou(self, *tipos: str) -> None:
+        """Avisa quem leva para os outros aparelhos e para as páginas dos clientes."""
+        self.mudados.update(tipos)
         self.ao_salvar()
+        if "agenda" in tipos or "empresa" in tipos:
+            self.ao_mudar_agenda()
 
     def _salvar_unico(self, tipo: str, dados: dict[str, Any]) -> None:
         """Preços, regras ou empresa. Se está tudo igual, não conta como mudança."""
@@ -240,7 +237,6 @@ class Armazenamento:
 
     def salvar_empresa(self, empresa: Empresa) -> None:
         self._salvar_unico("empresa", empresa.para_dict())
-        self.ao_mudar_agenda()
 
     # ---- orçamentos -------------------------------------------------------
     def procurar_orcamentos(self, termo: str = "") -> Iterator[Orcamento]:
@@ -355,7 +351,6 @@ class Armazenamento:
         servicos = self.registros("agenda")
         servicos[servico.id] = servico.para_dict()
         self._salvar("agenda", list(servicos.values()))
-        self.ao_mudar_agenda()
 
     def excluir_servico(self, id_servico: str) -> None:
         self._excluir("agenda", [id_servico])
@@ -368,7 +363,7 @@ class Armazenamento:
         antes = self.carregar_ligacao().codigos
         self._gravar(ARQUIVO_ACOMPANHAMENTO, ligacao.para_dict())
         if ligacao.codigos != antes:
-            self._mudou("links")
+            self.mudou("links")
 
     def tirar_link(self, id_servico: str) -> None:
         """O serviço fica sem link, e o código entra na fila dos que saem do ar."""
@@ -380,8 +375,9 @@ class Armazenamento:
 
     # ---- os mesmos dados nos outros aparelhos (aplicativo.sincronia) ----------------
     def _excluir(self, tipo: str, chaves: list[str]) -> None:
-        self._anotar_exclusao(tipo, chaves)
         registros = self.registros(tipo)
+        self.antes_de_mudar({tipo: {c: registros[c] for c in chaves if c in registros}})
+        self._anotar_exclusao(tipo, chaves)
         self._salvar(tipo, [dados for chave, dados in registros.items() if chave not in chaves])
 
     def _anotar_exclusao(self, tipo: str, chaves: list[str]) -> None:
@@ -401,12 +397,15 @@ class Armazenamento:
         if tipo == "links":
             codigos = self.carregar_ligacao().codigos
             return {chave: {"codigo": codigo} for chave, codigo in codigos.items()}
-        dados = self._ler(f"{tipo}.json")
-        if tipo in UNICOS:
-            return {UNICO: dados} if dados else {}
-        itens = [item for item in dados or [] if isinstance(item, dict)]
-        com_id = [item if item.get("id") else normalizar(tipo, item) for item in itens]
-        return {item["id"]: item for item in com_id}
+        return por_id(tipo, self._ler(f"{tipo}.json"))
+
+    def arquivos_da_empresa(self) -> dict[str, bytes]:
+        """Os arquivos dos registros, como estão agora. Os links ficam com a chave da página."""
+        self._terminar_gravacao()
+        caminhos = [self.pasta / f"{tipo}.json" for tipo in TIPOS if tipo != "links"]
+        return {
+            caminho.name: _insistir(caminho.read_bytes) for caminho in caminhos if caminho.exists()
+        }
 
     def guardar_envio(self, pedido: dict[str, Any]) -> None:
         """Antes de mandar: se a resposta se perder, o mesmo pedido vai de novo."""
@@ -532,6 +531,24 @@ class Armazenamento:
             pasta = self.pasta / "pranchas"
         pasta.mkdir(parents=True, exist_ok=True)
         return pasta
+
+
+def gravar_inteiro(destino: Path, conteudo: bytes) -> tuple[int, ...]:
+    """Grava num arquivo temporário e troca no fim: se o app fechar no meio, o antigo continua."""
+    descritor, temporario = tempfile.mkstemp(
+        dir=destino.parent, prefix=f".{destino.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(descritor, "wb") as arquivo:
+            arquivo.write(conteudo)
+            arquivo.flush()
+            os.fsync(arquivo.fileno())  # já no disco: a luz pode acabar logo depois da troca
+        carimbo = _carimbo(temporario)
+        _insistir(lambda: os.replace(temporario, destino))
+    except BaseException:
+        Path(temporario).unlink(missing_ok=True)
+        raise
+    return carimbo
 
 
 def _carimbo(caminho: Path | str) -> tuple[int, ...]:
