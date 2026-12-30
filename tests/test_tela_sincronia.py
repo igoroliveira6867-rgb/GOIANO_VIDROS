@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import flet as ft
 import pytest
 
-from aplicativo import acompanhamento, tela_sincronia
+from aplicativo import acompanhamento, copias_guardadas, tela_sincronia
 from aplicativo.acompanhamento import (
     APLICATIVO_ANTIGO,
     CODIGO_NAO_VALE,
@@ -20,7 +20,9 @@ from aplicativo.acompanhamento import (
     Ligacao,
 )
 from aplicativo.app import AppGoiano
+from aplicativo.copias_guardadas import EXCLUIR, LIGAR
 from aplicativo.sincronia import Disputa
+from aplicativo.tela_copias import TelaCopia
 from aplicativo.tela_sincronia import FALTA_ESCOLHER, Sincronia
 from motor import Cliente, Empresa, Orcamento
 from motor.agenda import Servico
@@ -856,3 +858,85 @@ def test_o_que_muda_enquanto_publica_vai_primeiro(computador, pagina, monkeypatc
     fez = [pedido.partition(" /api/")[2].partition("/")[0] for pedido in pagina.pedidos]
     assert fez == ["dados", "a", "dados", "a", "a"]
     assert {f["empresa"]["whatsapp"] for f in pagina.fichas.values()} == {"5565999990000"}
+
+
+# ---- as cópias de segurança com os aparelhos ligados -------------------------------------------
+
+
+def _abrir_copia(app: AppGoiano, motivo: str) -> TelaCopia:
+    guardadas = app.copiador.guardadas
+    tela = TelaCopia(app, guardadas.abrir(max(f for f in guardadas.feitas if f.motivo == motivo)))
+    app.abrir_view(tela.view(), editor=tela)
+    return tela
+
+
+def test_o_que_volta_da_copia_chega_no_outro_aparelho(computador, celular):
+    orcamento_salvo(computador)
+    computador.page.esperar()
+    olhar(celular)
+    computador.dados.excluir_orcamento(1)
+    computador.page.esperar()
+    olhar(celular)
+    assert clientes(celular) == {}
+    tela = _abrir_copia(computador, EXCLUIR)
+    assert "também nos outros aparelhos" in textos(tela.conteudo)
+    tela.marcados = {diferenca.qual for diferenca in tela.diferencas}
+    computador.page.esperar(tela.botao.on_click(None))
+    olhar(celular)
+    assert clientes(computador) == clientes(celular) == {1: "Maria"}
+
+
+def test_o_que_o_outro_aparelho_ja_trouxe_sai_da_lista(computador, celular):
+    orcamento_salvo(computador)
+    computador.page.esperar()
+    olhar(celular)
+    maria = celular.dados.obter_orcamento(1)
+    computador.dados.excluir_orcamento(1)
+    computador.page.esperar()
+    tela = _abrir_copia(computador, EXCLUIR)
+    tela.marcados = {diferenca.qual for diferenca in tela.diferencas}
+    maria.observacoes = "Mexeu antes de saber que excluíram"
+    celular.dados.salvar_orcamento(maria)
+    celular.page.esperar()
+    olhar(computador)
+    [diferenca] = tela.diferencas  # voltou sozinho, diferente do que era
+    assert diferenca.agora["observacoes"].startswith("Mexeu")
+    assert tela.botao.content == "Trazer de volta (1)"
+
+
+def test_antes_de_ligar_guarda_como_estava(app, pagina, tmp_path, abrir_app):
+    orcamento_salvo(app)
+    app.page.esperar(app.sincronia.ligar(ENDERECO, copia=True))
+    [feita] = [feita for feita in app.copiador.guardadas.feitas if feita.motivo == LIGAR]
+    assert len(app.copiador.guardadas.abrir(feita).registros["orcamentos"]) == 1
+
+
+def test_sem_a_copia_nao_liga(app, pagina, monkeypatch):
+    def disco_cheio(*args) -> None:
+        raise OSError("disco cheio")
+
+    orcamento_salvo(app)
+    monkeypatch.setattr(copias_guardadas, "gravar_inteiro", disco_cheio)
+    with pytest.raises(ErroDaPagina, match="Não consegui guardar uma cópia antes: disco cheio"):
+        app.page.esperar(app.sincronia.ligar(ENDERECO, copia=True))
+    assert not app.dados.carregar_ligacao().endereco
+
+
+def test_o_cartao_so_avisa_do_risco_se_nao_ha_outro_aparelho(app, pagina):
+    app.mostrar_aba(AJUSTES)
+    aviso = app.tela_da_frente.copias.so_aqui
+    assert aviso.visible
+    app.page.esperar(app.sincronia.ligar(ENDERECO, copia=True))
+    app.tela_da_frente.link_mudou()
+    assert not aviso.visible
+
+
+def test_arquivo_estragado_com_os_aparelhos_ligados_volta_sozinho(computador, tmp_path, abrir_app):
+    orcamento_salvo(computador)
+    computador.page.esperar()
+    (tmp_path / "orcamentos.json").write_text("[{", encoding="utf-8")
+    de_novo = abrir_app(tmp_path)
+    de_novo.mostrar_aba(1)
+    assert not [j for j in de_novo.page.janelinhas if isinstance(j, ft.AlertDialog)]
+    olhar(de_novo)
+    assert clientes(de_novo) == {1: "Maria"}

@@ -134,7 +134,7 @@ class Copiador:
     async def guardar_fora(self) -> None:
         """Num lugar que a pessoa escolhe: pen drive, Google Drive, Downloads..."""
         foto = self.guardadas.fotografar(FORA)
-        if not foto.arquivos:
+        if foto.vazia:
             self.app.avisar("Ainda não há nada para guardar.")
             return
         try:
@@ -297,7 +297,7 @@ class TelaCopia:
     def __init__(self, app: AppGoiano, copia: CopiaAberta) -> None:
         self.app = app
         self.copia = copia
-        self.ocupado = False
+        self.trazendo = False
         self.quantos = POR_VEZ
         self.diferencas = diferencas(app.dados, copia)
         self.marcados: set[tuple[str, str]] = set()
@@ -379,19 +379,18 @@ class TelaCopia:
         self.botao.content = f"Trazer de volta ({len(self.marcados)})"
 
     async def _trazer(self, e=None) -> None:
-        if self.ocupado or not self.marcados:
+        if self.trazendo or not self.marcados:
             return
-        self.ocupado = True
+        self.trazendo = True  # até o fim: a tela fecha, e um segundo toque ainda pode chegar
         try:
             await self.app.copiador.fazer(TRAZER)
             # Daqui até o fim nada espera: ninguém muda os dados no meio.
             escolhidos = [d.qual for d in self.diferencas if d.qual in self.marcados]
             chegada = trazer(self.app.dados, self.copia, escolhidos)
         except OSError as erro:
+            self.trazendo = False
             self.app.avisar(f"Não consegui trazer de volta: {erro}", erro=True)
             return
-        finally:
-            self.ocupado = False
         self.app.voltar_para_a_aba()
         self.app.dados_mudaram(chegada)
         quantas = "Voltou 1 coisa" if len(escolhidos) == 1 else f"Voltaram {len(escolhidos)} coisas"
