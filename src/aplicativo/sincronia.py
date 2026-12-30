@@ -86,7 +86,11 @@ def normalizar(tipo: str, dados: Dados) -> Dados:
 
 
 def iguais(tipo: str, um: Dados, outro: Dados) -> bool:
-    return um == outro or normalizar(tipo, um) == normalizar(tipo, outro)
+    """O conteúdo é o mesmo, ainda que salvo em horas diferentes (pôs um item e tirou)."""
+    if um == outro:
+        return True
+    um, outro = normalizar(tipo, um), normalizar(tipo, outro)
+    return {**um, "alterado_em": ""} == {**outro, "alterado_em": ""}
 
 
 def nome_do_registro(tipo: str, dados: Dados) -> str:
@@ -282,8 +286,12 @@ class Copias:
                 continue
             daqui, base = self.aparelho[tipo], self.base[tipo]
             for chave, dados in daqui.items():
-                if chave not in base or not iguais(tipo, dados, base[chave]):
-                    lista.append((tipo, chave, normalizar(tipo, dados)))
+                antes = base.get(chave)
+                if dados == antes:
+                    continue
+                dados = normalizar(tipo, dados)
+                if antes is None or dados != normalizar(tipo, antes):
+                    lista.append((tipo, chave, dados))
             for chave in list(self.excluidos.get(tipo, ())):
                 if chave in daqui:  # o aplicativo fechou antes de tirar: ele continua
                     self.esquecer_exclusao(tipo, chave)
