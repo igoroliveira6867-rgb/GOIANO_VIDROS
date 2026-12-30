@@ -2,9 +2,9 @@ name: Instalador Windows
 
 # Gera o instalador do aplicativo para Windows: GoianoVidros-Instalador-<versão>.exe
 #
-# Roda sozinho a cada envio (push) que mexe no aplicativo, e também pelo botão
-# Actions > Instalador Windows > Run workflow. O instalador fica em "Artifacts",
-# no fim da página da execução.
+# Roda sozinho a cada envio (push) que mexe no aplicativo, menos no ramo do site,
+# e também pelo botão Actions > Instalador Windows > Run workflow. O instalador
+# fica em "Artifacts", no fim da página da execução.
 #
 # Para publicar uma versão com link direto de download: mude "version" no
 # pyproject.toml, envie para o GitHub e crie a versão em Releases > Draft a new
@@ -13,7 +13,7 @@ name: Instalador Windows
 on:
   workflow_dispatch:
   push:
-    branches: ["**"]
+    branches: ["**", "!site"]
     paths:
       - "src/**"
       - "pyproject.toml"

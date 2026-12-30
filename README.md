@@ -83,6 +83,16 @@ tests/                 testes automáticos (pytest)
 docs/                  regras de cálculo, agenda, link do cliente, aparelhos e site
 ```
 
+## Ramos no GitHub
+
+| Ramo | O que recebe |
+|---|---|
+| `aplicativo` | As mudanças do aplicativo, das contas e da página na internet |
+| `site` | As mudanças do site dos clientes |
+| `main` | As duas partes juntas, depois de testadas |
+
+Assim, uma parte entra no `main` sem esperar a outra. Depois de cada junção, os dois ramos recebem o `main`, e a próxima mudança começa do projeto inteiro.
+
 ## Instalação (uma vez)
 
 Precisa do **Python 3.11 ou mais novo**. Na pasta do projeto:

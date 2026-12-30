@@ -2,6 +2,14 @@
 
 Quote app (Flet, for the company's staff), the company's page on the internet (Cloudflare Worker: each client follows their job there, and it keeps the copy of the data that makes all the staff's devices equal) and customer website (static pages for Cloudflare) for a glass shop in Cuiabá, Brazil, that only works with tempered glass. The owner writes in Portuguese: reply in Portuguese and keep code identifiers, UI text and docs in Portuguese.
 
+## Branches
+
+- `aplicativo`: the app, the engine and the company's page (`src/`, `pagina_acompanhamento/`, `instalador/`, their tests and docs). A new product in the catalog also needs its drawing in the site: it goes along, in this branch.
+- `site`: the customer website (`site_clientes/`, `docs/site.md`, `tests/test_site.py`). GitHub only runs the tests here, without building the installer and the APK.
+- `main`: both together, only what the owner tested and asked to merge.
+
+The owner asked for separate branches so that one part never waits for the tests of the other: never mix the two in one branch. Merge with `--no-ff`, then fast-forward BOTH branches to `main` (merge `main` into one that has work going on), so that the next job starts from the whole project.
+
 ## Layout
 
 - `src/motor/`: calculation engine, pure Python, no dependencies. Shared by the app and the site.

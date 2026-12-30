@@ -2,10 +2,10 @@ name: APK Android
 
 # Gera o aplicativo para Android: GoianoVidros-<versão>.apk
 #
-# Roda sozinho a cada envio (push) que mexe no aplicativo, e também pelo botão
-# Actions > APK Android > Run workflow. O APK fica em "Artifacts", no fim da
-# página da execução. Ao publicar uma versão em Releases (tag v + versão do
-# pyproject.toml, ex.: v0.2.0), o APK é anexado sozinho.
+# Roda sozinho a cada envio (push) que mexe no aplicativo, menos no ramo do site,
+# e também pelo botão Actions > APK Android > Run workflow. O APK fica em
+# "Artifacts", no fim da página da execução. Ao publicar uma versão em Releases
+# (tag v + versão do pyproject.toml, ex.: v0.2.0), o APK é anexado sozinho.
 #
 # Assinatura: o Android só instala uma versão nova por cima da antiga se as
 # duas tiverem a mesma assinatura. A chave fica nos segredos do repositório
@@ -22,7 +22,7 @@ name: APK Android
 on:
   workflow_dispatch:
   push:
-    branches: ["**"]
+    branches: ["**", "!site"]
     paths:
       - "src/**"
       - "pyproject.toml"
