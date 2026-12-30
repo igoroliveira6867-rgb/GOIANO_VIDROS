@@ -67,7 +67,7 @@ class Aparelho:
 
         self.dados._trocar_arquivo = trocar_ou_cair
 
-    async def _pedir(self, pedido: dict) -> dict:
+    async def pedir(self, pedido: dict) -> dict:
         self.pedidos += 1
         return self.pagina.atender(pedido)
 
@@ -77,7 +77,7 @@ class Aparelho:
         asyncio.run(
             sincronizar(
                 self.dados,
-                pedir or self._pedir,
+                pedir or self.pedir,
                 depois_de_juntar=self.chegadas.append,
                 escolha=escolha,
             )

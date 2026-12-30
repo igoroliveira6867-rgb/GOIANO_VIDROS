@@ -10,6 +10,7 @@ import pytest
 
 from aplicativo.app import AppGoiano
 from aplicativo.armazenamento import Armazenamento
+from motor import Cliente, ItemOrcamento, Orcamento
 
 
 def dentro_de(controle: ft.Control, tipo: type) -> Iterator:
@@ -20,6 +21,23 @@ def dentro_de(controle: ft.Control, tipo: type) -> Iterator:
     for filho in filhos:
         if isinstance(filho, ft.Control):
             yield from dentro_de(filho, tipo)
+
+
+def da_frente(app: AppGoiano) -> Any:
+    """O editor aberto por cima de tudo."""
+    return app._abertas[-1][1]
+
+
+def ultimo_aviso(app: AppGoiano) -> str:
+    avisos = [j for j in app.page.janelinhas if isinstance(j, ft.SnackBar)]
+    return avisos[-1].content.value
+
+
+def orcamento_salvo(app: AppGoiano, situacao: str = "Em aberto") -> Orcamento:
+    item = ItemOrcamento("janela_2f", {"largura": 1200, "altura": 1000}, ambiente="Cozinha")
+    return app.dados.salvar_orcamento(
+        Orcamento(cliente=Cliente("Maria", endereco="Rua 1"), itens=[item], situacao=situacao)
+    )
 
 
 class PaginaDeMentira:

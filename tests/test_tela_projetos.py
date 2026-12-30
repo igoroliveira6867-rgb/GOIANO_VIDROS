@@ -8,7 +8,7 @@ import pytest
 
 from aplicativo.tela_projetos import EditorProjeto
 from motor.estrutura import NAO_PASSA, OK, Bandeira, Estrutura, Modulo, PerfilManual, Projeto
-from tests.conftest import dentro_de
+from tests.conftest import da_frente, dentro_de, ultimo_aviso
 
 
 def textos(controle: ft.Control) -> list[str]:
@@ -23,7 +23,7 @@ def abrir(app):
         app.page.de_computador()
         estrutura = Estrutura(largura=largura, altura=altura, modulos=list(modulos), **dados)
         app.abrir_projeto(Projeto(nome="Obra", estruturas=[estrutura]))
-        return app._abertas[-1][1]
+        return da_frente(app)
 
     return abrir_projeto
 
@@ -73,12 +73,6 @@ def salvo(app) -> Estrutura:
     return projeto.estruturas[0]
 
 
-def aviso(app) -> str:
-    return next(
-        j for j in reversed(app.page.janelinhas) if isinstance(j, ft.SnackBar)
-    ).content.value
-
-
 # ---------------------------------------------------------------------------
 # Arrastar o alumínio
 # ---------------------------------------------------------------------------
@@ -124,7 +118,7 @@ def test_tubo_solto_na_juncao_entra_na_conta_e_vai_um_so(app, abrir):
     for y in (1890, 1930):  # logo embaixo e logo em cima da junção
         previa = arrastar(editor, da_lista(editor, "perfil", "tubo_50x50"), 1500, y)
         assert previa == "Tubo 5 × 5 cm: embaixo da bandeira"
-    assert aviso(app) == "O tubo 5 × 5 já está entre a bandeira e as peças de baixo."
+    assert ultimo_aviso(app) == "O tubo 5 × 5 já está entre a bandeira e as peças de baixo."
     assert salvo(app).bandeira.perfis == [PerfilManual("tubo_50x50", "baixo")]
     assert any(v.titulo.startswith("Tubo 5 × 5 da bandeira") for v in editor.resultado.verificacoes)
     # levar o tubo para cima da bandeira desfaz a junção
@@ -164,7 +158,7 @@ def test_levar_a_ferragem_automatica_para_outro_vidro(app, abrir):
 def test_ferragem_sem_vidro_nenhum_avisa(app, abrir):
     editor = abrir()
     assert arrastar(editor, da_lista(editor, "ferragem", "puxador"), 1500, 1000).startswith("Ponha")
-    assert aviso(app) == "Ponha antes uma porta, janela ou vidro no vão."
+    assert ultimo_aviso(app) == "Ponha antes uma porta, janela ou vidro no vão."
     assert editor.historico == []
 
 
@@ -366,7 +360,9 @@ def test_parametro_digitado_errado_avisa_e_fica_como_estava(app, abrir):
     for errado in ("0,4", "40", "99999999", "quarenta"):  # 40 cm digitado em metros, em cm...
         campo.value = errado
         campo.on_blur(None)
-        assert aviso(app) == "Espaçamento máximo dos parafusos de cima: use de 100 a 2000 mm."
+        assert (
+            ultimo_aviso(app) == "Espaçamento máximo dos parafusos de cima: use de 100 a 2000 mm."
+        )
         assert (campo.value, editor.e.parametros) == ("400", {})
     campo.value = "1000"
     campo.on_blur(None)
@@ -427,7 +423,7 @@ def test_tocar_na_lista_sem_arrastar(app, abrir):
     editor._tocar_na_lista("peca", "fixo")
     editor.selecionar(1)  # deixa de escolher
     editor._tocar_na_lista("ferragem", "puxador")
-    assert aviso(app).startswith("Escolha antes uma peça no desenho")
+    assert ultimo_aviso(app).startswith("Escolha antes uma peça no desenho")
 
 
 def test_no_celular_a_peca_so_anda_para_o_lado(app, abrir):

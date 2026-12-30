@@ -15,28 +15,12 @@ from aplicativo.tela_modelos import EditorComposicao
 from aplicativo.tela_orcamentos import EditorOrcamento
 from aplicativo.tela_precos import TelaPrecos
 from aplicativo.tela_projetos import TelaProjetos
-from motor import CATALOGO, Cliente, ItemOrcamento, Orcamento
+from motor import CATALOGO, Cliente, ItemOrcamento
 from motor.agenda import Servico, servico_do_orcamento
 from motor.estrutura import Projeto
-from tests.conftest import dentro_de
+from tests.conftest import da_frente, dentro_de, orcamento_salvo, ultimo_aviso
 
 HOJE = date.today()
-
-
-def da_frente(app: AppGoiano):
-    return app._abertas[-1][1]
-
-
-def ultimo_aviso(app: AppGoiano) -> str:
-    avisos = [j for j in app.page.janelinhas if isinstance(j, ft.SnackBar)]
-    return avisos[-1].content.value
-
-
-def orcamento_salvo(app: AppGoiano, situacao: str = "Em aberto") -> Orcamento:
-    item = ItemOrcamento("janela_2f", {"largura": 1200, "altura": 1000}, ambiente="Cozinha")
-    return app.dados.salvar_orcamento(
-        Orcamento(cliente=Cliente("Maria", endereco="Rua 1"), itens=[item], situacao=situacao)
-    )
 
 
 def test_todas_as_abas_montam(app):
