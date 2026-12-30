@@ -24,7 +24,10 @@ def dentro_de(controle: ft.Control, tipo: type) -> Iterator:
     """Os controles de um tipo, de cima para baixo."""
     if isinstance(controle, tipo):
         yield controle
-    filhos = [*(getattr(controle, "controls", None) or []), getattr(controle, "content", None)]
+    partes = [
+        getattr(controle, parte, None) for parte in ("leading", "title", "subtitle", "content")
+    ]
+    filhos = [*(getattr(controle, "controls", None) or []), *partes]
     for filho in filhos:
         if isinstance(filho, ft.Control):
             yield from dentro_de(filho, tipo)

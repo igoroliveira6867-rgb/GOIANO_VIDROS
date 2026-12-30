@@ -26,7 +26,7 @@ import re
 import zipfile
 from collections.abc import Callable, Collection, Iterable
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -102,6 +102,11 @@ class Foto:
     feita: Feita
     quantos: dict[str, int]  # orçamentos, projetos e serviços
     arquivos: dict[str, bytes]
+
+    @property
+    def vazia(self) -> bool:
+        """O aplicativo acabou de ser instalado: no máximo, o contador dos números."""
+        return not self.arquivos.keys() - {"contador.json"}
 
 
 @dataclass(frozen=True)
@@ -193,11 +198,11 @@ class CopiasGuardadas:
 
     def fotografar(self, motivo: str) -> Foto:
         """Os dados como estão agora, para ``empacotar``."""
-        feita = Feita(datetime.now().replace(microsecond=0), motivo)
-        while feita in self.feitas:  # duas no mesmo segundo: uma apagaria a outra
-            feita = replace(feita, em=feita.em + timedelta(seconds=1))
+        em = datetime.now().replace(microsecond=0)
+        while em in {feita.em for feita in self.feitas}:  # duas no mesmo segundo: em ordem
+            em += timedelta(seconds=1)
         quantos = {tipo: len(self.dados.registros(tipo)) for tipo in LISTAS}
-        return Foto(feita, quantos, self.dados.arquivos_da_empresa())
+        return Foto(Feita(em, motivo), quantos, self.dados.arquivos_da_empresa())
 
     def fazer(self, motivo: str) -> Callable[[], None]:
         """Fotografa na hora e devolve o que falta: comprimir, gravar e tirar as velhas.
@@ -206,8 +211,8 @@ class CopiasGuardadas:
         já podem mudar.
         """
         foto = self.fotografar(motivo)
-        if not foto.arquivos:
-            return lambda: None  # o aplicativo acabou de ser instalado: ainda não há nada
+        if foto.vazia:
+            return lambda: None
         antes, self.feitas = self.feitas, as_que_ficam({*self.feitas, foto.feita}, foto.feita.em)
         saem = antes - self.feitas
 
