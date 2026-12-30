@@ -45,6 +45,7 @@ def ler_preco(campo: ft.TextField, obrigatorio: bool = False) -> Decimal | None:
 
 class TelaPrecos:
     titulo = "Preços"
+    mostra = ("precos",)
 
     def __init__(self, app: AppGoiano) -> None:
         self.app = app

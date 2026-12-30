@@ -23,6 +23,7 @@ from aplicativo.tela_calcular import TelaCalcular
 from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
 from aplicativo.tela_precos import TelaPrecos
 from aplicativo.tela_projetos import EditorProjeto, TelaProjetos
+from aplicativo.tela_sincronia import Sincronia
 from motor import Empresa, Orcamento, Regras, TabelaPrecos
 from motor.agenda import Servico
 from motor.estrutura import Projeto
@@ -50,6 +51,7 @@ class AppGoiano:
         self.servico_copiar = ft.Clipboard()
         self.servico_arquivos = ft.FilePicker()
         self.atualizador = Atualizador(self)
+        self.sincronia = Sincronia(self)
         self.acompanhamento = Acompanhamento(self)
 
         self.telas = [
@@ -118,6 +120,7 @@ class AppGoiano:
         )
         page.on_view_pop = lambda e: self.fechar_view()
         page.on_resize = lambda e: self._ajustar_abas()
+        page.on_app_lifecycle_state_change = self.sincronia.mudou_de_estado
         page.add(self.conteudo)
         self._ajustar_abas()
         self.mostrar_aba(0)
@@ -125,7 +128,7 @@ class AppGoiano:
             self.avisar("Os preços são de EXEMPLO. Cadastre os valores reais na aba Preços.")
         if atualizacao.pode_instalar_sozinho():
             page.run_task(self.atualizador.procurar_ao_abrir)
-        self.acompanhamento.mudou()  # manda aos clientes o que faltou da última vez
+        self.sincronia.chamar()  # manda o que faltou da última vez e recebe o que mudou
         self._testes_automaticos()
 
     def _testes_automaticos(self) -> None:
@@ -185,12 +188,15 @@ class AppGoiano:
         self.conteudo.content = tela.construir()
         self.page.update()
 
+    def abrir_ajustes(self) -> None:
+        self.mostrar_aba(next(n for n, tela in enumerate(self.telas) if tela.titulo == "Ajustes"))
+
     def atualizar_barra(self) -> None:
-        """Botões da barra de cima: os da aba atual e o aviso de versão nova."""
+        """Botões da barra de cima: os da aba atual e os avisos (versão nova, sem internet)."""
         tela = self.telas[self.aba_atual]
         acoes = tela.acoes() if hasattr(tela, "acoes") else []
-        aviso = self.atualizador.acao_da_barra()
-        self.page.appbar.actions = [aviso, *acoes] if aviso else acoes
+        avisos = (self.atualizador.acao_da_barra(), self.sincronia.acao_da_barra())
+        self.page.appbar.actions = [*filter(None, avisos), *acoes]
 
     def abrir_view(
         self,
@@ -262,7 +268,10 @@ class AppGoiano:
         return bool(self._janelinhas) or sumindo
 
     def dados_mudaram(self, chegada: Chegada) -> None:
-        """Chegou alguma coisa de outro aparelho: as telas abertas mostram."""
+        """Chegou alguma coisa de outro aparelho: as telas abertas mostram.
+
+        A aba só se refaz se usa o que chegou (``mostra``). As outras se fazem ao abrir.
+        """
         if chegada.tem("precos", "regras", "empresa"):
             self.tabela = self.dados.carregar_tabela()
             self.regras = self.dados.carregar_regras()
@@ -276,7 +285,7 @@ class AppGoiano:
                 self.fechar_view()
             o_que_e = editores[posicao].o_que_e
             self.avisar(f"{o_que_e[0].upper()}{o_que_e[1:]} foi excluído em outro aparelho.")
-        elif not editores:
+        elif not editores and chegada.tem(*self.tela_da_frente.mostra):
             self.reler_tela()
         self.page.update()
 

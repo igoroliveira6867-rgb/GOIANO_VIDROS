@@ -96,7 +96,7 @@ def test_aprovar_marca_um_servico_so_e_concluir_volta_para_o_orcamento(app):
     sim.on_click(None)
     sim.on_click(None)  # toque duplo
     assert not pergunta.open
-    asyncio.run(pergunta.on_dismiss(None))  # a janelinha sumiu da tela
+    app.page.esperar()  # a janelinha sumiu da tela
     editor._marcar_na_agenda()  # o botão do cartão, tocado de novo antes de a tela mudar
     (servico,) = app.dados.listar_servicos()
     assert (servico.fase, servico.orcamento, servico.cliente.nome) == ("pedir_vidro", 1, "Maria")
@@ -119,7 +119,7 @@ def test_recusar_cancela_o_servico_se_a_pessoa_quiser(app):
     assert pergunta.title == "Cancelar também na agenda?"
     assert app.dados.listar_servicos()[0].fase == "pedir_vidro"
     pergunta.actions[-1].on_click(None)
-    asyncio.run(pergunta.on_dismiss(None))
+    app.page.esperar()
     assert app.dados.listar_servicos()[0].fase == "cancelado"
     assert app.dados.obter_orcamento(1).situacao == "Recusado"
 
@@ -286,7 +286,7 @@ def test_excluir_orcamento_e_projeto_apaga_um_so(app):
     pergunta = app.page.janelinhas[-1]
     pergunta.actions[-1].on_click(None)
     pergunta.actions[-1].on_click(None)
-    asyncio.run(pergunta.on_dismiss(None))  # a janelinha sumiu da tela
+    app.page.esperar()  # a janelinha sumiu da tela
     assert (app.dados.listar_orcamentos(), app._abertas) == ([], [])
     assert ultimo_aviso(app) == "Orçamento excluído."
 

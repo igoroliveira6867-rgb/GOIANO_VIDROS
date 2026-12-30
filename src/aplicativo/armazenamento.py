@@ -37,7 +37,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
-from aplicativo.acompanhamento import Ligacao, Link
+from aplicativo.acompanhamento import DE_OUTRO_APARELHO, Ligacao, Link
 from aplicativo.sincronia import (
     TIPOS,
     UNICO,
@@ -196,7 +196,7 @@ class Armazenamento:
         if self._gravando:
             for nome, dados in self._gravando.items():
                 self._trocar_arquivo(nome, dados)
-            _insistir((self.pasta / ARQUIVO_GRAVANDO).unlink)
+            _insistir(lambda: (self.pasta / ARQUIVO_GRAVANDO).unlink(missing_ok=True))
             self._lidos.pop(ARQUIVO_GRAVANDO, None)
             self._gravando = {}
 
@@ -489,7 +489,7 @@ class Armazenamento:
             ligacao.links = {
                 chave: link
                 if (link := ligacao.links.get(chave)) and link.codigo == codigo
-                else Link(codigo)
+                else Link(codigo, DE_OUTRO_APARELHO)
                 for chave, codigo in codigos.items()
             }
             return ARQUIVO_ACOMPANHAMENTO, ligacao.para_dict()

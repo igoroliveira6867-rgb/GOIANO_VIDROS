@@ -266,6 +266,7 @@ def nome_curto(nome: str, criado: bool) -> str:
 
 class TelaProjetos:
     titulo = "Projetos"
+    mostra = ("projetos", "orcamentos", "agenda")
 
     def __init__(self, app: AppGoiano) -> None:
         self.app = app

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from motor import Empresa, ItemOrcamento, Orcamento, Regras, TabelaPrecos
@@ -110,10 +110,20 @@ def nome_do_registro(tipo: str, dados: Dados) -> str:
 _FALTA = object()  # deste lado o campo não existe
 
 
+@dataclass(frozen=True)
+class Disputa:
+    """O mesmo campo mudado em dois aparelhos: ficou o que foi salvo por último."""
+
+    campo: str  # "observacoes", "itens[ab12].quantidade"
+    ficou: Any
+    saiu: Any
+    registro: str = ""  # "o orçamento nº 12 (Maria)"
+
+
 def _juntar(
-    base: Any, meu: Any, outro: Any, meu_vence: bool, perdidos: list[str], onde: str
+    base: Any, meu: Any, outro: Any, meu_vence: bool, disputas: list[Disputa], onde: str
 ) -> Any:
-    """As mudanças dos dois lados num valor só. Em ``perdidos``, os campos em que não deu."""
+    """As mudanças dos dois lados num valor só. Em ``disputas``, os campos em que não deu."""
     if meu == outro or outro == base:
         return meu
     if meu == base:
@@ -127,7 +137,7 @@ def _juntar(
                 meu.get(campo, _FALTA),
                 outro.get(campo, _FALTA),
                 meu_vence,
-                perdidos,
+                disputas,
                 f"{onde}.{campo}" if onde else campo,
             )
             if valor is not _FALTA:
@@ -135,13 +145,14 @@ def _juntar(
         return junto
     if _tem_ids(meu) and _tem_ids(outro):
         antes = base if _tem_ids(base) else []
-        return _juntar_listas(antes, meu, outro, meu_vence, perdidos, onde)
+        return _juntar_listas(antes, meu, outro, meu_vence, disputas, onde)
     if meu is _FALTA or outro is _FALTA:
         # Um lado tirou e o outro mudou (a ferragem criada tem o nome num lugar e o preço em
         # outro): sai de todos, para não voltar pela metade.
         return _FALTA
-    perdidos.append(onde)
-    return meu if meu_vence else outro
+    ficou, saiu = (meu, outro) if meu_vence else (outro, meu)
+    disputas.append(Disputa(onde, ficou, saiu))
+    return ficou
 
 
 def _tem_ids(lista: Any) -> bool:
@@ -157,7 +168,7 @@ def _juntar_listas(
     meu: list[Dados],
     outro: list[Dados],
     meu_vence: bool,
-    perdidos: list[str],
+    disputas: list[Disputa],
     onde: str,
 ) -> list[Dados]:
     """Itens de um orçamento, estruturas de um projeto: cada um é juntado com o seu par."""
@@ -167,7 +178,7 @@ def _juntar_listas(
         era = antes.get(chave)
         if chave in daqui and chave in de_la:
             juntos[chave] = _juntar(
-                era, daqui[chave], de_la[chave], meu_vence, perdidos, f"{onde}[{chave}]"
+                era, daqui[chave], de_la[chave], meu_vence, disputas, f"{onde}[{chave}]"
             )
         else:
             item = daqui.get(chave) or de_la[chave]
@@ -199,7 +210,7 @@ def _desagrupar(tipo: str, dados: Dados) -> Dados:
 
 def juntar_registros(
     tipo: str, base: Dados | None, meu: Dados, outro: Dados
-) -> tuple[Dados, list[str]]:
+) -> tuple[Dados, list[Disputa]]:
     """Junta o que dois aparelhos fizeram no mesmo registro.
 
     Devolve também os campos que os dois mudaram: neles ficou só o mais novo.
@@ -214,19 +225,19 @@ def juntar_registros(
     if base is None and tipo in DE_ESCOLHER:
         base = {}  # nenhum aparelho tinha salvo ainda: os dois saíram dos valores de fábrica
     minha_hora, outra_hora = meu["alterado_em"], outro["alterado_em"]
-    perdidos: list[str] = []
+    disputas: list[Disputa] = []
     junto = _juntar(
         {} if base is None else _agrupar(tipo, normalizar(tipo, base)),
         _agrupar(tipo, meu),
         _agrupar(tipo, outro),
         minha_hora > outra_hora,
-        perdidos,
+        disputas,
         "",
     )
     if junto == _agrupar(tipo, outro):
-        return outro, perdidos
+        return outro, disputas
     dados = {**_desagrupar(tipo, junto), "alterado_em": max(minha_hora, outra_hora)}
-    return normalizar(tipo, dados), perdidos
+    return normalizar(tipo, dados), disputas
 
 
 def juntar_digitado(antes: Modelo | None, digitado: Modelo, atual: Modelo) -> Modelo:
@@ -344,7 +355,7 @@ class Chegada:
 
     mudaram: set[tuple[str, str]] = field(default_factory=set)  # (tipo, id)
     renumerados: dict[int, int] = field(default_factory=dict)  # número antigo → novo
-    disputados: list[str] = field(default_factory=list)  # registros em que ficou só o mais novo
+    disputas: list[Disputa] = field(default_factory=list)
 
     def tem(self, *tipos: str) -> bool:
         return any(tipo in tipos for tipo, _ in self.mudaram)
@@ -399,9 +410,9 @@ def receber(
         elif entrando and tipo in DE_ESCOLHER:
             fica = outro if escolha == DA_EMPRESA else normalizar(tipo, meu)
         else:
-            fica, perdidos = juntar_registros(tipo, antes, meu, outro)
-            if perdidos:
-                chegada.disputados.append(nome_do_registro(tipo, fica))
+            fica, disputas = juntar_registros(tipo, antes, meu, outro)
+            registro = nome_do_registro(tipo, fica)
+            chegada.disputas += [replace(disputa, registro=registro) for disputa in disputas]
         if fica is not None or outro is None:
             copias.esquecer_exclusao(tipo, chave)
         if fica != meu:

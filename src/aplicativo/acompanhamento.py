@@ -8,7 +8,7 @@ A página fica na internet (pasta ``pagina_acompanhamento``). Aqui está como fa
    acompanha, e ``tirar()`` tira.
 3. ``trocar_dados()`` manda e recebe a cópia dos dados da empresa (``aplicativo.sincronia``).
 4. ``convidar()`` dá um código curto e ``entrar()`` troca ele pela chave, em outro aparelho.
-   ``trocar_chave()`` deixa de fora um aparelho perdido.
+   ``trocar_chave()`` deixa de fora um aparelho perdido e ``apagar_tudo()`` tira tudo da internet.
 
 ``Ligacao`` é o que fica guardado: o endereço, a chave e o link de cada serviço. Quem decide a
 hora é ``aplicativo.tela_acompanhamento`` e ``aplicativo.tela_sincronia``. Este módulo não usa o
@@ -35,18 +35,27 @@ from aplicativo.rede import CONEXAO_SEGURA_FALHOU, certificado_recusado, context
 from aplicativo.versao import VERSAO
 
 QUEM_E_A_PAGINA = "goiano-vidros/acompanhamento"  # o mesmo de pagina_acompanhamento/src/fichas.js
+ENDERECO_DA_EMPRESA = "acompanhe.goianovidros.com.br"  # o que já vem escrito
 TEMPO_LIMITE = 15  # segundos sem resposta até desistir
 TEMPO_DOS_DADOS = 60  # os dados são maiores, e a internet da obra pode ser lenta
 FORMATO_DA_CHAVE = re.compile(r"[A-Za-z0-9_-]{43}")
+FORMATO_DO_CODIGO = re.compile(r"\d{8}")  # o curto, para ligar outro aparelho
+DE_OUTRO_APARELHO = "de outro aparelho"  # em ``Link.publicado``: quem pôs no ar foi ele
+NAO_ESTA_EM_DIA = 412  # outro aparelho mudou alguma coisa: receber antes de publicar
 
 SEM_RESPOSTA = "Não consegui falar com a página. Confira a internet."
 FORA_DO_AR = "A página não está respondendo agora."
 CHAVE_RECUSADA = "A página não aceita mais a chave deste aparelho."
+FORA_DOS_OUTROS = (
+    "Este aparelho não está mais ligado aos outros: a chave da empresa mudou. Para ligar de novo, "
+    "peça um código no outro aparelho e digite aqui, em Ajustes."
+)
+DADOS_APAGADOS = "Os dados da empresa foram apagados da internet."
 OUTRA_VERSAO = "A página na internet é de outra versão e precisa ser publicada de novo."
 NAO_E_A_PAGINA = "Esse endereço não é o da página de acompanhamento."
 JA_LIGADA = (
-    "Esta página já está ligada a outro aparelho. Nele, abra Ajustes > Ligar outro aparelho e "
-    "cole aqui o código que aparecer."
+    "Esta página já está ligada a outro aparelho. Peça um código nele (Ajustes > Ligar outro "
+    "aparelho) e digite neste, também em Ajustes."
 )
 PAGINA_ANTIGA = "A página da empresa ainda não sabe guardar os dados: publique ela de novo."
 APLICATIVO_ANTIGO = (
@@ -55,6 +64,7 @@ APLICATIVO_ANTIGO = (
 )
 CODIGO_NAO_VALE = "Esse código não vale mais. Peça outro no aparelho que já está ligado."
 RESPOSTA_ESTRANHA = "A página respondeu uma coisa que este aplicativo não entende."
+MUDOU_AGORA = "Outro aparelho acabou de mudar alguma coisa."
 
 
 class ErroDaPagina(Exception):
@@ -80,7 +90,7 @@ class Link:
     """O link de um serviço."""
 
     codigo: str
-    publicado: str = ""  # resumo da última ficha que a página recebeu
+    publicado: str = ""  # resumo da última ficha que a página recebeu; vazio: não se sabe
 
 
 @dataclass
@@ -92,6 +102,7 @@ class Ligacao:
     links: dict[str, Link] = field(default_factory=dict)  # id do serviço → link
     a_tirar: list[str] = field(default_factory=list)  # códigos que falta tirar do ar
     copia: bool = False  # os dados também vão para a página (``aplicativo.sincronia``)
+    chave_nova: str = ""  # a troca de chave foi pedida, e a resposta ainda não chegou
 
     @property
     def codigos(self) -> dict[str, str]:
@@ -101,11 +112,18 @@ class Ligacao:
     def link(self, id_servico: str) -> str:
         """O link do serviço, para mandar ao cliente (vazio se não tem)."""
         link = self.links.get(id_servico)
-        return f"{self.endereco}/a/{link.codigo}" if link else ""
+        return f"{self.endereco}/a/{link.codigo}" if link and self.endereco else ""
 
     @property
-    def codigo_para_outro_aparelho(self) -> str:
+    def codigo_de_recuperacao(self) -> str:
+        """Com ele, qualquer aparelho entra: é o endereço e a própria chave."""
         return f"{self.endereco}#{self.chave}"
+
+    def codigo_curto(self, codigo: str) -> str:
+        """O que digitar no outro aparelho. Só leva o endereço se a página não for a da empresa."""
+        if self.endereco == f"https://{ENDERECO_DA_EMPRESA}":
+            return f"{codigo[:4]} {codigo[4:]}"
+        return f"{self.endereco}#{codigo}"
 
     def para_dict(self) -> dict[str, Any]:
         return {
@@ -117,6 +135,7 @@ class Ligacao:
             },
             "a_tirar": self.a_tirar,
             "copia": self.copia,
+            "chave_nova": self.chave_nova,
         }
 
     @classmethod
@@ -130,6 +149,7 @@ class Ligacao:
             },
             a_tirar=[str(codigo) for codigo in dados.get("a_tirar") or []],
             copia=bool(dados.get("copia", False)),
+            chave_nova=str(dados.get("chave_nova", "")),
         )
 
 
@@ -146,7 +166,7 @@ def resumo(ficha: dict[str, Any]) -> str:
 def ler_endereco(texto: str) -> tuple[str, str]:
     """Separa o que a pessoa colou em endereço e chave.
 
-    A chave só vem no código de "Ligar outro aparelho" (``https://endereço#chave``).
+    A chave só vem no código de recuperação (``https://endereço#chave``).
     """
     texto = texto.strip()
     if not texto:
@@ -162,9 +182,24 @@ def ler_endereco(texto: str) -> tuple[str, str]:
             "O endereço está incompleto. Ele é assim: goiano-vidros.sua-conta.workers.dev"
         )
     if partes.fragment and not FORMATO_DA_CHAVE.fullmatch(partes.fragment):
-        raise ErroDaPagina("O código do outro aparelho veio cortado. Copie e cole ele inteiro.")
+        raise ErroDaPagina("O código veio cortado. Copie e cole ele inteiro.")
     protocolo = "http" if neste_computador else "https"
     return f"{protocolo}://{nome}" + (f":{porta}" if porta else ""), partes.fragment
+
+
+def ler_codigo(texto: str) -> tuple[str, str]:
+    """O endereço da página e o código curto, ou a chave se for o de recuperação.
+
+    O curto (8 números) é da página da empresa. Se ela estiver em outro lugar, o endereço vem junto
+    (``endereço#12345678``).
+    """
+    endereco, tem_endereco, codigo = texto.strip().rpartition("#")
+    curto = re.sub(r"[\s.-]", "", codigo)
+    if FORMATO_DO_CODIGO.fullmatch(curto):
+        return ler_endereco(endereco or ENDERECO_DA_EMPRESA)[0], curto
+    if not tem_endereco:
+        raise ErroDaPagina("O código tem 8 números. Confira no outro aparelho.")
+    return ler_endereco(texto)
 
 
 # ---- pedidos à página ----------------------------------------------------------------------
@@ -228,6 +263,8 @@ def _traduzir(codigo: int) -> ErroDaPagina:
         return ErroDaPagina(CHAVE_RECUSADA, chave_recusada=True, codigo=codigo)
     if codigo == 409:
         return ErroDaPagina(OUTRA_VERSAO, codigo=codigo)
+    if codigo == NAO_ESTA_EM_DIA:
+        return ErroDaPagina(MUDOU_AGORA, temporario=True, codigo=codigo)
     if codigo == 429 or codigo >= 500:
         return ErroDaPagina(FORA_DO_AR, temporario=True, codigo=codigo)
     return ErroDaPagina(f"{NAO_E_A_PAGINA} (erro {codigo})", codigo=codigo)
@@ -240,6 +277,11 @@ def conferir(endereco: str, com_dados: bool = False) -> None:
         raise ErroDaPagina(NAO_E_A_PAGINA)
     if com_dados and not pagina.get("dados"):
         raise ErroDaPagina(PAGINA_ANTIGA)
+
+
+def tem_dono(endereco: str) -> bool:
+    """Alguém já cadastrou uma chave? Sem nenhuma, a página está vazia."""
+    return bool(pedir("GET", f"{endereco}/api").get("ligada"))
 
 
 def ligar(endereco: str, chave: str, com_dados: bool = False) -> None:
@@ -280,6 +322,9 @@ def trocar_dados(endereco: str, chave: str, pedido: dict[str, Any]) -> dict[str,
     try:
         resposta = pedir("POST", f"{endereco}/api/dados", chave, corpo, TEMPO_DOS_DADOS)
     except ErroDaPagina as erro:
+        if erro.chave_recusada:
+            mensagem = FORA_DOS_OUTROS if tem_dono(endereco) else DADOS_APAGADOS
+            raise ErroDaPagina(mensagem, chave_recusada=True, codigo=401) from erro
         if erro.codigo == 409:
             raise ErroDaPagina(APLICATIVO_ANTIGO, codigo=409) from erro
         if erro.codigo == 404:
@@ -329,3 +374,13 @@ def entrar(endereco: str, codigo: str) -> str:
 def trocar_chave(endereco: str, chave: str, nova: str) -> None:
     """Dali para a frente só vale a nova: quem tem a antiga fica de fora."""
     pedir("POST", f"{endereco}/api/chave", chave, {"nova": nova})
+
+
+def apagar_tudo(endereco: str, chave: str) -> None:
+    """A página volta ao começo: sem os dados, sem as páginas dos clientes e sem dono."""
+    try:
+        pedir("DELETE", f"{endereco}/api", chave)
+    except ErroDaPagina as erro:
+        # Se a resposta de antes se perdeu, ela já está vazia e não conhece mais chave nenhuma.
+        if not erro.chave_recusada or tem_dono(endereco):
+            raise
