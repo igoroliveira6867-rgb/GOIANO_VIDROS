@@ -1,14 +1,17 @@
-"""Abre o aplicativo no celular Android simulado e confere, pela tela, se ele fala com a internet.
+"""Abre o aplicativo no celular Android simulado e confere, pela tela, o que só o Android mostra.
 
 Uso (no workflow "APK Android", com o APK já instalado):
 
     python .github/testar_no_android.py br.com.goianovidros.goiano_vidros
 
-No Android, o Python vai dentro do aplicativo e usa os certificados que vieram junto. Se eles
-faltarem, nenhum https funciona: nem o link do cliente, nem o botão de atualização. Para saber, o
-teste pede ao aplicativo para ligar a página do cliente num endereço que existe, mas é de outro
-site. "Não é o da página" quer dizer que ele falou com a internet. O celular simulado às vezes
-perde a conexão por um instante, por isso são três tentativas.
+1. A internet. No Android, o Python vai dentro do aplicativo e usa os certificados que vieram
+   junto. Se eles faltarem, nenhum https funciona: nem os dados iguais nos aparelhos, nem o link do
+   cliente, nem o botão de atualização. Para saber, o teste pede ao aplicativo para ligar a página
+   do cliente num endereço que existe, mas é de outro site. "Não é o da página" quer dizer que ele
+   falou com a internet. O celular simulado às vezes perde a conexão por um instante, por isso são
+   três tentativas.
+2. A cópia de segurança fora do aplicativo: as telas de salvar e de escolher um arquivo são do
+   Android. O teste guarda uma cópia em Downloads e abre a mesma.
 
 Deixa os prints em ``teste-android*.png`` e as mensagens do celular em ``logcat.txt``.
 """
@@ -25,6 +28,9 @@ from pathlib import Path
 ESPERA_ABRIR = 180  # segundos: na primeira vez o aplicativo ainda descompacta o Python
 ESPERA = 45
 TENTATIVAS = 3
+ROLAGENS = 12
+DA_PARA_TOCAR = 12  # pontos: menos que isso é só a beirada do botão
+ESPERAR_AVISO = 7  # segundos: o aviso de baixo tampa os botões até sumir
 ARQUIVO_DA_TELA = "/sdcard/tela.xml"
 
 OUTRO_SITE = "api.github.com"
@@ -43,6 +49,7 @@ class Coisa:
     tipo: str
     x: int
     y: int
+    altura: int
 
 
 def adb(*comando: str) -> bytes:
@@ -68,6 +75,7 @@ def ler(xml: bytes) -> list[Coisa]:
                 tipo=no.get("class", "").rpartition(".")[2],
                 x=(esquerda + direita) // 2,
                 y=(topo + base) // 2,
+                altura=base - topo,
             )
         )
     return coisas
@@ -79,18 +87,45 @@ def tela() -> list[Coisa]:
     return ler(adb("exec-out", "cat", ARQUIVO_DA_TELA))
 
 
+def achar(vistas: list[Coisa], *textos: str, tipo: str = "") -> Coisa | None:
+    """O que começa com um dos textos (e é deste tipo)."""
+    achadas = [c for c in vistas if c.texto.startswith(textos) and c.tipo.endswith(tipo)]
+    # O de texto mais curto: "Ligar" é o botão "Ligar", e não o "Ligar a página".
+    return min(achadas, key=lambda coisa: len(coisa.texto), default=None)
+
+
+def resumir(vistas: list[Coisa]) -> str:
+    return " | ".join(coisa.texto.replace("\n", " ") for coisa in vistas if coisa.texto)
+
+
 def esperar(*textos: str, tipo: str = "", segundos: int = ESPERA) -> Coisa:
     """Espera aparecer algo que começa com um dos textos (e que é deste tipo)."""
     vistas: list[Coisa] = []
     fim = time.monotonic() + segundos
     while time.monotonic() < fim:
         vistas = tela() or vistas
-        achadas = [c for c in vistas if c.texto.startswith(textos) and c.tipo.endswith(tipo)]
-        if achadas:  # "Ligar" é o botão "Ligar", e não o "Ligar a página"
-            return min(achadas, key=lambda coisa: len(coisa.texto))
+        achada = achar(vistas, *textos, tipo=tipo)
+        if achada:
+            return achada
         time.sleep(1)
-    na_tela = " | ".join(coisa.texto.replace("\n", " ") for coisa in vistas if coisa.texto)
+    na_tela = resumir(vistas)
     raise SystemExit(f"::error::Não apareceu {textos}{tipo} em {segundos} s. Na tela: {na_tela}")
+
+
+def rolar_ate(texto: str) -> Coisa:
+    """Rola a tela para baixo até aparecer o botão."""
+    tamanho = adb("shell", "wm", "size").decode()  # "Physical size: 320x640"
+    largura, altura = map(int, tamanho.split()[-1].split("x"))
+    meio, de, para = largura // 2, altura * 6 // 10, altura * 4 // 10
+    vistas: list[Coisa] = []
+    for _ in range(ROLAGENS):
+        vistas = tela() or vistas
+        achada = achar(vistas, texto)
+        if achada and achada.altura >= DA_PARA_TOCAR:
+            return achada
+        adb("shell", "input", "swipe", *map(str, (meio, de, meio, para, 600)))
+        time.sleep(1)
+    raise SystemExit(f"::error::Rolei e não achei {texto!r}. Na tela: {resumir(vistas)}")
 
 
 def tocar(coisa: Coisa) -> None:
@@ -122,7 +157,33 @@ def testar(pacote: str) -> None:
     print("O aplicativo abriu.")
 
     tocar(esperar("Ajustes"))
-    tocar(esperar("Ligar a página"))
+    testar_copia()
+    testar_internet()
+
+
+def testar_copia() -> None:
+    """Guarda uma cópia de segurança em Downloads e abre a mesma, pelas telas do Android."""
+    tocar(esperar("Salvar ajustes"))  # num aparelho novo, sem isto não há nada para guardar
+    time.sleep(ESPERAR_AVISO)
+    tocar(rolar_ate("Guardar fora daqui"))
+    salvar = esperar("SAVE", "Save", "SALVAR", "Salvar", tipo="Button")
+    fotografar("teste-android-copia-1.png")
+    tocar(salvar)
+    esperar("Cópia guardada")
+    fotografar("teste-android-copia-2.png")
+    time.sleep(ESPERAR_AVISO)
+    tocar(rolar_ate("Abrir uma de fora"))
+    arquivo = esperar("Goiano Vidros 20")
+    fotografar("teste-android-copia-3.png")
+    tocar(arquivo)
+    esperar("Está tudo igual a agora")
+    fotografar("teste-android-copia-4.png")
+    print("Guardou uma cópia de segurança fora do aplicativo e abriu a mesma.")
+    tocar(esperar("Voltar"))
+
+
+def testar_internet() -> None:
+    tocar(rolar_ate("Ligar a página"))
     esperar("Ligar a página do cliente")
     escrever(OUTRO_SITE)
     fotografar("teste-android-digitando.png")
