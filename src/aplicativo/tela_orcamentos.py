@@ -15,6 +15,7 @@ from aplicativo.estilo import (
     COR_ERRO,
     COR_PRINCIPAL,
     POR_VEZ,
+    SE_FOR_ENGANO,
     botao_mostrar_mais,
     campo_decimal,
     cartao,
@@ -838,9 +839,9 @@ class EditorOrcamento:
             self.app.fechar_view()
             self.app.avisar("Orçamento excluído.")
 
-        texto = "Essa ação não pode ser desfeita."
+        texto = SE_FOR_ENGANO
         if self._servicos():
-            texto += " O serviço marcado na agenda continua lá."
+            texto = f"O serviço marcado na agenda continua lá. {texto}"
         dialogo = ft.AlertDialog(
             title="Excluir orçamento?",
             content=ft.Text(texto),

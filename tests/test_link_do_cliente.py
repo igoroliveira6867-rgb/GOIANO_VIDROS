@@ -204,12 +204,13 @@ def test_resposta_perdida_e_desfeita_nao_engana_o_cliente(ligado, pagina, monkey
 
     async def mudar_e_desfazer() -> None:
         tela._mudar_fase(tela.servicos[0], "pronto_retirar")
-        enviando = asyncio.ensure_future(ligado.page._tarefas.pop(0))
+        enviando = [asyncio.ensure_future(tarefa) for tarefa in ligado.page._tarefas]
+        ligado.page._tarefas.clear()
         while ligado.acompanhamento.erro is None:
             await asyncio.sleep(0.001)
         assert pagina.situacoes == ["Vidro pronto"]  # chegou, sem o aplicativo saber
         tela._desfazer("ana", "pronto_retirar")
-        await enviando
+        await asyncio.gather(*enviando)
 
     ligado.page.esperar(mudar_e_desfazer())
     assert pagina.situacoes == ["Pedido confirmado"]

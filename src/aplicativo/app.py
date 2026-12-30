@@ -20,6 +20,7 @@ from aplicativo.tela_agenda import EditorServico, TelaAgenda
 from aplicativo.tela_ajustes import TelaAjustes
 from aplicativo.tela_atualizacao import Atualizador, gravar_busca_para_teste
 from aplicativo.tela_calcular import TelaCalcular
+from aplicativo.tela_copias import Copiador
 from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
 from aplicativo.tela_precos import TelaPrecos
 from aplicativo.tela_projetos import EditorProjeto, TelaProjetos
@@ -51,6 +52,7 @@ class AppGoiano:
         self.servico_copiar = ft.Clipboard()
         self.servico_arquivos = ft.FilePicker()
         self.atualizador = Atualizador(self)
+        self.copiador = Copiador(self)
         self.sincronia = Sincronia(self)
         self.acompanhamento = Acompanhamento(self)
 
@@ -187,6 +189,7 @@ class AppGoiano:
         )
         self.conteudo.content = tela.construir()
         self.page.update()
+        self.copiador.avisar_estragados()  # se um arquivo não abre, foi agora que se descobriu
 
     def abrir_ajustes(self) -> None:
         self.mostrar_aba(next(n for n, tela in enumerate(self.telas) if tela.titulo == "Ajustes"))
@@ -225,6 +228,11 @@ class AppGoiano:
             ao_fechar()
         self.reler_tela()
         self.page.update()
+
+    def voltar_para_a_aba(self) -> None:
+        """Fecha tudo o que está aberto por cima dela."""
+        while self._abertas:
+            self.fechar_view()
 
     @property
     def tela_da_frente(self) -> Any:

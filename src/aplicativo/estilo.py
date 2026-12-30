@@ -21,6 +21,10 @@ FILTRO_DECIMAL = ft.InputFilter(
 Handler = Callable[..., Any] | None
 
 POR_VEZ = 40  # cartões numa lista comprida; os outros aparecem em "Mostrar mais"
+SE_FOR_ENGANO = (
+    "Se for engano, dá para trazer de volta por 30 dias, neste mesmo aparelho, em Ajustes > "
+    "Cópias de segurança."
+)
 
 
 def numero_para_campo(valor: Decimal | int) -> str:

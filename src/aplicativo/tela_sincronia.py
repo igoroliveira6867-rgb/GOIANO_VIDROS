@@ -38,6 +38,7 @@ from aplicativo.acompanhamento import (
     ler_endereco,
     nova_chave,
 )
+from aplicativo.copias_guardadas import LIGAR
 from aplicativo.estilo import COR_ERRO, cartao, linha_de_aviso, texto_ajuda
 from aplicativo.sincronia import (
     DA_EMPRESA,
@@ -248,6 +249,11 @@ class Sincronia:
         dados = self.app.dados
         async with self.um_por_vez:
             await asyncio.to_thread(acompanhamento.ligar, endereco, chave, copia)
+            if copia:
+                try:
+                    await self.app.copiador.fazer(LIGAR)  # os preços podem virar os da empresa
+                except OSError as erro:
+                    raise ErroDaPagina(f"Não consegui guardar uma cópia antes: {erro}") from erro
             ligacao = dados.carregar_ligacao()
             if endereco != ligacao.endereco or chave == ligacao.chave:
                 for link in ligacao.links.values():
