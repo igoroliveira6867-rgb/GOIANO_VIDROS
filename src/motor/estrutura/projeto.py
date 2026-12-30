@@ -19,12 +19,12 @@ barra: o plano de corte junta os pedaços de todas as estruturas).
 from __future__ import annotations
 
 import math
-import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from motor.estrutura.tipos import SUBSTRATOS, TIPOS_MODULO, parametro_no_limite
+from motor.ids import id_do_conteudo, novo_id
 
 LADOS = ("esquerda", "direita")
 ABERTURAS_LIGHT_HOLDER = ("esquerda", "direita", "centro")
@@ -54,10 +54,6 @@ PERFIL_TUBO = "tubo_50x50"  # o tubo 5 × 5 da junção
 
 def _agora() -> str:
     return datetime.now().isoformat(timespec="seconds")
-
-
-def _novo_id() -> str:
-    return uuid.uuid4().hex[:12]
 
 
 def _inteiro(valor: Any, padrao: int) -> int:
@@ -302,7 +298,7 @@ class Estrutura:
     bandeira: Bandeira | None = None
     modulos: list[Modulo] = field(default_factory=list)
     parametros: dict[str, float] = field(default_factory=dict)  # troca os padrões
-    id: str = field(default_factory=_novo_id)
+    id: str = field(default_factory=novo_id)
 
     def para_dict(self) -> dict[str, Any]:
         return {
@@ -362,7 +358,7 @@ class Estrutura:
     def copiar(self) -> Estrutura:
         """Cópia independente (com outro id), para "Duplicar estrutura"."""
         copia = Estrutura.de_dict(self.para_dict())
-        copia.id = _novo_id()
+        copia.id = novo_id()
         copia.nome = f"{self.nome} (cópia)"
         return copia
 
@@ -380,7 +376,7 @@ class Projeto:
     barra_mm: int = 6000  # comprimento da barra de alumínio
     serra_mm: int = 4  # o que cada corte gasta
     orcamento: int = 0  # número do último orçamento gerado deste projeto
-    id: str = field(default_factory=_novo_id)
+    id: str = field(default_factory=novo_id)
     criado_em: str = field(default_factory=_agora)
     alterado_em: str = field(default_factory=_agora)
 
@@ -408,14 +404,19 @@ class Projeto:
         cliente): ela vira a "Estrutura 1" do projeto.
         """
         padrao = cls()
+        id_projeto = str(dados.get("id") or padrao.id)
         if isinstance(dados.get("estruturas"), list):
-            estruturas = [Estrutura.de_dict(d) for d in dados["estruturas"] if isinstance(d, dict)]
+            estruturas = [
+                Estrutura.de_dict({"id": id_do_conteudo(id_projeto, posicao), **estrutura})
+                for posicao, estrutura in enumerate(dados["estruturas"])
+                if isinstance(estrutura, dict)
+            ]
         else:
             antiga = Estrutura.de_dict(dados)
             antiga.nome = "Estrutura 1"
             estruturas = [antiga]
         return cls(
-            id=str(dados.get("id") or padrao.id),
+            id=id_projeto,
             nome=str(dados.get("nome") or padrao.nome),
             cliente=str(dados.get("cliente") or ""),
             local=str(dados.get("local") or ""),
@@ -425,18 +426,18 @@ class Projeto:
             barra_mm=max(500, _inteiro(dados.get("barra_mm"), padrao.barra_mm)),
             serra_mm=max(0, _inteiro(dados.get("serra_mm"), padrao.serra_mm)),
             orcamento=max(0, _inteiro(dados.get("orcamento"), 0)),
-            criado_em=str(dados.get("criado_em") or padrao.criado_em),
+            criado_em=str(dados.get("criado_em") or dados.get("alterado_em") or padrao.criado_em),
             alterado_em=str(dados.get("alterado_em") or padrao.alterado_em),
         )
 
     def copiar(self) -> Projeto:
         """Cópia independente (com outros ids), para "Duplicar projeto"."""
         copia = Projeto.de_dict(self.para_dict())
-        copia.id = _novo_id()
+        copia.id = novo_id()
         copia.nome = f"{self.nome} (cópia)"
         copia.orcamento = 0
         for estrutura in copia.estruturas:
-            estrutura.id = _novo_id()
+            estrutura.id = novo_id()
         copia.criado_em = copia.alterado_em = _agora()
         return copia
 

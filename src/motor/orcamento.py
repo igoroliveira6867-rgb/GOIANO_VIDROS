@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
 from motor.dinheiro import ZERO, para_decimal
+from motor.ids import id_do_conteudo, novo_id
 from motor.modelos import Peca, TrechoPerfil, UsoFerragem
 
 SITUACOES = ("Em aberto", "Aprovado", "Recusado", "Concluído")
@@ -154,9 +155,15 @@ class ItemOrcamento:
     ambiente: str = ""  # ex.: "Banheiro da suíte"
     com_instalacao: bool = True
     projeto: MateriaisProjeto | None = None  # item gerado a partir de um projeto
+    id: str = field(default_factory=novo_id, compare=False)
+
+    def copiar(self) -> ItemOrcamento:
+        """Outro item igual a este (com outro id), para "Duplicar"."""
+        return replace(self, medidas=dict(self.medidas), id=novo_id())
 
     def para_dict(self) -> dict[str, Any]:
         dados = {
+            "id": self.id,
             "modelo": self.modelo,
             "medidas": dict(self.medidas),
             "cor": self.cor,
@@ -183,6 +190,7 @@ class ItemOrcamento:
             ambiente=str(dados.get("ambiente", "")),
             com_instalacao=bool(dados.get("com_instalacao", True)),
             projeto=MateriaisProjeto.de_dict(projeto) if isinstance(projeto, dict) else None,
+            id=str(dados.get("id") or novo_id()),
         )
 
 
@@ -196,12 +204,17 @@ class Orcamento:
     deslocamento: Decimal = ZERO  # frete/deslocamento cobrado à parte
     observacoes: str = ""
     situacao: str = SITUACOES[0]
+    # O número que tinha, se precisou mudar: outro aparelho já tinha usado o mesmo.
+    numero_antigo: int = 0
+    id: str = field(default_factory=novo_id, compare=False)
+    alterado_em: str = ""  # quando foi salvo pela última vez; vazio nos de antes da 0.8
 
     def valido_ate(self, validade_dias: int) -> date:
         return self.data + timedelta(days=validade_dias)
 
     def para_dict(self) -> dict[str, Any]:
         return {
+            "id": self.id,
             "numero": self.numero,
             "data": self.data.isoformat(),
             "cliente": self.cliente.para_dict(),
@@ -210,17 +223,29 @@ class Orcamento:
             "deslocamento": str(self.deslocamento),
             "observacoes": self.observacoes,
             "situacao": self.situacao,
+            "numero_antigo": self.numero_antigo,
+            "alterado_em": self.alterado_em,
         }
 
     @classmethod
     def de_dict(cls, dados: dict[str, Any]) -> Orcamento:
+        # Os salvos até a 0.7 não têm id. Ganham um que sai do conteúdo, para ser sempre o
+        # mesmo até o arquivo ser gravado de novo.
+        id_orcamento = str(dados.get("id") or id_do_conteudo(dados))
+        itens = [
+            ItemOrcamento.de_dict({"id": id_do_conteudo(id_orcamento, posicao), **item})
+            for posicao, item in enumerate(dados.get("itens", []))
+        ]
         return cls(
             numero=int(dados.get("numero", 0)),
             data=date.fromisoformat(dados["data"]) if dados.get("data") else date.today(),
             cliente=Cliente.de_dict(dados.get("cliente", {})),
-            itens=[ItemOrcamento.de_dict(item) for item in dados.get("itens", [])],
+            itens=itens,
             desconto_pct=para_decimal(dados.get("desconto_pct", "0")),
             deslocamento=para_decimal(dados.get("deslocamento", "0")),
             observacoes=str(dados.get("observacoes", "")),
             situacao=str(dados.get("situacao", SITUACOES[0])),
+            numero_antigo=_inteiro(dados.get("numero_antigo")),
+            id=id_orcamento,
+            alterado_em=str(dados.get("alterado_em", "")),
         )

@@ -11,7 +11,6 @@ com o site da têmpera vai usar: os nomes e as explicações podem mudar, as cha
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time
@@ -19,6 +18,7 @@ from typing import Any
 
 from motor.datas import data_curta, formatar_hora
 from motor.erros import ErroDeCalculo
+from motor.ids import novo_id
 from motor.modelos import obter_modelo
 from motor.orcamento import Cliente, ItemOrcamento, Orcamento
 
@@ -61,10 +61,6 @@ TIPOS_COM_VIDRO = ("instalacao", "entrega")
 # Quem mudou a fase. "manual" é uma pessoa no aplicativo; a integração com a têmpera
 # usa outro nome (ex.: "blindex"), e o histórico mostra a diferença.
 ORIGEM_MANUAL = "manual"
-
-
-def _novo_id() -> str:
-    return uuid.uuid4().hex[:12]
 
 
 def _agora() -> datetime:
@@ -117,7 +113,7 @@ class Servico:
     pedido_tempera: str = ""  # número do pedido no site da têmpera
     previsao_tempera: date | None = None  # quando a têmpera disse que fica pronto
     observacoes: str = ""
-    id: str = field(default_factory=_novo_id)
+    id: str = field(default_factory=novo_id)
     criado_em: datetime = field(default_factory=_agora)
     alterado_em: datetime = field(default_factory=_agora)
 
@@ -299,7 +295,7 @@ class Servico:
             pedido_tempera=str(dados.get("pedido_tempera", "")),
             previsao_tempera=_ler_data(dados.get("previsao_tempera")),
             observacoes=str(dados.get("observacoes", "")),
-            id=str(dados.get("id") or _novo_id()),
+            id=str(dados.get("id") or novo_id()),
             criado_em=criado,
             alterado_em=_ler_momento(dados.get("alterado_em"), criado),
         )

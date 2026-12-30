@@ -70,6 +70,12 @@ class Ligacao:
     chave: str = ""  # continua guardada ao desligar: a página só aceita esta
     links: dict[str, Link] = field(default_factory=dict)  # id do serviço → link
     a_tirar: list[str] = field(default_factory=list)  # códigos que falta tirar do ar
+    copia: bool = False  # os dados também vão para a página (``aplicativo.sincronia``)
+
+    @property
+    def codigos(self) -> dict[str, str]:
+        """Id do serviço → código do link dele."""
+        return {chave: link.codigo for chave, link in self.links.items()}
 
     def link(self, id_servico: str) -> str:
         """O link do serviço, para mandar ao cliente (vazio se não tem)."""
@@ -89,6 +95,7 @@ class Ligacao:
                 for chave, link in self.links.items()
             },
             "a_tirar": self.a_tirar,
+            "copia": self.copia,
         }
 
     @classmethod
@@ -101,6 +108,7 @@ class Ligacao:
                 for chave, link in (dados.get("links") or {}).items()
             },
             a_tirar=[str(codigo) for codigo in dados.get("a_tirar") or []],
+            copia=bool(dados.get("copia", False)),
         )
 
 
