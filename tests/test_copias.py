@@ -326,10 +326,8 @@ def test_o_numero_que_mudou_ao_juntar_os_aparelhos_continua_o_novo(tmp_path):
     dados._salvar("orcamentos", [novo])
     dados.excluir_servico("s")
     dados.excluir_projeto("p")
-    assert {d.tipo for d in diferencas(dados, copia)} == {
-        "projetos",
-        "agenda",
-    }  # o número não conta
+    # O número novo não conta como diferença.
+    assert [d.tipo for d in diferencas(dados, copia)] == ["projetos", "agenda"]
     trazer(dados, copia, tudo(copia, dados))
     assert dados.obter_servico("s").orcamento == dados.obter_projeto("p").orcamento == 8
     assert nomes(dados) == {8: "Ana"}
@@ -343,6 +341,8 @@ def test_copia_de_outro_aparelho_com_os_mesmos_numeros(tmp_path):
     copia = fotografia(outro)
     dados, _ = aparelho(tmp_path / "este")
     orcamento(dados, "Zeca")
+    faltam = [d.era["numero"] for d in diferencas(dados, copia) if d.tipo == "orcamentos"]
+    assert faltam == [2, 1]  # com o número que a pessoa conhece, do mais novo para o mais velho
     chegada = trazer(dados, copia, tudo(copia, dados))
     assert nomes(dados) == {3: "Ana", 2: "Bia", 1: "Zeca"}
     assert chegada.renumerados == {1: 3}

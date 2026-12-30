@@ -499,6 +499,7 @@ class Sincronia:
         campo: ft.TextField,
         ligar: Callable[[str], Awaitable[None]],
         depois: Callable[[], None],
+        *embaixo: ft.Control,
     ) -> None:
         """Uma janelinha com um campo. Só fecha quando dá certo; senão, mostra por quê."""
 
@@ -522,7 +523,7 @@ class Sincronia:
         dialogo = ft.AlertDialog(
             title=ft.Text(titulo, size=18),
             content=ft.Column(
-                [*explicacao, campo],
+                [*explicacao, campo, *embaixo],
                 tight=True,
                 spacing=14,
                 width=380,
@@ -799,12 +800,12 @@ class CartaoDosAparelhos(CartaoDaInternet):
                 ft.Text(
                     "No aparelho que já está ligado, abra Ajustes e toque em “Ligar outro "
                     "aparelho”. Ele mostra um código de 8 números."
-                ),
-                ft.Row([outro]),
+                )
             ],
             campo,
             self.app.sincronia.entrar,
             lambda: self.app.avisar("Ligado. Os dados da empresa estão chegando."),
+            ft.Row([outro]),
         )
 
     async def _convidar(self, e=None) -> None:

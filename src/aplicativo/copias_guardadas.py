@@ -343,12 +343,15 @@ class _Numeros:
         return era
 
 
+_ORDEM = ("precos", "regras", "empresa", *LISTAS)
+
+
 def diferencas(dados: Armazenamento, copia: CopiaAberta) -> list[Diferenca]:
-    """O que está na cópia e não está aqui, ou não está igual."""
+    """O que está na cópia e não está aqui, ou não está igual. Orçamentos: dos novos aos velhos."""
     lista = []
     try:
         numeros = _Numeros(copia, dados.registros("orcamentos"))
-        for tipo in ("precos", "regras", "empresa", *LISTAS):
+        for tipo in _ORDEM:
             daqui = dados.registros(tipo)
             for chave, guardado in copia.registros[tipo].items():
                 agora = daqui.get(chave)
@@ -357,6 +360,7 @@ def diferencas(dados: Armazenamento, copia: CopiaAberta) -> list[Diferenca]:
                 era = numeros.acertar(tipo, guardado, agora)
                 if agora is None or not iguais(tipo, agora, era):
                     lista.append(Diferenca(tipo, chave, era, agora))
+        lista.sort(key=lambda d: (_ORDEM.index(d.tipo), -d.era.get("numero", 0)))
     except (KeyError, TypeError, ValueError, AttributeError) as erro:
         raise CopiaInvalida(COPIA_ESTRAGADA) from erro
     return lista

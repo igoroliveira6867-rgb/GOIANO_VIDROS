@@ -283,7 +283,8 @@ class TelaCopias:
         finally:
             self.abrindo.visible = False
             self.app.page.update()
-        self.app.abrir_view(tela.view(), editor=tela)
+        if self.app.tela_da_frente is self:  # a pessoa pode ter voltado enquanto abria
+            self.app.abrir_view(tela.view(), editor=tela)
 
 
 # ---------------------------------------------------------------------------
@@ -393,8 +394,12 @@ class TelaCopia:
             return
         self.app.voltar_para_a_aba()
         self.app.dados_mudaram(chegada)
-        quantas = "Voltou 1 coisa" if len(escolhidos) == 1 else f"Voltaram {len(escolhidos)} coisas"
-        aviso = f"{quantas}, como estava em {self.copia.em:%d/%m às %H:%M}."
+        aviso = (
+            "Voltou 1 coisa, como estava"
+            if len(escolhidos) == 1
+            else f"Voltaram {len(escolhidos)} coisas, como estavam"
+        )
+        aviso += f" em {self.copia.em:%d/%m às %H:%M}."
         if chegada.renumerados:
             aviso += (
                 " O orçamento de número repetido ganhou outro, e a busca acha pelos dois."
