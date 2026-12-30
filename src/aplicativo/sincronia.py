@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from motor import Empresa, Orcamento, Regras, TabelaPrecos
 from motor.agenda import Servico
@@ -52,6 +52,7 @@ LETRAS_POR_ENVIO = 400_000  # o que passar disso vai em mais de uma vez
 Dados = dict[str, Any]
 Registros = dict[str, Dados]  # id → dados, de um tipo só
 Mudanca = tuple[str, str, Dados | None]  # tipo, id e os dados (``None``: foi excluído)
+Modelo = TypeVar("Modelo", TabelaPrecos, Regras, Empresa)
 
 
 # ---- um registro -------------------------------------------------------------------------
@@ -226,6 +227,17 @@ def juntar_registros(
         return outro, perdidos
     dados = {**_desagrupar(tipo, junto), "alterado_em": max(minha_hora, outra_hora)}
     return normalizar(tipo, dados), perdidos
+
+
+def juntar_digitado(antes: Modelo | None, digitado: Modelo, atual: Modelo) -> Modelo:
+    """O que a pessoa digitou numa tela que mostrava ``antes``, por cima do que vale agora.
+
+    Os preços e os ajustes só são salvos no botão: enquanto isso, podem ter chegado outros.
+    """
+    if antes is None or antes == atual:
+        return digitado
+    junto = _juntar(antes.para_dict(), digitado.para_dict(), atual.para_dict(), True, [], "")
+    return type(digitado).de_dict(junto)
 
 
 # ---- os registros de um lado ---------------------------------------------------------------

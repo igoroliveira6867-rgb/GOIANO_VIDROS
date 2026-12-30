@@ -193,6 +193,7 @@ class FormularioItem:
             spacing=12,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         )
+        self._montar_medidas()
         self.atualizar_opcoes()
 
     # ---- montagem -----------------------------------------------------------
@@ -243,7 +244,6 @@ class FormularioItem:
         self.dd_acabamento.options = [ft.DropdownOption(key=a, text=a) for a in acabamentos]
         if self.dd_acabamento.value not in acabamentos:
             self.dd_acabamento.value = acabamentos[0] if acabamentos else None
-        self._montar_medidas()
         self._atualizar_espessuras()
         self.recalcular()
 

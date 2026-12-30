@@ -7,6 +7,7 @@ aprovado (cartão "O cliente aprovou?", em ``tela_orcamentos.py``).
 from __future__ import annotations
 
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import date, time
 from typing import TYPE_CHECKING
 
@@ -20,8 +21,10 @@ from aplicativo.estilo import (
     COR_SECUNDARIA,
     cartao,
     linha_de_aviso,
+    mostrar_o_que_mudou,
     texto_ajuda,
 )
+from aplicativo.sincronia import nome_do_registro
 from aplicativo.tela_acompanhamento import CartaoDoLink
 from motor import ErroDeCalculo, agenda, calcular_orcamento, formatar_reais, link_whatsapp
 from motor import texto_aviso_servico as texto_para_o_cliente
@@ -152,19 +155,19 @@ class TelaAgenda:
             ],
             selected=["calendario"],
             show_selected_icon=False,
-            on_change=lambda e: self.atualizar(),
+            on_change=lambda e: self.reler(),
         )
         self.busca = ft.TextField(
             hint_text="Buscar por cliente, endereço ou pedido",
             prefix_icon=ft.Icons.SEARCH,
-            on_change=lambda e: self.atualizar(),
+            on_change=lambda e: self.reler(),
             dense=True,
             col={"xs": 12, "md": 7},
         )
         self.filtro = ft.Dropdown(
             label="Mostrar",
             value="andamento",
-            on_select=lambda e: self.atualizar(),
+            on_select=lambda e: self.reler(),
             expand=True,
         )
         self.corpo = ft.Column(
@@ -191,10 +194,10 @@ class TelaAgenda:
         )
 
     def construir(self) -> ft.Control:
-        self.atualizar()
+        self.reler()
         return self.pagina
 
-    def atualizar(self) -> None:
+    def reler(self) -> None:
         self.hoje = date.today()
         self.servicos = self.app.dados.listar_servicos()
         self.ligacao = self.app.dados.carregar_ligacao()
@@ -208,7 +211,7 @@ class TelaAgenda:
     def link_mudou(self) -> None:
         """Mandou para a página dos clientes: só redesenha se parou ou voltou a funcionar."""
         if self.link_parado != (self.app.acompanhamento.erro is not None):
-            self.atualizar()
+            self.reler()
 
     def _novo(self) -> None:
         dia = self.calendario.dia if self.modo.selected == ["calendario"] else None
@@ -285,7 +288,7 @@ class TelaAgenda:
         self.modo.selected = ["fases"]
         self.filtro.value = filtro
         self.busca.value = ""
-        self.atualizar()
+        self.reler()
 
     def _lista_do_dia(self, dia: date) -> list[ft.Control]:
         titulo = data_por_extenso(dia)
@@ -521,7 +524,7 @@ class TelaAgenda:
         if fase == servico.fase:
             return
         mensagem = mudar_fase(self.app, servico, fase)
-        self.atualizar()
+        self.reler()
         if fase == "na_tempera" and not (servico.pedido_tempera or servico.previsao_tempera):
             self._perguntar_da_tempera(servico)
         else:
@@ -534,7 +537,6 @@ class TelaAgenda:
             return
         self.app.dados.salvar_servico(servico)
         self.app.dados.acertar_orcamento(servico.orcamento)
-        self.atualizar()
         self.app.reler_tela()
 
     def _perguntar_da_tempera(self, servico: Servico) -> None:
@@ -562,7 +564,7 @@ class TelaAgenda:
             servico.pedido_tempera = (pedido.value or "").strip()
             servico.previsao_tempera = previsao[0]
             self.app.dados.salvar_servico(servico)
-            self.atualizar()
+            self.reler()
             self.app.fechar_dialogo(dialogo)
 
         dialogo = ft.AlertDialog(
@@ -616,6 +618,7 @@ class EditorServico:
     def __init__(self, app: AppGoiano, servico: Servico, novo: bool = False) -> None:
         self.app = app
         self.servico = servico
+        self.salvo = deepcopy(servico)  # como ele está no arquivo
         self.novo = novo
         self.mexeu = False
         self.excluido = False
@@ -669,7 +672,17 @@ class EditorServico:
         self.cartao_ligacao = cartao(self.ligacao, titulo="Orçamento")
         self.link = CartaoDoLink(app, lambda: self.servico, self._salvar)
         self.link.controle.visible = not novo
-        self._preencher()
+        self.campos = (
+            (self.descricao, lambda s: s.descricao),
+            (self.observacoes, lambda s: s.observacoes),
+            (self.nome, lambda s: s.cliente.nome),
+            (self.telefone, lambda s: s.cliente.telefone),
+            (self.endereco, lambda s: s.cliente.endereco),
+            (self.pedido, lambda s: s.pedido_tempera),
+            (self.hora, lambda s: formatar_hora(s.hora) if s.hora else ""),
+        )
+        mostrar_o_que_mudou(self.campos, None, servico)
+        self._atualizar()
 
     def _campo(self, rotulo: str, **opcoes) -> ft.TextField:
         return ft.TextField(
@@ -754,22 +767,10 @@ class EditorServico:
             ],
         )
 
-    def _preencher(self) -> None:
-        """Põe o serviço nos campos."""
+    def _atualizar(self) -> None:
+        """Desenha de novo tudo o que não é campo de digitar."""
         servico = self.servico
         self.tipo.value = servico.tipo
-        self.descricao.value = servico.descricao
-        self.observacoes.value = servico.observacoes
-        self.nome.value = servico.cliente.nome
-        self.telefone.value = servico.cliente.telefone
-        self.endereco.value = servico.cliente.endereco
-        self.pedido.value = servico.pedido_tempera
-        self.hora.value = formatar_hora(servico.hora) if servico.hora else ""
-        self._atualizar()
-
-    def _atualizar(self) -> None:
-        """Desenha de novo o que depende do serviço: fase, dia, avisos e orçamento."""
-        servico = self.servico
         self.dia.content = data_curta(servico.data, self.hoje) if servico.data else "Escolher o dia"
         self.tirar_dia.visible = servico.data is not None
         self.outros_do_dia.value = self._ja_marcados()
@@ -898,7 +899,7 @@ class EditorServico:
             return
         self._ler_campos()
         mensagem = mudar_fase(self.app, self.servico, fase)
-        self.mexeu = False
+        self._foi_salvo()
         self._atualizar()
         self.app.avisar(mensagem)
 
@@ -976,7 +977,6 @@ class EditorServico:
             self.hora.error = "Ex.: 14:30"
             return False
         self.hora.error = None
-        self.hora.value = formatar_hora(servico.hora) if servico.hora else ""
         return True
 
     def _tem_conteudo(self) -> bool:
@@ -987,10 +987,19 @@ class EditorServico:
 
     # ---- salvar e excluir ------------------------------------------------------------------
     def _salvar(self, e=None) -> None:
+        self.guardar()
+        if not self.hora.error:  # "14h30" vira "14:30"
+            self.hora.value = formatar_hora(self.servico.hora) if self.servico.hora else ""
+
+    def guardar(self) -> None:
         self._ler_campos()
         if self.mexeu and not self.novo and not self.excluido:
             self.app.dados.salvar_servico(self.servico)
-            self.mexeu = False
+            self._foi_salvo()
+
+    def _foi_salvo(self) -> None:
+        self.salvo = deepcopy(self.servico)
+        self.mexeu = False
 
     def _marcar(self, e=None) -> None:
         if not self.novo:
@@ -1016,12 +1025,28 @@ class EditorServico:
             return
         self._salvar()
 
-    def ao_voltar(self) -> None:
-        """Voltou de uma tela aberta por cima (o orçamento): pega o que mudou lá."""
-        salvo = self.app.dados.obter_servico(self.servico.id)
-        if salvo is not None:
-            self.servico = salvo
-            self._preencher()
+    @property
+    def o_que_e(self) -> str:
+        return nome_do_registro("agenda", self.servico.para_dict())
+
+    def reler(self) -> bool:
+        """Pega o que mudou fora desta tela: no orçamento, em cima dela, ou em outro aparelho.
+
+        O que está digitado e ainda não foi salvo continua nos campos. Devolve se o serviço ainda
+        existe.
+        """
+        if self.novo:
+            return True  # ainda não está na agenda
+        agora = self.app.dados.obter_servico(self.servico.id)
+        if agora is None:
+            self.excluido = True
+            return False
+        mostrar_o_que_mudou(self.campos, self.salvo, agora)
+        self.tipo.value = agora.tipo
+        self.salvo, self.servico = deepcopy(agora), agora
+        self._ler_campos()
+        self._atualizar()
+        return True
 
     def link_mudou(self) -> None:
         """Acabou de mandar para a página do cliente (ou não conseguiu)."""

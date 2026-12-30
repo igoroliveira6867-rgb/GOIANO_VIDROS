@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from decimal import Decimal
 from typing import Any
 
@@ -83,6 +83,19 @@ def campo_decimal(
         width=width,
         dense=True,
     )
+
+
+def mostrar_o_que_mudou(
+    campos: Iterable[tuple[ft.TextField, Callable[[Any], str]]], antes: Any, agora: Any
+) -> None:
+    """Põe nos campos o que é diferente entre dois registros (``antes=None``: põe tudo).
+
+    Nos outros campos não mexe: pode ter alguém digitando neles.
+    """
+    for campo, texto in campos:
+        if antes is None or texto(antes) != texto(agora):
+            campo.value = texto(agora)
+            campo.error = None
 
 
 def titulo_secao(texto: str) -> ft.Text:

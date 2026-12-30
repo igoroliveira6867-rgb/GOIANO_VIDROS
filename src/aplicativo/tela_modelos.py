@@ -8,8 +8,7 @@ embaixo mostra na hora o que sai numa medida de teste.
 
 from __future__ import annotations
 
-import dataclasses
-from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import flet as ft
@@ -214,22 +213,30 @@ class _LinhaFerragemUI:
 class EditorComposicao:
     """Tela para escolher os perfis e as ferragens de um modelo."""
 
-    def __init__(
-        self, app: AppGoiano, modelo: Modelo, ao_salvar: Callable[[], None] | None = None
-    ) -> None:
+    def __init__(self, app: AppGoiano, modelo: Modelo) -> None:
         self.app = app
         self.modelo = modelo
-        self.ao_salvar = ao_salvar
         self.medidas = modelo.medidas_disponiveis()
         self.exemplo = {campo.chave: campo.padrao or 1500 for campo in modelo.campos}
-        composicao = app.regras.composicao_do_modelo(modelo.chave)
-        self.linhas_perfis = [_LinhaPerfilUI(self, linha) for linha in composicao.perfis]
-        self.linhas_ferragens = [_LinhaFerragemUI(self, linha) for linha in composicao.ferragens]
         self.coluna_perfis = ft.Column(spacing=10)
         self.coluna_ferragens = ft.Column(spacing=10)
         self.coluna_exemplo = ft.Column(spacing=4)
+        self.como_abriu = app.regras.composicao_do_modelo(modelo.chave)
+        self._mostrar(self.como_abriu)
+
+    def _mostrar(self, composicao: ComposicaoModelo) -> None:
+        self.linhas_perfis = [_LinhaPerfilUI(self, linha) for linha in composicao.perfis]
+        self.linhas_ferragens = [_LinhaFerragemUI(self, linha) for linha in composicao.ferragens]
         self._montar_linhas()
         self._atualizar_exemplo()
+
+    def reler(self) -> bool:
+        """Mudou em outro aparelho: mostra, se a pessoa ainda não mexeu aqui."""
+        agora = self.app.regras.composicao_do_modelo(self.modelo.chave)
+        if agora != self.como_abriu and self._ler() == self.como_abriu:
+            self.como_abriu = agora
+            self._mostrar(agora)
+        return True
 
     # ---- opções dos menus -----------------------------------------------------
     def opcoes_perfis(self, atual: str = "") -> dict[str, str]:
@@ -363,11 +370,7 @@ class EditorComposicao:
         self._atualizar_exemplo()
 
     def _padrao(self, e=None) -> None:
-        composicao = self.modelo.composicao
-        self.linhas_perfis = [_LinhaPerfilUI(self, linha) for linha in composicao.perfis]
-        self.linhas_ferragens = [_LinhaFerragemUI(self, linha) for linha in composicao.ferragens]
-        self._montar_linhas()
-        self._atualizar_exemplo()
+        self._mostrar(self.modelo.composicao)
         self.app.avisar("Voltou ao padrão do aplicativo. Toque em Salvar para confirmar.")
 
     def _ler(self) -> ComposicaoModelo | None:
@@ -428,9 +431,7 @@ class EditorComposicao:
             composicoes.pop(self.modelo.chave, None)  # igual ao padrão: não guarda
         else:
             composicoes[self.modelo.chave] = composicao
-        regras = dataclasses.replace(self.app.regras, composicoes=composicoes)
+        regras = replace(self.app.regras, composicoes=composicoes)
         self.app.atualizar_ajustes(regras, self.app.empresa)
-        if self.ao_salvar:
-            self.ao_salvar()
         self.app.fechar_view()
         self.app.avisar(f"{self.modelo.nome}: alumínio e ferragens salvos.")
