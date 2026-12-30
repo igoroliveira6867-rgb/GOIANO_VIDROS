@@ -20,6 +20,8 @@ FILTRO_DECIMAL = ft.InputFilter(
 
 Handler = Callable[..., Any] | None
 
+POR_VEZ = 40  # cartões numa lista comprida; os outros aparecem em "Mostrar mais"
+
 
 def numero_para_campo(valor: Decimal | int) -> str:
     """Valor para mostrar num campo editável: 140 → "140", 0.25 → "0,25"."""
@@ -150,6 +152,14 @@ def linha_de_aviso(texto: str) -> ft.Control:
         ],
         spacing=6,
     )
+
+
+def botao_mostrar_mais(ao_tocar: Callable[[], None]) -> ft.Control:
+    """No fim de uma lista: com todos de uma vez, a tela ficaria cada ano mais lenta."""
+    botao = ft.OutlinedButton(
+        "Mostrar mais", icon=ft.Icons.EXPAND_MORE, on_click=lambda e: ao_tocar()
+    )
+    return ft.Row([botao], alignment=ft.MainAxisAlignment.CENTER)
 
 
 def aviso(texto: str, icone: ft.IconData = ft.Icons.INFO_OUTLINE) -> ft.Container:

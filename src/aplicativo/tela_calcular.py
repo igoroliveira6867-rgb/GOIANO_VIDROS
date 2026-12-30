@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import islice
 from typing import TYPE_CHECKING
 
 import flet as ft
@@ -62,7 +63,8 @@ class TelaCalcular:
             self.app.avisar("Corrija as medidas antes de adicionar.", erro=True)
             return
         item = self.form.resultado.item
-        abertos = [o for o in self.app.dados.listar_orcamentos() if o.situacao == "Em aberto"][:6]
+        orcamentos = self.app.dados.procurar_orcamentos()
+        abertos = list(islice((o for o in orcamentos if o.situacao == "Em aberto"), 6))
         if not abertos:
             self._colocar_no_orcamento(Orcamento(), item)
             return

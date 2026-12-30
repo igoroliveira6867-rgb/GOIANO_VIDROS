@@ -29,6 +29,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
+from itertools import islice
 from typing import TYPE_CHECKING, Any
 
 import flet as ft
@@ -54,6 +55,8 @@ from aplicativo.desenho_projeto import (
 from aplicativo.estilo import (
     COR_ERRO,
     COR_SECUNDARIA,
+    POR_VEZ,
+    botao_mostrar_mais,
     campo_decimal,
     campo_inteiro,
     texto_ajuda,
@@ -269,10 +272,11 @@ class TelaProjetos:
         self.busca = ft.TextField(
             hint_text="Buscar por nome ou cliente",
             prefix_icon=ft.Icons.SEARCH,
-            on_change=lambda e: self.reler(),
+            on_change=lambda e: self._mostrar(POR_VEZ),
             dense=True,
         )
         self.lista = ft.Column(spacing=8)
+        self.quantos = POR_VEZ
 
     def botao_flutuante(self) -> ft.FloatingActionButton:
         return ft.FloatingActionButton(
@@ -283,7 +287,7 @@ class TelaProjetos:
         )
 
     def construir(self) -> ft.Control:
-        self.reler()
+        self._mostrar(POR_VEZ)
         return ft.ListView(
             [
                 texto_ajuda(
@@ -301,22 +305,22 @@ class TelaProjetos:
         )
 
     def novo(self) -> None:
-        quantidade = len(self.app.dados.listar_projetos())
+        quantidade = len(self.app.dados.registros("projetos"))
         projeto = Projeto(nome=f"Projeto {quantidade + 1}")
         self.app.dados.salvar_projeto(projeto)
         self.app.abrir_projeto(projeto)
 
+    def _mostrar(self, quantos: int) -> None:
+        self.quantos = quantos
+        self.reler()
+
     def reler(self) -> None:
-        termo = (self.busca.value or "").strip().lower()
-        projetos = self.app.dados.listar_projetos()
-        if termo:
-            projetos = [
-                p for p in projetos if termo in p.nome.lower() or termo in p.cliente.lower()
-            ]
+        achados = self.app.dados.procurar_projetos(self.busca.value or "")
+        projetos = list(islice(achados, self.quantos))
         if not projetos:
             mensagem = (
                 "Nenhum projeto encontrado."
-                if termo
+                if self.busca.value
                 else "Nenhum projeto ainda.\nToque em “Novo” para montar o primeiro."
             )
             self.lista.controls = [
@@ -333,11 +337,14 @@ class TelaProjetos:
                 )
             ]
             return
-        orcamentos = {o.numero: o for o in self.app.dados.listar_orcamentos()}
+        orcamentos = self.app.dados.orcamentos_de_numero(p.orcamento for p in projetos)
         servicos = self.app.dados.listar_servicos()
         self.lista.controls = [
             self._cartao(p, orcamentos.get(p.orcamento), servicos) for p in projetos
         ]
+        if next(achados, None):
+            mais = botao_mostrar_mais(lambda: self._mostrar(self.quantos + POR_VEZ))
+            self.lista.controls.append(mais)
 
     def _cartao(
         self, projeto: Projeto, orcamento: Orcamento | None, servicos: list[Servico]
