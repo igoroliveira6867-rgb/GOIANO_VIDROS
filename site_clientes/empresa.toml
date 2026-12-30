@@ -1,0 +1,97 @@
+# Dados da Goiano Vidros que aparecem no site. Tudo o que está aqui é PÚBLICO.
+# Sem o WhatsApp e a cidade, o site não é montado para a internet (só a prévia).
+# Como montar e publicar: docs/site.md
+
+whatsapp = "(65) 99336-2478"  # para onde vão os pedidos
+cidade = "Cuiabá - MT"
+
+# Daqui para baixo, o que ficar vazio não aparece no site.
+telefone = ""  # só se for um número diferente do WhatsApp
+endereco = "Rua Onze, 7, Loteamento Belita Costa Marques"
+cep = "78091-321"
+mapa = "https://maps.google.com/?cid=6763597161990330032"  # a empresa no Google Maps
+atende = ""    # ex.: "Cuiabá, Várzea Grande e região"
+horario = ["Segunda a sexta: 8h às 18h"]  # uma linha para cada, ex.: "Sábado: 8h às 12h"
+instagram = "@goianovidros"
+marca_do_vidro = "Blindex"
+
+# Nome da cor e o tom dela na porta de exemplo, com a força do escurecido nos dois últimos
+# algarismos (00 é transparente, ff tapa tudo). Para tirar uma cor do site, apague a linha.
+[cores_do_vidro]
+Incolor = "#dff3ee2e"
+Verde = "#2f8f6466"
+"Fumê" = "#15191c99"
+Bronze = "#4a2c1499"
+Refletivo = "#a9c4d4c4"
+
+[cores_do_aluminio]
+Branco = "#f4f5f5"
+Fosco = "#aab1b5"
+Bronze = "#5b4030"
+Preto = "#1d2124"
+
+# As fotos são arquivos de static/fotos, feitos com site_clientes/fotos.py.
+
+[capa]  # a da primeira tela
+arquivo = "piscina.webp"
+legenda = "Casa com portas de correr de vidro escuro, de frente para a piscina"
+
+[loja]  # a que fica junto dos contatos
+arquivo = "loja.webp"
+legenda = "A frente da vidraçaria, com vidros prontos para entregar"
+
+# Serviços feitos, na ordem em que aparecem. O produto é o que "Quero um parecido" marca no pedido.
+[[fotos]]
+arquivo = "tijolinho.webp"
+legenda = "Janelas de correr com vidro fixo embaixo"
+produto = "Janela de correr 4 folhas"
+
+[[fotos]]
+arquivo = "esquina.webp"
+legenda = "Fachada de esquina com portas de correr"
+produto = "Porta de correr 4 folhas"
+
+[[fotos]]
+arquivo = "box-canto.webp"
+legenda = "Box de canto com alumínio branco"
+produto = "Box de canto (em L)"
+
+[[fotos]]
+arquivo = "varanda.webp"
+legenda = "Varanda fechada com portas de correr"
+produto = "Porta de correr 4 folhas"
+
+[[fotos]]
+arquivo = "box-cinza.webp"
+legenda = "Box de correr com alumínio branco"
+produto = "Box frontal de correr"
+
+[[fotos]]
+arquivo = "puxador.webp"
+legenda = "Porta de 4 folhas com puxador de inox"
+produto = "Porta de correr 4 folhas"
+
+[[fotos]]
+arquivo = "janela-bandeira.webp"
+legenda = "Janela de correr com vidro fixo em cima"
+produto = "Janela de correr 2 folhas"
+
+[[fotos]]
+arquivo = "canto.webp"
+legenda = "Canto fechado com portas de correr"
+produto = "Porta de correr 4 folhas"
+
+[[fotos]]
+arquivo = "janela-marmore.webp"
+legenda = "Janela de correr com alumínio preto"
+produto = "Janela de correr 2 folhas"
+
+[[fotos]]
+arquivo = "pia.webp"
+legenda = "Portas de vidro no armário da pia"
+produto = "Outro projeto"
+
+[[fotos]]
+arquivo = "box-branco.webp"
+legenda = "Box de correr do piso ao trilho branco"
+produto = "Box frontal de correr"

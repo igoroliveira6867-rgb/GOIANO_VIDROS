@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}Página não encontrada: {{ dados.nome }}{% endblock %}
+{% block cabeca %}<meta name="robots" content="noindex">{% endblock %}
+{% block conteudo %}
+<main class="perdida faixa">
+  <div>
+    <h1>Esta página não existe</h1>
+    <p>O endereço pode ter sido digitado errado ou a página mudou de lugar.</p>
+    <p class="botoes">
+      <a class="botao" href="/">Ir para o início</a>
+      <a class="botao botao--vidro" href="{{ whatsapp }}">Falar no WhatsApp</a>
+    </p>
+  </div>
+  {{ vidro_temperado }}
+</main>
+{% endblock %}

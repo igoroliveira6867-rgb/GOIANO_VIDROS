@@ -78,9 +78,9 @@ src/
   assets/icon.png      ícone do aplicativo
 instalador/            instalador do Windows (NSIS)
 pagina_acompanhamento/ página do cliente e cópia dos dados (Cloudflare Worker), com os testes dela
-site_clientes/         site (FastAPI + HTML/CSS)
+site_clientes/         site: programa que monta as páginas, dados da empresa e fotos
 tests/                 testes automáticos (pytest)
-docs/                  regras de cálculo, agenda, link do cliente e aparelhos
+docs/                  regras de cálculo, agenda, link do cliente, aparelhos e site
 ```
 
 ## Instalação (uma vez)
@@ -187,24 +187,19 @@ Os preços, ajustes, orçamentos, projetos e a agenda ficam salvos no próprio a
 
 Vão para a internet só se você quiser: com os [aparelhos ligados](docs/aparelhos.md), fica uma cópia de tudo na página da empresa, que só os aparelhos ligados abrem; e o cliente que recebe um link vê [a página do serviço dele](docs/acompanhamento.md#o-que-o-cliente-vê).
 
-## Rodar o site
+## O site
+
+São páginas prontas, montadas por um programa em Python com os dados de `site_clientes/empresa.toml` e os produtos do catálogo. Para ver como está ficando:
 
 ```bash
-uvicorn site_clientes.main:app --reload
+python -m site_clientes.gerar --previa
 ```
 
-Abra http://127.0.0.1:8000. Os dados da empresa vêm de variáveis de ambiente, assim não é preciso mexer no código para publicar:
+```bash
+python -m http.server --directory site_clientes/previa
+```
 
-| Variável | Exemplo |
-|---|---|
-| `GOIANO_WHATSAPP` | `(62) 90000-0000` (para onde vão os pedidos do site) |
-| `GOIANO_TELEFONE` | `(62) 3000-0000` |
-| `GOIANO_ENDERECO` | `Rua ..., nº ...` |
-| `GOIANO_CIDADE` | `Cidade - GO` |
-| `GOIANO_INSTAGRAM` | `@goianovidros` |
-| `GOIANO_NOME` | `Goiano Vidros` (padrão) |
-
-Sem `GOIANO_WHATSAPP` (nem telefone), o formulário não tem para onde mandar o pedido.
+Abra http://127.0.0.1:8000. Como mudar os dados, pôr fotos (com a marca d'água) e publicar: [docs/site.md](docs/site.md).
 
 ## Testes
 
@@ -212,7 +207,11 @@ Sem `GOIANO_WHATSAPP` (nem telefone), o formulário não tem para onde mandar o 
 pytest
 ```
 
-Os da página na internet são à parte (precisa do Node.js):
+O formulário do site e a página na internet têm testes à parte (precisa do Node.js):
+
+```bash
+node --test site_clientes/testes/site.test.mjs
+```
 
 ```bash
 cd pagina_acompanhamento
@@ -234,5 +233,4 @@ Todos também rodam sozinhos no GitHub a cada envio (aba **Actions**).
 - Projeto: mais modelos (box, guarda-corpo, porta de abrir).
 - Ligar a agenda com o site da Blindex, para a fase mudar sozinha ([o que já está pronto](docs/agenda.md#para-ligar-com-o-site-da-têmpera-blindex)).
 - Fotos e medidas da obra dentro do orçamento.
-- Galeria de trabalhos no site, e o site e o link do cliente num domínio próprio.
-- Logo oficial no app e no site.
+- Logo oficial no app e no site (o nome no site foi desenhado a partir da placa da loja).
