@@ -543,7 +543,6 @@ class EditorProjeto:
             # Desfazer voltaria também o que a outra pessoa fez.
             self.historico.clear()
             self._antes_de_deslizar = None
-            self._conferir_escolhida()
             self._atualizar_campos()
         elif self._calculado_com == (self.app.tabela, self.app.regras):
             return True  # nada mudou: não mexe no desenho
@@ -1140,16 +1139,8 @@ class EditorProjeto:
         dados, indice = self.historico.pop()
         self.projeto = Projeto.de_dict(dados)
         self.indice = min(indice, len(self.projeto.estruturas) - 1)
-        self._conferir_escolhida()
         self._atualizar_campos()
         self._depois_de_mudar()
-
-    def _conferir_escolhida(self) -> None:
-        """A peça escolhida pode não existir mais."""
-        if self.selecionado is not None and self.selecionado >= len(self.e.modulos):
-            self.selecionado = None
-        if self.selecionado == -1 and not self.e.bandeira:
-            self.selecionado = None
 
     # estruturas do projeto
     def _preencher_estruturas(self) -> None:
@@ -1472,7 +1463,7 @@ class EditorProjeto:
         elif indice is not None and 0 <= indice < len(self.e.modulos):
             self.secao_peca.controls = self._campos_modulo(indice)
         else:
-            self.selecionado = None
+            self.selecionado = None  # nenhuma, ou uma que não existe mais
             self.secao_peca.controls = [
                 titulo_secao("Peça escolhida"),
                 texto_ajuda(

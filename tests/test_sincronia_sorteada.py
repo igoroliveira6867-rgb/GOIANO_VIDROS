@@ -254,7 +254,7 @@ class Situacao:
             if sorte < 0.2:
                 raise SemInternet  # chegou, mas o aplicativo não ficou sabendo
             if sorte < 0.3 and quem + 1 < len(self.aparelhos):  # outro passa na frente
-                await sincronizar(self.aparelhos[quem + 1].dados, self.aparelhos[quem + 1]._pedir)
+                await sincronizar(self.aparelhos[quem + 1].dados, self.aparelhos[quem + 1].pedir)
             elif sorte < 0.4:  # a pessoa continua trabalhando enquanto espera
                 self.sorte.choice([self.orcamento, self.servico, self.ajustes])(quem)
                 self.depois()

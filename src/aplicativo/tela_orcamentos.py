@@ -21,7 +21,7 @@ from aplicativo.estilo import (
     texto_ajuda,
 )
 from aplicativo.formulario_item import FormularioItem
-from aplicativo.sincronia import nome_do_registro
+from aplicativo.sincronia import juntar_digitado, nome_do_registro
 from aplicativo.tela_agenda import cor_da_fase, linha_do_servico, mudar_fase
 from motor import (
     SITUACOES,
@@ -470,16 +470,23 @@ class EditorOrcamento:
         if item.projeto is not None:
             self._editar_item_do_projeto(item)
             return
-        editor = EditorItem(self.app, item, lambda novo: self._por_item(replace(novo, id=item.id)))
+        editor = EditorItem(
+            self.app, item, lambda novo: self._por_item(replace(novo, id=item.id), antes=item)
+        )
         self.app.abrir_view(editor.view(), editor=editor)
 
-    def _por_item(self, item: ItemOrcamento) -> None:
-        """Põe o item no lugar dele. Um novo, ou o que tiraram enquanto isso, vai para o fim."""
-        ids = [outro.id for outro in self.orc.itens]
-        if item.id in ids:
-            self.orc.itens[ids.index(item.id)] = item
+    def _por_item(self, item: ItemOrcamento, antes: ItemOrcamento | None = None) -> None:
+        """Põe o item no lugar dele. Um novo, ou o que tiraram enquanto isso, vai para o fim.
+
+        ``antes``: como ele estava ao abrir. Se mudou outra coisa nele em outro aparelho, ficam as
+        duas mudanças.
+        """
+        itens = self.orc.itens
+        posicao = next((i for i, outro in enumerate(itens) if outro.id == item.id), None)
+        if posicao is None:
+            itens.append(item)
         else:
-            self.orc.itens.append(item)
+            itens[posicao] = juntar_digitado(antes, item, itens[posicao])
         self._depois_de_mudar_itens()
 
     def _editar_item_do_projeto(self, item: ItemOrcamento) -> None:
