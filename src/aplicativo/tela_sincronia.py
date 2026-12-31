@@ -115,6 +115,7 @@ class Sincronia:
         if e.state in (estado.SHOW, estado.RESUME, estado.RESTART):
             self.na_tela = True
             self.chamar()
+            self.app.conferir_o_dia()
         elif e.state in (estado.HIDE, estado.PAUSE, estado.DETACH):
             self.na_tela = False
             self.app.guardar_tela()  # o Android pode fechar o aplicativo a qualquer momento

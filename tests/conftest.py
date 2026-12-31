@@ -20,8 +20,10 @@ from motor import Cliente, ItemOrcamento, Orcamento
 from tests.pagina_falsa import PaginaFalsa
 
 
-def dentro_de(controle: ft.Control, tipo: type) -> Iterator:
+def dentro_de(controle: ft.Control, tipo: type, escondidos: bool = True) -> Iterator:
     """Os controles de um tipo, de cima para baixo."""
+    if not (escondidos or controle.visible):
+        return
     if isinstance(controle, tipo):
         yield controle
     partes = [
@@ -30,7 +32,7 @@ def dentro_de(controle: ft.Control, tipo: type) -> Iterator:
     filhos = [*(getattr(controle, "controls", None) or []), *partes]
     for filho in filhos:
         if isinstance(filho, ft.Control):
-            yield from dentro_de(filho, tipo)
+            yield from dentro_de(filho, tipo, escondidos)
 
 
 def da_frente(app: AppGoiano) -> Any:
@@ -52,7 +54,8 @@ def janelinha(app: AppGoiano) -> ft.AlertDialog:
 
 
 def textos(raiz: ft.Control) -> str:
-    return "\n".join(str(texto.value) for texto in dentro_de(raiz, ft.Text))
+    """O que dá para ler ali."""
+    return "\n".join(str(texto.value) for texto in dentro_de(raiz, ft.Text, escondidos=False))
 
 
 def botao(raiz: ft.Control, texto: str) -> ft.Control:

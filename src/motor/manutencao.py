@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
-from motor.agenda import Servico
+from motor.agenda import Servico, resumir
 from motor.datas import somar_meses
 from motor.empresa import so_digitos
 from motor.ids import simplificar
@@ -46,9 +46,17 @@ class Lembrete:
         return self.instalacoes[0].cliente
 
     @property
+    def titulo(self) -> str:
+        return self.instalacoes[0].titulo
+
+    @property
     def descricao(self) -> str:
         """Tudo o que foi instalado, um item por linha."""
         return "\n".join(filter(None, (s.descricao.strip() for s in self.instalacoes)))
+
+    @property
+    def descricao_curta(self) -> str:
+        return resumir(self.descricao)
 
     def vencendo(self, hoje: date) -> list[Servico]:
         """As instalações para a mensagem: as que já têm o prazo, ou quase (faltam 2 meses)."""

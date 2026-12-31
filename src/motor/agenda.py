@@ -88,6 +88,14 @@ def _ler_momento(valor: Any, padrao: datetime) -> datetime:
         return padrao
 
 
+def resumir(descricao: str) -> str:
+    """A primeira linha da descrição: "Box de canto (Suíte) e mais 2"."""
+    linhas = [linha.strip() for linha in descricao.splitlines() if linha.strip()]
+    if not linhas:
+        return ""
+    return linhas[0] + (f" e mais {len(linhas) - 1}" if len(linhas) > 1 else "")
+
+
 @dataclass(frozen=True)
 class MudancaDeFase:
     """Uma linha do histórico: entrou nesta fase, quando e quem mudou."""
@@ -138,11 +146,20 @@ class Servico:
 
     @property
     def descricao_curta(self) -> str:
-        """A primeira linha da descrição: "Box de canto (Suíte) e mais 2"."""
-        linhas = [linha.strip() for linha in self.descricao.splitlines() if linha.strip()]
-        if not linhas:
-            return ""
-        return linhas[0] + (f" e mais {len(linhas) - 1}" if len(linhas) > 1 else "")
+        return resumir(self.descricao)
+
+    @property
+    def texto_de_busca(self) -> str:
+        """Tudo por onde alguém procura o serviço, em minúsculas."""
+        partes = (
+            self.cliente.nome,
+            self.cliente.telefone,
+            self.cliente.endereco,
+            self.descricao,
+            self.pedido_tempera,
+            f"nº {self.orcamento}" if self.orcamento else "",
+        )
+        return "\n".join(partes).lower()
 
     def quando(self, hoje: date) -> str:
         """ "seg, 28/12 às 14:30", "seg, 28/12" ou "Sem dia marcado"."""
