@@ -6,6 +6,7 @@ import asyncio
 import os
 import time
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ from aplicativo.tela_sincronia import Sincronia
 from motor import Empresa, Orcamento, Regras, TabelaPrecos
 from motor.agenda import Servico
 from motor.estrutura import Projeto
+from motor.manutencao import para_avisar
 
 PLATAFORMAS_DE_COMPUTADOR = (
     ft.PagePlatform.WINDOWS,
@@ -65,6 +67,11 @@ class AppGoiano:
             TelaAjustes(self),
         ]
         self.aba_atual = 0
+        self.icones_da_agenda = (
+            ft.Icon(ft.Icons.CALENDAR_MONTH_OUTLINED),
+            ft.Icon(ft.Icons.CALENDAR_MONTH),
+        )
+        self._dia_da_conta: date | None = None  # do número em cima deles
         # Telas abertas por cima da aba, na ordem: (o que fazer ao fechar, o editor).
         self._abertas: list[tuple[Callable[[], None] | None, Any]] = []
         self.conteudo = ft.Container(expand=True)
@@ -106,8 +113,8 @@ class AppGoiano:
                     label="Projetos",
                 ),
                 ft.NavigationBarDestination(
-                    icon=ft.Icons.CALENDAR_MONTH_OUTLINED,
-                    selected_icon=ft.Icons.CALENDAR_MONTH,
+                    icon=self.icones_da_agenda[0],
+                    selected_icon=self.icones_da_agenda[1],
                     label="Agenda",
                 ),
                 ft.NavigationBarDestination(
@@ -191,8 +198,26 @@ class AppGoiano:
             tela.botao_flutuante() if hasattr(tela, "botao_flutuante") else None
         )
         self.conteudo.content = tela.construir()
+        self.contar_manutencoes()
         self.page.update()
         self.copiador.avisar_estragados()  # se um arquivo não abre, foi agora que se descobriu
+
+    def contar_manutencoes(self) -> None:
+        """O número na aba Agenda: quantos clientes falta avisar da manutenção."""
+        self._dia_da_conta = date.today()
+        quantos = len(para_avisar(self.dados.lembretes(), self._dia_da_conta))
+        for icone in self.icones_da_agenda:
+            icone.badge = str(quantos) if quantos else None
+
+    def conferir_o_dia(self) -> None:
+        """Voltou para a tela no outro dia: a Agenda e o número na aba já não são os mesmos."""
+        if self._dia_da_conta == date.today():
+            return
+        if self.tem_janelinha:  # a tela não pode mudar por baixo dela
+            self.contar_manutencoes()
+        else:
+            self.reler_tela()
+        self.page.update()
 
     def abrir_ajustes(self) -> None:
         self.mostrar_aba(next(n for n, tela in enumerate(self.telas) if tela.titulo == "Ajustes"))
@@ -253,6 +278,7 @@ class AppGoiano:
         tela = self.tela_da_frente
         if hasattr(tela, "reler"):
             tela.reler()
+        self.contar_manutencoes()
 
     def _voltar_ate(self, ja_aberto: Callable[[Any], bool]) -> bool:
         """Se a tela pedida já está aberta embaixo de outras, volta até ela.
@@ -298,6 +324,7 @@ class AppGoiano:
             self.avisar(f"{o_que_e[0].upper()}{o_que_e[1:]} foi excluído em outro aparelho.")
         elif not editores and chegada.tem(*self.tela_da_frente.mostra):
             self.reler_tela()
+        self.contar_manutencoes()
         self.page.update()
 
     def abrir_orcamento(self, orcamento: Orcamento) -> None:
@@ -344,6 +371,7 @@ class AppGoiano:
         self.empresa = juntar_digitado(empresa_antes, empresa, self.empresa)
         self.dados.salvar_regras(self.regras)
         self.dados.salvar_empresa(self.empresa)
+        self.contar_manutencoes()  # o prazo pode ter mudado
 
     # ---- mensagens e compartilhamento ------------------------------------
     def abrir_dialogo(self, dialogo: ft.DialogControl) -> None:
@@ -445,11 +473,14 @@ class AppGoiano:
         except Exception:  # navegador sem suporte: copia o texto
             await self.copiar(texto)
 
-    async def abrir_link(self, url: str) -> None:
+    async def abrir_link(self, url: str) -> bool:
+        """Abre no navegador ou no WhatsApp. Se não deu, avisa e devolve ``False``."""
         try:
             await self.servico_links.launch_url(url)
         except Exception:
             self.avisar("Não foi possível abrir o link neste aparelho.", erro=True)
+            return False
+        return True
 
 
 def _com_ela_aberta(

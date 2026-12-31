@@ -115,6 +115,7 @@ class Sincronia:
         if e.state in (estado.SHOW, estado.RESUME, estado.RESTART):
             self.na_tela = True
             self.chamar()
+            self.app.conferir_o_dia()
         elif e.state in (estado.HIDE, estado.PAUSE, estado.DETACH):
             self.na_tela = False
             self.app.guardar_tela()  # o Android pode fechar o aplicativo a qualquer momento
@@ -560,6 +561,8 @@ _NOMES_DOS_CAMPOS = {
     "data+hora": "dia e hora",
     "pedido_tempera": "nº do pedido na têmpera",
     "previsao_tempera": "previsão do vidro",
+    "aviso_manutencao": "aviso da manutenção",
+    "lembrar_manutencao": "lembrar a manutenção",
     "quantidade": "quantidade",
     "ambiente": "ambiente",
     "cor": "cor do vidro",
@@ -586,7 +589,9 @@ def _explicar(disputas: list[Disputa]) -> list[str]:
 def _valor(campo: str, valor: Any) -> str:
     if campo == "fase+historico":
         return FASES[valor[0]].nome
-    if campo in ("data+hora", "previsao_tempera"):
+    if isinstance(valor, bool):
+        return "sim" if valor else "não"
+    if campo in ("data+hora", "previsao_tempera", "aviso_manutencao"):
         dia, hora = valor if campo == "data+hora" else (valor, "")
         return f"{date.fromisoformat(dia):%d/%m/%Y} {hora}".strip() if dia else "sem dia"
     texto = str(valor).strip()

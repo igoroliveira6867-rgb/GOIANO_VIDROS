@@ -31,6 +31,7 @@ from motor.textos import (
     texto_balanco,
     texto_item_rapido,
     texto_link_do_cliente,
+    texto_manutencao,
     texto_orcamento_cliente,
     texto_pedido_temperadora,
 )
@@ -71,6 +72,7 @@ __all__ = [
     "texto_balanco",
     "texto_item_rapido",
     "texto_link_do_cliente",
+    "texto_manutencao",
     "texto_orcamento_cliente",
     "texto_pedido_temperadora",
 ]

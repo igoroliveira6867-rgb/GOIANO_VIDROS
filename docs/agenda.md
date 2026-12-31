@@ -1,6 +1,6 @@
 # Agenda
 
-Como a aba **Agenda** funciona por dentro: as fases, a ligação com o orçamento, os avisos e o que já está pronto para ligar com o site da têmpera (Blindex). As regras ficam em `src/motor/agenda.py`.
+Como a aba **Agenda** funciona por dentro: as fases, a ligação com o orçamento, os avisos, o lembrete de manutenção e o que já está pronto para ligar com o site da têmpera (Blindex). As regras ficam em `src/motor/agenda.py`, e as da manutenção, em `src/motor/manutencao.py`.
 
 ## De onde vem um serviço
 
@@ -45,6 +45,35 @@ O serviço mostra um aviso em laranja quando:
 - falta um dia (ou é hoje) e o vidro ainda não ficou pronto.
 
 Os dois primeiros contam em **atrasados**, em cima do calendário.
+
+## Manutenção das instalações
+
+Doze meses depois de uma instalação, o aplicativo lembra de avisar o cliente que está na hora da manutenção. O prazo é o que o [manual da Blindex](https://www.pilkington.com/-/media/pilkington/site-content/brazil/manual-de-conservac%CC%A7a%CC%83o---2022-%281%29.pdf) pede para o box, com base na norma NBR 14207. Dá para mudar em **Ajustes > Manutenção das instalações** (0 desliga).
+
+### Quando ele lembra
+
+- A conta começa no dia da **Instalação** concluída: o dia marcado ou, se ela foi concluída antes dele (ou não tinha dia), o da conclusão. Entrega não conta, porque não foi a empresa que instalou.
+- É um lembrete para cada **cliente e endereço**. Quem tem duas instalações na mesma casa recebe uma mensagem só, com tudo o que foi instalado. O aplicativo reconhece o cliente pelo telefone ou, se não tiver, pelo nome.
+- A conta recomeça a cada manutenção concluída e a cada aviso. Quem foi avisado e não respondeu só aparece de novo depois de mais 12 meses.
+- Com a manutenção já marcada na agenda, não precisa avisar. Se ela for cancelada, o lembrete volta.
+
+### Onde ele aparece
+
+- No **número vermelho** em cima da aba Agenda, que é quantos clientes falta avisar, e numa linha em cima do calendário. O lembrete é dentro do aplicativo: ele não toca nem aparece na tela do celular com o aplicativo fechado.
+- Em **Agenda > Manutenção**, em três partes: **Para avisar**, **Avisados** (nos últimos 30 dias, esperando a resposta) e **Próximos**.
+- Na instalação concluída, no cartão **Manutenção**. A chave **Lembrar a cada 12 meses** desliga o lembrete daquela instalação.
+
+### A mensagem
+
+**Mandar mensagem** abre o WhatsApp na conversa do cliente, com a mensagem já escrita: o nome dele, há quanto tempo foi a instalação, o que foi instalado e o endereço. Falta só tocar em enviar, porque o WhatsApp comum não deixa um programa enviar sozinho. Dá para mudar o texto antes de mandar. O modelo fica em `texto_manutencao`, em `src/motor/textos.py`.
+
+O aplicativo anota que o cliente foi avisado assim que o WhatsApp abre. Desistiu de mandar? Toque em **Desfazer**, ou no ⋮ do cliente e em **Ainda não avisei**. Falou por telefone ou na loja? ⋮ > **Já falei com o cliente**.
+
+Quando ele responder, **Marcar visita** abre a manutenção já preenchida: é só escolher o dia.
+
+### Clientes de antes do aplicativo
+
+Em **Agenda > Manutenção**, **Anotar instalação antiga** pergunta o ano, o mês e o dia, e depois o que foi instalado e para quem. Se já passou do prazo, o cliente aparece na hora em **Para avisar**.
 
 ## Link para o cliente
 

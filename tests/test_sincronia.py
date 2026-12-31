@@ -13,6 +13,8 @@ from aplicativo.sincronia import (
     DESTE_APARELHO,
     TIPOS,
     VERSAO_DOS_DADOS,
+    Copia,
+    Copias,
     Disputa,
     PrecisaEscolher,
     RespostaEstranha,
@@ -211,15 +213,15 @@ def test_campo_novo_pede_versao_nova():
     """
     campos = {tipo: id_do_conteudo(sorted(_campos(dados))) for tipo, dados in COMPLETOS.items()}
     assert (VERSAO_DOS_DADOS, campos) == (
-        1,
+        2,
         {
             "contador": "003037fe6ce0",
             "orcamentos": "437a5d863a40",
             "projetos": "6ec68e56ec69",
-            "agenda": "a0787f8d6693",
+            "agenda": "3d38e22aa2cd",
             "links": "ac0cc001d3b1",
             "precos": "3cd3ff1abe3d",
-            "regras": "ba48fa3d348f",
+            "regras": "f7e46168efad",
             "empresa": "acf2f4f2377a",
         },
     )
@@ -229,6 +231,19 @@ def test_campo_novo_pede_versao_nova():
 def test_ler_e_gravar_nao_muda_nada(tipo):
     """Senão o aparelho mandaria o mesmo registro para sempre."""
     assert normalizar(tipo, COMPLETOS[tipo]) == COMPLETOS[tipo]
+
+
+def test_registro_da_versao_de_antes_nao_conta_como_mudanca():
+    """Senão, quem atualiza o aplicativo mandaria a agenda toda, por cima do que os outros têm."""
+    agora = COMPLETOS["agenda"]
+    novos = ("aviso_manutencao", "lembrar_manutencao", "manutencao_de")
+    antes = {campo: valor for campo, valor in agora.items() if campo not in novos}
+    copias = Copias(
+        aparelho=Copia(lambda tipo: {"s": agora}), base=Copia(lambda tipo: {"s": antes})
+    )
+    assert copias.mudancas(["agenda"]) == []
+    junto, disputas = juntar_registros("agenda", antes, agora, antes | {"observacoes": "Portão"})
+    assert (junto, disputas) == (agora | {"observacoes": "Portão"}, [])
 
 
 def test_registros_de_antes_ganham_sempre_o_mesmo_id():
@@ -659,10 +674,10 @@ def test_pagina_apagada_recebe_tudo_de_novo(aparelhos, pagina):
 
 def test_aplicativo_antigo_nao_apaga_campos_novos(aparelhos, monkeypatch):
     computador, celular = aparelhos
-    monkeypatch.setattr(sincronia, "VERSAO_DOS_DADOS", 2)
+    monkeypatch.setattr(sincronia, "VERSAO_DOS_DADOS", VERSAO_DOS_DADOS + 1)
     _novo(computador, "Ana")
     computador.sincronizar()
-    monkeypatch.setattr(sincronia, "VERSAO_DOS_DADOS", 1)
+    monkeypatch.setattr(sincronia, "VERSAO_DOS_DADOS", VERSAO_DOS_DADOS)
     with pytest.raises(ErroDoServidor):
         celular.sincronizar()
     assert _clientes(celular) == {}

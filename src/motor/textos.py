@@ -4,7 +4,8 @@
 * ``texto_pedido_temperadora``: a lista de peças para pedir o vidro.
 * ``texto_balanco``: custos, margem e lucro (uso interno da empresa);
 * ``texto_aviso_servico``: avisa o cliente do dia marcado ou de como está o vidro;
-* ``texto_link_do_cliente``: manda o link da página onde o cliente acompanha o serviço.
+* ``texto_link_do_cliente``: manda o link da página onde o cliente acompanha o serviço;
+* ``texto_manutencao``: chama o cliente para a manutenção do que foi instalado.
 
 Os asteriscos (*assim*) deixam o texto em negrito no WhatsApp.
 """
@@ -15,12 +16,15 @@ from datetime import date
 
 from motor.agenda import Servico
 from motor.calculo import ResultadoItem, ResultadoOrcamento
-from motor.datas import data_por_extenso, formatar_hora
+from motor.datas import data_por_extenso, formatar_hora, nome_do_mes, tempo_desde
 from motor.dinheiro import ZERO, formatar_percentual, formatar_reais
 from motor.empresa import Empresa
+from motor.manutencao import Lembrete
 from motor.medidas import formatar_area
-from motor.orcamento import Orcamento
+from motor.orcamento import Cliente, Orcamento
 from motor.precos import Regras, TabelaPrecos
+
+ITENS_NA_MENSAGEM = 8  # da manutenção; os outros viram "e mais 3"
 
 
 def _data(data) -> str:
@@ -186,8 +190,8 @@ def texto_balanco(orcamento: Orcamento, resultado: ResultadoOrcamento, tabela: T
     return "\n".join(linhas)
 
 
-def _ola(servico: Servico, empresa: Empresa) -> str:
-    nome = servico.cliente.nome.strip()
+def _ola(cliente: Cliente, empresa: Empresa) -> str:
+    nome = cliente.nome.strip()
     return f"Olá{', ' + nome if nome else ''}! Aqui é da {empresa.nome}."
 
 
@@ -196,7 +200,7 @@ def texto_link_do_cliente(servico: Servico, empresa: Empresa, link: str) -> str:
     do_que = "do seu serviço" if servico.tipo == "outro" else f"da sua {servico.nome_tipo.lower()}"
     return "\n".join(
         [
-            _ola(servico, empresa),
+            _ola(servico.cliente, empresa),
             "",
             f"Por este link você acompanha o andamento {do_que}:",
             link,
@@ -211,7 +215,7 @@ def texto_aviso_servico(servico: Servico, empresa: Empresa, hoje: date, link: st
 
     Com ``link``, conta também onde ele acompanha o andamento.
     """
-    linhas = [_ola(servico, empresa), ""]
+    linhas = [_ola(servico.cliente, empresa), ""]
 
     if servico.tipo == "outro":
         artigo, coisa, marcado, meu = "o", "serviço", "marcado", "seu"
@@ -255,3 +259,37 @@ def texto_aviso_servico(servico: Servico, empresa: Empresa, hoje: date, link: st
     if link and not servico.encerrado:
         linhas += ["", f"Acompanhe o andamento por aqui: {link}"]
     return "\n".join(linhas)
+
+
+def texto_manutencao(lembrete: Lembrete, empresa: Empresa, hoje: date) -> str:
+    """Mensagem que chama o cliente para a manutenção, com o que foi instalado e quando."""
+    o_que = "última manutenção" if lembrete.ja_teve else "sua instalação"
+    mes = nome_do_mes(lembrete.desde.year, lembrete.desde.month).lower()
+    tempo = tempo_desde(lembrete.desde, hoje)
+    frase = f"Já faz {tempo} da {o_que} ({mes})" if tempo else f"Fizemos a {o_que} em {mes}"
+    itens = [
+        linha.strip()
+        for servico in lembrete.vencendo(hoje)
+        for linha in servico.descricao.splitlines()
+        if linha.strip()
+    ]
+    if len(itens) > ITENS_NA_MENSAGEM:
+        itens[ITENS_NA_MENSAGEM:] = [f"e mais {len(itens) - ITENS_NA_MENSAGEM}"]
+    linhas = [
+        _ola(lembrete.cliente, empresa),
+        "",
+        frase + (":" if itens else "."),
+        *(f"• {item}" for item in itens),
+    ]
+    if lembrete.cliente.endereco.strip():
+        linhas.append(f"Endereço: {lembrete.cliente.endereco.strip()}")
+    return "\n".join(
+        [
+            *linhas,
+            "",
+            "Está na hora da manutenção. Mesmo que esteja tudo funcionando bem, ela é importante "
+            "para evitar problemas e manter a segurança.",
+            "",
+            "Qual é o melhor dia para a nossa visita?",
+        ]
+    )

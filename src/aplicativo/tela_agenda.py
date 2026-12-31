@@ -1,7 +1,8 @@
 """Aba Agenda: o calendário dos serviços, a lista por fase e o editor do serviço.
 
 Um serviço entra na agenda de dois jeitos: avulso (botão "Marcar") ou pelo orçamento
-aprovado (cartão "O cliente aprovou?", em ``tela_orcamentos.py``).
+aprovado (cartão "O cliente aprovou?", em ``tela_orcamentos.py``). A terceira parte da aba, a dos
+lembretes de manutenção, está em ``tela_manutencao.py``.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from aplicativo.estilo import (
     COR_ERRO,
     COR_PRINCIPAL,
     COR_SECUNDARIA,
+    POR_VEZ,
     SE_FOR_ENGANO,
     cartao,
     linha_de_aviso,
@@ -27,6 +29,7 @@ from aplicativo.estilo import (
 )
 from aplicativo.sincronia import nome_do_registro
 from aplicativo.tela_acompanhamento import CartaoDoLink
+from aplicativo.tela_manutencao import CartaoDaManutencao, ListaDaManutencao
 from motor import ErroDeCalculo, agenda, calcular_orcamento, formatar_reais, link_whatsapp
 from motor import texto_aviso_servico as texto_para_o_cliente
 from motor.agenda import CRONOGRAMA, FASES, ORIGEM_MANUAL, TIPOS_SERVICO, Servico
@@ -38,6 +41,7 @@ from motor.datas import (
     formatar_hora,
     ler_hora,
 )
+from motor.manutencao import para_avisar
 
 if TYPE_CHECKING:
     from aplicativo.app import AppGoiano
@@ -139,7 +143,7 @@ def linha_do_servico(servico: Servico, hoje: date, ao_tocar: Callable[[], None])
 
 class TelaAgenda:
     titulo = "Agenda"
-    mostra = ("agenda", "links")
+    mostra = ("agenda", "links", "regras")
 
     def __init__(self, app: AppGoiano) -> None:
         self.app = app
@@ -152,11 +156,15 @@ class TelaAgenda:
         )
         self.modo = ft.SegmentedButton(
             segments=[
-                ft.Segment("calendario", label="Calendário", icon=ft.Icon(ft.Icons.CALENDAR_MONTH)),
-                ft.Segment("fases", label="Fases", icon=ft.Icon(ft.Icons.VIEW_AGENDA)),
+                ft.Segment("calendario", label="Calendário"),
+                ft.Segment("fases", label="Fases"),
+                ft.Segment("manutencao", label="Manutenção"),
             ],
             selected=["calendario"],
             show_selected_icon=False,
+            # Assim os três cabem no celular estreito, mesmo com a letra aumentada.
+            style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=2)),
+            col={"xs": 12, "sm": 8, "md": 6, "lg": 4},
             on_change=lambda e: self.reler(),
         )
         self.busca = ft.TextField(
@@ -172,13 +180,14 @@ class TelaAgenda:
             on_select=lambda e: self.reler(),
             expand=True,
         )
+        self.manutencao = ListaDaManutencao(app, self.busca)
         self.corpo = ft.Column(
             spacing=12, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, tight=True
         )
         # A mesma lista sempre: ao voltar de um serviço, a tela continua onde estava.
         self.pagina = ft.ListView(
             [
-                ft.Row([self.modo], alignment=ft.MainAxisAlignment.CENTER),
+                ft.ResponsiveRow([self.modo], alignment=ft.MainAxisAlignment.CENTER),
                 self.corpo,
                 ft.Container(height=80),
             ],
@@ -196,6 +205,7 @@ class TelaAgenda:
         )
 
     def construir(self) -> ft.Control:
+        self.manutencao.quantos = POR_VEZ
         self.reler()
         return self.pagina
 
@@ -206,9 +216,12 @@ class TelaAgenda:
         self.link_parado = self.app.acompanhamento.erro is not None
         if self.modo.selected == ["fases"]:
             self.corpo.controls = self._ver_fases()
+        elif self.modo.selected == ["manutencao"]:
+            self.corpo.controls = self.manutencao.controles()
         else:
             self.calendario.atualizar()
             self.corpo.controls = self._ver_calendario()
+        self.app.contar_manutencoes()
 
     def link_mudou(self) -> None:
         """Mandou para a página dos clientes: só redesenha se parou ou voltou a funcionar."""
@@ -259,18 +272,26 @@ class TelaAgenda:
         ]
 
     def _chamadas(self) -> list[ft.Control]:
-        """Em cima do calendário: quantos serviços atrasaram e quantos estão sem dia."""
+        """Em cima do calendário: o que atrasou, o que está sem dia e quem avisar da manutenção."""
         atrasados = len(agenda.atrasados(self.servicos, self.hoje))
         sem_dia = len(agenda.sem_dia(self.servicos))
+        avisar = len(para_avisar(self.app.dados.lembretes(), self.hoje))
         chamadas: list[ft.Control] = []
         if atrasados:
             texto = "1 atrasado" if atrasados == 1 else f"{atrasados} atrasados"
-            chamadas.append(self._chamada(texto, "atrasados", COR_AVISO))
+            chamadas.append(self._chamada(texto, lambda: self._ver("atrasados"), COR_AVISO))
         if sem_dia:
-            chamadas.append(self._chamada(f"{sem_dia} sem dia", "sem_dia", ft.Colors.BLUE_50))
-        return [ft.Row(chamadas, spacing=8)] if chamadas else []
+            chamadas.append(
+                self._chamada(f"{sem_dia} sem dia", lambda: self._ver("sem_dia"), ft.Colors.BLUE_50)
+            )
+        linhas: list[ft.Control] = [ft.Row(chamadas, spacing=8)] if chamadas else []
+        if avisar:
+            clientes = "1 cliente" if avisar == 1 else f"{avisar} clientes"
+            texto = f"Manutenção: {clientes} para avisar"
+            linhas.append(ft.Row([self._chamada(texto, self._ver_manutencao, ft.Colors.TEAL_50)]))
+        return linhas
 
-    def _chamada(self, texto: str, filtro: str, cor: str) -> ft.Control:
+    def _chamada(self, texto: str, ao_tocar: Callable[[], None], cor: str) -> ft.Control:
         return ft.Container(
             ft.Row(
                 [
@@ -283,12 +304,17 @@ class TelaAgenda:
             padding=ft.Padding.only(left=14, right=8, top=7, bottom=7),
             ink=True,
             expand=True,
-            on_click=lambda e: self._ver(filtro),
+            on_click=lambda e: ao_tocar(),
         )
 
     def _ver(self, filtro: str) -> None:
         self.modo.selected = ["fases"]
         self.filtro.value = filtro
+        self.busca.value = ""
+        self.reler()
+
+    def _ver_manutencao(self) -> None:
+        self.modo.selected = ["manutencao"]
         self.busca.value = ""
         self.reler()
 
@@ -351,7 +377,7 @@ class TelaAgenda:
         servicos = self._filtrados(self.filtro.value or "andamento")
         termo = (self.busca.value or "").strip().lower()
         if termo:
-            servicos = [s for s in servicos if termo in _texto_de_busca(s)]
+            servicos = [s for s in servicos if termo in s.texto_de_busca]
         return [
             ft.ResponsiveRow(
                 [self.busca, ft.Row([self.filtro], col={"xs": 12, "md": 5})],
@@ -593,18 +619,6 @@ class TelaAgenda:
         self.app.abrir_dialogo(dialogo)
 
 
-def _texto_de_busca(servico: Servico) -> str:
-    partes = (
-        servico.cliente.nome,
-        servico.cliente.telefone,
-        servico.cliente.endereco,
-        servico.descricao,
-        servico.pedido_tempera,
-        f"nº {servico.orcamento}" if servico.orcamento else "",
-    )
-    return "\n".join(partes).lower()
-
-
 # ---------------------------------------------------------------------------
 # Editor do serviço
 # ---------------------------------------------------------------------------
@@ -615,6 +629,9 @@ class EditorServico:
 
     Salva sozinho, como o orçamento. O serviço novo só entra na agenda pelo botão "Marcar
     na agenda" ou ao voltar com alguma coisa escrita.
+
+    O novo que já chega concluído é uma instalação antiga, anotada para o lembrete da manutenção:
+    mostra só o que a mensagem precisa.
     """
 
     def __init__(self, app: AppGoiano, servico: Servico, novo: bool = False) -> None:
@@ -622,6 +639,7 @@ class EditorServico:
         self.servico = servico
         self.salvo = deepcopy(servico)  # como ele está no arquivo
         self.novo = novo
+        self.antiga = novo and servico.fase == "concluido"
         self.mexeu = False
         self.excluido = False
         self.hoje = date.today()
@@ -632,7 +650,8 @@ class EditorServico:
             on_select=self._mudou_tipo,
             expand=True,
         )
-        self.descricao = self._campo("O que vai ser feito", multiline=True, min_lines=2)
+        o_que = "O que foi instalado" if self.antiga else "O que vai ser feito"
+        self.descricao = self._campo(o_que, multiline=True, min_lines=2)
         self.observacoes = self._campo(
             "Observações (só para a empresa)", multiline=True, min_lines=1
         )
@@ -649,10 +668,16 @@ class EditorServico:
             ),
             on_change=self._marcar_mudanca,
             on_blur=self._salvar,
-            width=150,
+            width=130,
             dense=True,
+            visible=not self.antiga,
         )
-        self.dia = ft.OutlinedButton(icon=ft.Icons.EVENT, on_click=self._escolher_dia, expand=True)
+        self.dia = ft.OutlinedButton(
+            icon=ft.Icons.EVENT,
+            on_click=self._escolher_dia,
+            style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=12)),  # cabe com o ano
+            expand=True,
+        )
         self.tirar_dia = ft.TextButton("Tirar o dia", on_click=lambda e: self._mudou_dia(None))
         self.outros_do_dia = texto_ajuda("")
         self.previsao = ft.OutlinedButton(
@@ -674,6 +699,7 @@ class EditorServico:
         self.cartao_ligacao = cartao(self.ligacao, titulo="Orçamento")
         self.link = CartaoDoLink(app, lambda: self.servico, self._salvar)
         self.link.controle.visible = not novo
+        self.manutencao = CartaoDaManutencao(app, lambda: self.servico, self._mudou)
         self.campos = (
             (self.descricao, lambda s: s.descricao),
             (self.observacoes, lambda s: s.observacoes),
@@ -701,10 +727,15 @@ class EditorServico:
         dia = cartao(
             ft.Row([self.dia, self.hora], spacing=10),
             self.outros_do_dia,
-            ft.Row([self.tirar_dia]),
-            titulo="Dia e hora",
+            ft.Row([self.tirar_dia], visible=not self.antiga),
+            titulo="Dia da instalação" if self.antiga else "Dia e hora",
         )
-        servico = cartao(ft.Row([self.tipo]), self.descricao, self.observacoes, titulo="Serviço")
+        servico = cartao(
+            ft.Row([self.tipo], visible=not self.antiga),
+            self.descricao,
+            self.observacoes,
+            titulo="Serviço",
+        )
         cliente = cartao(
             self.nome,
             self.telefone,
@@ -717,11 +748,16 @@ class EditorServico:
             ),
             titulo="Cliente",
         )
-        if self.novo:
+        titulo, marcar, icone = "Serviço", "Marcar na agenda", ft.Icons.EVENT_AVAILABLE
+        if self.antiga:
+            titulo, marcar, icone = "Instalação antiga", "Guardar", ft.Icons.SAVE
+            colunas = [[dia, servico], [cliente]]
+        elif self.novo:
+            titulo = "Novo serviço"
             colunas = [[dia, servico], [cliente, fase, self.cartao_tempera]]
         else:
             colunas = [
-                [dia, fase, self.cartao_tempera],
+                [dia, fase, self.manutencao.controle, self.cartao_tempera],
                 [self.link.controle, servico, cliente, self.cartao_ligacao],
             ]
         conteudo: list[ft.Control] = [
@@ -740,16 +776,12 @@ class EditorServico:
             )
         ]
         if self.novo:
-            conteudo.append(
-                ft.FilledButton(
-                    "Marcar na agenda", icon=ft.Icons.EVENT_AVAILABLE, on_click=self._marcar
-                )
-            )
+            conteudo.append(ft.FilledButton(marcar, icon=icone, on_click=self._marcar))
         conteudo.append(ft.Container(height=24))
         return ft.View(
             route=f"/servico/{self.servico.id}",
             appbar=ft.AppBar(
-                title=ft.Text("Novo serviço" if self.novo else "Serviço"),
+                title=ft.Text(titulo),
                 actions=[]
                 if self.novo
                 else [
@@ -788,11 +820,12 @@ class EditorServico:
         self.avisos.visible = bool(self.avisos.controls)
         self.fases.controls = self._linha_do_tempo()
         self.link.atualizar()
+        self.manutencao.atualizar()
         self._atualizar_ligacao()
 
     def _ja_marcados(self) -> str:
         """Quem já está marcado no mesmo dia, para não marcar em cima."""
-        if self.servico.data is None:
+        if self.servico.data is None or self.antiga:
             return ""
         outros = [
             s
@@ -1015,7 +1048,10 @@ class EditorServico:
         self.app.dados.salvar_servico(self.servico)
         self.novo = self.mexeu = False
         self.app.fechar_view()
-        self.app.avisar(f"Na agenda: {self.servico.quando(self.hoje).lower()}.")
+        if self.antiga:
+            self.app.avisar(f"{self.servico.titulo} entrou na lista da manutenção.")
+        else:
+            self.app.avisar(f"Na agenda: {self.servico.quando(self.hoje).lower()}.")
 
     def ao_fechar(self) -> None:
         if self.novo and self.mexeu:

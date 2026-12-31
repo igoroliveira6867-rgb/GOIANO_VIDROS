@@ -12,6 +12,9 @@ Uso (no workflow "APK Android", com o APK já instalado):
    três tentativas.
 2. A cópia de segurança fora do aplicativo: as telas de salvar e de escolher um arquivo são do
    Android. O teste guarda uma cópia em Downloads e abre a mesma.
+3. A mensagem da manutenção, que abre outro programa (aqui não tem o WhatsApp: é o navegador). O
+   teste anota uma instalação antiga, manda a mensagem e volta: o cliente tem que estar entre os
+   avisados, mesmo que o Android tenha fechado o aplicativo enquanto isso.
 
 Deixa os prints em ``teste-android*.png`` e as mensagens do celular em ``logcat.txt``.
 """
@@ -150,15 +153,60 @@ def fotografar(nome: str) -> None:
     Path(nome).write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-def testar(pacote: str) -> None:
+def abrir(pacote: str) -> None:
+    """Abre o aplicativo ou, se ele já estava aberto, traz de volta para a frente."""
     adb("shell", "monkey", "-p", pacote, "-c", "android.intent.category.LAUNCHER", "1")
+
+
+def fechar_teclado() -> None:
+    """O voltar do Android só fecha o teclado. Sem teclado aberto, ele sairia da tela."""
+    if b"mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(2)
+
+
+def testar(pacote: str) -> None:
+    abrir(pacote)
     esperar("Calcular", segundos=ESPERA_ABRIR)
     fotografar("teste-android.png")
     print("O aplicativo abriu.")
 
+    testar_manutencao(pacote)
     tocar(esperar("Ajustes"))
     testar_copia()
     testar_internet()
+
+
+def testar_manutencao(pacote: str) -> None:
+    """Anota uma instalação antiga e manda a mensagem da manutenção, que abre em outro programa."""
+    tocar(esperar("Agenda"))
+    tocar(esperar("Manutenção"))
+    tocar(esperar("Anotar instalação antiga"))
+    tocar(esperar("Janeiro"))  # do ano passado: no dia 1, já passou do prazo em qualquer época
+    fotografar("teste-android-manutencao-1.png")
+    tocar(esperar("1"))
+    um_campo = esperar("", tipo="EditText")
+    time.sleep(2)  # a tela ainda está entrando
+    campos = [coisa for coisa in tela() if coisa.tipo == "EditText"] or [um_campo]
+    tocar(min(campos, key=lambda campo: campo.y))  # o primeiro: "O que foi instalado"
+    time.sleep(1)
+    adb("shell", "input", "text", "Box")
+    time.sleep(1)
+    fechar_teclado()
+    fotografar("teste-android-manutencao-2.png")
+    tocar(rolar_ate("Guardar"))
+    time.sleep(ESPERAR_AVISO)
+    mandar = esperar("Mandar mensagem", tipo="Button")
+    fotografar("teste-android-manutencao-3.png")
+    tocar(mandar)
+    time.sleep(ESPERAR_AVISO)
+    fotografar("teste-android-manutencao-4.png")  # o navegador
+    abrir(pacote)
+    tocar(esperar("Agenda", segundos=ESPERA_ABRIR))
+    tocar(esperar("Manutenção"))
+    esperar("Marcar visita", tipo="Button")
+    fotografar("teste-android-manutencao-5.png")
+    print("Mandou a mensagem da manutenção, e o cliente passou para os avisados.")
 
 
 def testar_copia() -> None:

@@ -16,9 +16,9 @@ Seis abas:
 - **Calcular**: escolhe o modelo (janela, box, porta...), digita as medidas do vão em mm e o preço aparece na hora, com as medidas de corte de cada folha e a composição do preço.
 - **Orçamentos**: orçamentos salvos com cliente, itens, desconto, deslocamento e situação (em aberto, aprovado...). Botões para **enviar ao cliente pelo WhatsApp**, **compartilhar** e gerar o **pedido de vidro para a temperadora**. O **balanço** mostra custo, margem e lucro estimado (uso interno). Em **O cliente aprovou?**, o orçamento aprovado vai para a agenda.
 - **Projetos**: monta as estruturas da obra arrastando as peças para o vão (Light Holder, porta de correr 2 e 4 folhas, porta pivotante, janela 2 e 4 folhas, vidro fixo e bandeira). Um projeto pode ter **várias estruturas** (sala, cozinha, box...). Mostra na hora os vidros com a medida de corte e o **transpasse**, **quantos parafusos vão**, e confere se aguenta (peso das folhas, vento/empurrão, parede ou teto, flecha do trilho e do tubo 5 × 5). Embaixo e nas laterais a pessoa escolhe **parafuso, silicone ou nada**, e vê a conta dos três. Dá para **arrastar alumínios** (até as beiradas ou entre os vidros) e **ferragens** (puxador, fechadura, conector...) para o lugar certo: tudo entra na prancha e no orçamento. A bandeira junta com as peças de baixo por **perfil U**, **ferragens** ou **tubo 5 × 5**. O botão **Prancha (PDF)** gera a prancha com o desenho em escala, cotas, lista de corte, parafusos, a memória de cálculo e o plano de corte do projeto todo; o botão **Orçamento** gera o orçamento com um item por estrutura, com o alumínio em **kit** ou em **barra**. Feito para o computador (a janela abre maximizada), mas funciona no celular.
-- **Agenda**: calendário dos serviços (instalação, medição, manutenção, entrega) e a fase de cada um: agendado, pedir o vidro, na têmpera, pronto para retirar, pronto para instalar e concluído. O serviço entra avulso ou pelo orçamento aprovado. Avisa o que atrasou, o que está sem dia e quando o vidro não fica pronto a tempo. Cada serviço pode ter um **link para o cliente acompanhar**, que muda sozinho junto com a agenda.
+- **Agenda**: calendário dos serviços (instalação, medição, manutenção, entrega) e a fase de cada um: agendado, pedir o vidro, na têmpera, pronto para retirar, pronto para instalar e concluído. O serviço entra avulso ou pelo orçamento aprovado. Avisa o que atrasou, o que está sem dia e quando o vidro não fica pronto a tempo. Cada serviço pode ter um **link para o cliente acompanhar**, que muda sozinho junto com a agenda. Doze meses depois de cada instalação, lembra de **avisar o cliente da manutenção**, com a mensagem pronta no WhatsApp.
 - **Preços**: quanto a empresa paga no m² de cada vidro (cor × espessura), no metro de cada perfil de alumínio (por cor: trilho superior, trilho inferior, capa, perfil U de 8 e de 10 mm, cadeirinha, mão amiga, perfil de transpasse, corrimão...) e em cada ferragem, com o tubo de silicone. Mais a margem e o valor da instalação. Os botões **Novo perfil** e **Nova ferragem** criam itens novos (os criados dá para apagar).
-- **Ajustes**: atualização do aplicativo, os **aparelhos da empresa** (os mesmos dados no computador e nos celulares), as **cópias de segurança**, a página do cliente, dados da empresa, arredondamento da temperadora, área mínima, desconto à vista, parcelas, validade e, em **Modelos**, as folgas de cada modelo e o botão **Alumínio e ferragens**: que perfis (de que medida sai o comprimento, quanto somar, quantos) e que ferragens o modelo leva, com um exemplo na hora. Vale para os orçamentos e para os projetos.
+- **Ajustes**: atualização do aplicativo, os **aparelhos da empresa** (os mesmos dados no computador e nos celulares), as **cópias de segurança**, a página do cliente, dados da empresa, arredondamento da temperadora, área mínima, desconto à vista, parcelas, validade, o prazo do lembrete de manutenção e, em **Modelos**, as folgas de cada modelo e o botão **Alumínio e ferragens**: que perfis (de que medida sai o comprimento, quanto somar, quantos) e que ferragens o modelo leva, com um exemplo na hora. Vale para os orçamentos e para os projetos.
 
 > ⚠️ Os preços que vêm no app são **exemplos**. Antes de usar com clientes, cadastre os valores reais na aba **Preços**.
 > As folgas e transpasses dos modelos também são valores iniciais: confira com o kit que vocês usam (aba **Ajustes**).
@@ -57,6 +57,8 @@ Tudo é salvo sozinho. O botão **Desfazer** (a seta curva lá em cima, ao lado 
 **Mudar a fase**: no cartão do serviço, o botão com a seta passa para a próxima fase, e tocar no nome colorido da fase mostra todas. Tocou errado? O aviso embaixo tem o botão **Desfazer**. Ao mandar para a têmpera, o aplicativo pergunta o número do pedido e quando o vidro fica pronto.
 
 No calendário, a bolinha cheia é um serviço marcado (com a cor da fase) e a vazada é o dia em que o vidro deve ficar pronto. Em **Fases** aparecem todos os serviços separados por fase, com busca. Tocar no serviço abre os detalhes, e dali dá para avisar o cliente pelo WhatsApp e abrir o orçamento e o projeto. Quando a instalação é concluída, o orçamento também fica como **Concluído**.
+
+**Manutenção a cada 12 meses**: o número vermelho em cima da aba **Agenda** é quantos clientes está na hora de avisar. Em **Agenda > Manutenção**, toque em **Mandar mensagem**: o WhatsApp abre com o texto pronto (o nome, o que foi instalado e quando) e é só enviar. Quando o cliente responder, toque em **Marcar visita**. Para os clientes de antes do aplicativo, use **Anotar instalação antiga**. O prazo muda em **Ajustes**. As regras: [docs/agenda.md](docs/agenda.md#manutenção-das-instalações).
 
 **Link para o cliente acompanhar**: abra o serviço e, no cartão **Link para o cliente acompanhar**, toque em **Mandar pelo WhatsApp**. O cliente abre no celular dele e vê a fase, o dia e as etapas. Quando você muda a fase na agenda, a página dele muda sozinha. Preços, endereço e observações não aparecem. Antes da primeira vez, [ligue os aparelhos](docs/aparelhos.md#ligar-os-aparelhos), em **Ajustes**.
 
@@ -149,7 +151,7 @@ Na primeira vez o comando baixa sozinho o Flutter, o Java e o Android SDK (demor
 
 ### APK para Android (gerado pelo GitHub)
 
-O GitHub também gera o APK sozinho a cada envio que mexe no aplicativo (workflow **APK Android**, na aba **Actions**), testa num celular Android simulado e guarda o arquivo em **Artifacts**. Quando uma versão é publicada em **Releases**, o APK é anexado a ela.
+O GitHub também gera o APK sozinho a cada envio que mexe no aplicativo (workflow **APK Android**, na aba **Actions**), testa num celular Android simulado e guarda o arquivo em **Artifacts**. Quando uma versão é publicada em **Releases**, o APK é anexado a ela, se a chave de assinatura estiver cadastrada.
 
 Para instalar no celular: baixe o `GoianoVidros-<versão>.apk` no próprio celular e abra o arquivo. Na primeira vez, o Android pede para permitir "instalar apps desconhecidos" para o navegador ou o gerenciador de arquivos: permita e volte.
 
@@ -175,7 +177,7 @@ O GitHub gera o instalador sozinho, numa máquina Windows, a cada envio que mexe
 2. No fim da página, em **Artifacts**, baixe `GoianoVidros-Instalador-<versão>`. Vem um .zip com o instalador dentro.
 3. Abra o `GoianoVidros-Instalador-<versão>.exe`. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo** (o instalador ainda não tem assinatura digital).
 
-Para ter um link direto de download, publique uma versão em **Releases** (**Draft a new release**, com a tag `v` + a versão do `pyproject.toml`, por exemplo `v0.2.0`): o instalador é anexado sozinho em uns 20 minutos.
+Para ter um link direto de download, publique uma versão em **Releases** (**Draft a new release**, com a tag `v` + a versão do `pyproject.toml`, por exemplo `v0.2.0`): o instalador é anexado sozinho em uns 10 minutos.
 
 O instalador não pede senha de administrador, cria o atalho no menu Iniciar e, se a pessoa quiser, na área de trabalho. Os arquivos do instalador ficam na pasta `instalador/`.
 
@@ -186,8 +188,9 @@ Em **Ajustes > Atualização do aplicativo > Procurar atualização**, o aplicat
 Para soltar uma versão nova para todo mundo:
 
 1. Mudar a versão em dois lugares iguais: `version` no `pyproject.toml` e `VERSAO` em `src/aplicativo/versao.py` (um teste confere), e juntar no `main`.
-2. Em **Releases > Draft a new release**, criar a tag `v` + a versão (ex.: `v0.2.0`) no `main` e clicar em **Publish release**.
-3. Uns 20 minutos depois o instalador (e o APK, se a chave estiver nos segredos) aparece anexado, e o botão de atualização passa a encontrar a versão nova.
+2. Abrir o formulário da versão, que já vem preenchido por este link: [versão 0.9.0](https://github.com/igoroliveira6867-rgb/GOIANO_VIDROS/releases/new?tag=v0.9.0&target=main&title=Goiano%20Vidros%200.9.0). Para outra versão, troque o número nos dois lugares do endereço (ou use **Releases > Draft a new release**, com a tag `v` + a versão, no `main`).
+3. Enquanto a [chave de assinatura](#apk-para-android-gerado-pelo-github) não estiver nos segredos do GitHub, anexar o `GoianoVidros-<versão>.apk` assinado na caixa **Attach binaries**. Sem ele, os celulares não têm o que baixar.
+4. Clicar em **Publish release**. O botão de atualização passa a encontrar a versão nova na hora, e o instalador do Windows aparece anexado sozinho uns 10 minutos depois (o APK também, se a chave estiver nos segredos).
 
 Também dá para instalar a versão nova por cima da antiga, baixando o instalador pela página.
 

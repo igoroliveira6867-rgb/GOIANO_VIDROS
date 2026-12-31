@@ -7,7 +7,7 @@ Os orçamentos, os projetos, a agenda, os preços e os ajustes ficam protegidos 
 
 ## Ligar os aparelhos
 
-Todos precisam da versão 0.8.0 do aplicativo, ou de uma mais nova.
+Todos precisam da mesma versão do aplicativo: a 0.9.0, ou uma mais nova.
 
 ### O primeiro
 
@@ -32,6 +32,10 @@ O que o aparelho novo já tinha não se perde: os orçamentos, os projetos e os 
 - **Excluir** em um aparelho exclui em todos. Só não exclui se alguém mudou aquilo enquanto isso.
 - Com uma janelinha aberta, o aplicativo espera ela fechar para mostrar as novidades.
 - O **link do cliente** é o mesmo em todos: qualquer um manda, e qualquer um atualiza a página dele.
+
+## Ao atualizar o aplicativo
+
+Atualize **todos** os aparelhos. Às vezes a versão nova guarda coisas que a antiga não conhece, como o lembrete de manutenção, que chegou na 0.9.0. O aparelho que ficou na antiga avisa **Outro aparelho já usa uma versão mais nova do aplicativo** e para de trocar os dados com os outros. Dá para continuar trabalhando nele, e nada se perde: quando ele for atualizado, tudo se junta.
 
 ## Perdi um aparelho
 

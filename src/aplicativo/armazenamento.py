@@ -53,6 +53,7 @@ from aplicativo.sincronia import (
 from motor import Empresa, Orcamento, Regras, TabelaPrecos, agenda, tabela_exemplo
 from motor.agenda import Servico
 from motor.estrutura import Projeto
+from motor.manutencao import Lembrete, lembretes
 
 ARQUIVO_PRECOS = "precos.json"
 ARQUIVO_REGRAS = "regras.json"
@@ -101,6 +102,8 @@ class Armazenamento:
         # anos de orçamentos, ler e escrever tudo a cada toque travaria o celular.
         self._lidos: dict[str, tuple[tuple[int, ...], Any]] = {}
         self._linhas: dict[str, dict[int, tuple[Any, str]]] = {}
+        # As manutenções, com a agenda e o prazo de onde elas saíram.
+        self._lembretes: tuple[Any, int, list[Lembrete]] | None = None
         # O que falta de uma gravação de vários arquivos que parou no meio.
         self._gravando: dict[str, Any] = {}
         self._gravando = self._ler(ARQUIVO_GRAVANDO) or {}
@@ -344,16 +347,32 @@ class Armazenamento:
         dados = self.registros("agenda").get(id_servico)
         return dados and Servico.de_dict(dados)
 
-    def salvar_servico(self, servico: Servico) -> None:
-        if servico == self.obter_servico(servico.id):
-            return  # nada mudou (só abriu e fechou)
-        servico.alterado_em = datetime.now().replace(microsecond=0)
-        servicos = self.registros("agenda")
-        servicos[servico.id] = servico.para_dict()
-        self._salvar("agenda", list(servicos.values()))
+    def salvar_servico(self, *servicos: Servico) -> None:
+        mudaram = [s for s in servicos if s != self.obter_servico(s.id)]
+        if not mudaram:
+            return  # só abriu e fechou
+        registros = self.registros("agenda")
+        for servico in mudaram:
+            servico.alterado_em = datetime.now().replace(microsecond=0)
+            registros[servico.id] = servico.para_dict()
+        self._salvar("agenda", list(registros.values()))
 
     def excluir_servico(self, id_servico: str) -> None:
         self._excluir("agenda", [id_servico])
+
+    def lembretes(self) -> list[Lembrete]:
+        """As manutenções das instalações (``motor.manutencao``).
+
+        O número na aba pede a lista a cada toque: a conta só se refaz se alguma coisa mudou.
+        """
+        salvos, meses = self._ler(ARQUIVO_AGENDA), self.carregar_regras().meses_manutencao
+        if (
+            self._lembretes is None
+            or self._lembretes[0] is not salvos
+            or self._lembretes[1] != meses
+        ):
+            self._lembretes = (salvos, meses, lembretes(self.listar_servicos(), meses))
+        return self._lembretes[2]
 
     # ---- página que os clientes acompanham ---------------------------------------
     def carregar_ligacao(self) -> Ligacao:
