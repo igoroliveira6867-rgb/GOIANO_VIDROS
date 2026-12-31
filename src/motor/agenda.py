@@ -113,6 +113,11 @@ class Servico:
     pedido_tempera: str = ""  # número do pedido no site da têmpera
     previsao_tempera: date | None = None  # quando a têmpera disse que fica pronto
     observacoes: str = ""
+    # O lembrete de manutenção (motor.manutencao). Numa instalação: a última vez que avisaram o
+    # cliente, e se é para lembrar. Numa manutenção: o id da instalação de onde ela veio.
+    aviso_manutencao: date | None = None
+    lembrar_manutencao: bool = True
+    manutencao_de: str = ""
     id: str = field(default_factory=novo_id)
     criado_em: datetime = field(default_factory=_agora)
     alterado_em: datetime = field(default_factory=_agora)
@@ -206,6 +211,17 @@ class Servico:
         """A última vez que o serviço entrou nessa fase."""
         return next((m for m in reversed(self.historico) if m.fase == fase), None)
 
+    @property
+    def feito_em(self) -> date:
+        """O dia em que o serviço concluído foi feito.
+
+        É o dia marcado, mesmo que só tenham tocado em "Concluído" depois. Quando concluíram antes
+        do dia marcado (ou não havia dia), é o da conclusão.
+        """
+        mudanca = self.entrou_na_fase("concluido")
+        concluiram = (mudanca.quando if mudanca else self.alterado_em).date()
+        return min(self.data or concluiram, concluiram)
+
     # ---- prazos ---------------------------------------------------------------
     def dia_passou(self, hoje: date) -> bool:
         return self.data is not None and self.data < hoje and not self.encerrado
@@ -260,6 +276,9 @@ class Servico:
             "pedido_tempera": self.pedido_tempera,
             "previsao_tempera": self.previsao_tempera.isoformat() if self.previsao_tempera else "",
             "observacoes": self.observacoes,
+            "aviso_manutencao": self.aviso_manutencao.isoformat() if self.aviso_manutencao else "",
+            "lembrar_manutencao": self.lembrar_manutencao,
+            "manutencao_de": self.manutencao_de,
             "criado_em": self.criado_em.isoformat(timespec="seconds"),
             "alterado_em": self.alterado_em.isoformat(timespec="seconds"),
         }
@@ -295,6 +314,9 @@ class Servico:
             pedido_tempera=str(dados.get("pedido_tempera", "")),
             previsao_tempera=_ler_data(dados.get("previsao_tempera")),
             observacoes=str(dados.get("observacoes", "")),
+            aviso_manutencao=_ler_data(dados.get("aviso_manutencao")),
+            lembrar_manutencao=bool(dados.get("lembrar_manutencao", True)),
+            manutencao_de=str(dados.get("manutencao_de", "")),
             id=str(dados.get("id") or novo_id()),
             criado_em=criado,
             alterado_em=_ler_momento(dados.get("alterado_em"), criado),

@@ -52,6 +52,12 @@ def mudar_mes(ano: int, mes: int, passos: int) -> tuple[int, int]:
     return total // 12, total % 12 + 1
 
 
+def somar_meses(dia: date, meses: int) -> date:
+    """O mesmo dia, tantos meses depois. Se aquele mês é mais curto, o último dia dele."""
+    ano, mes = mudar_mes(dia.year, dia.month, meses)
+    return date(ano, mes, min(dia.day, calendar.monthrange(ano, mes)[1]))
+
+
 def _pascoa(ano: int) -> date:
     """Domingo de Páscoa (conta de Meeus para o calendário gregoriano)."""
     a, b, c = ano % 19, ano // 100, ano % 100
@@ -101,6 +107,18 @@ def data_curta(dia: date, hoje: date | None = None) -> str:
 def dia_relativo(dia: date, hoje: date) -> str:
     """ "hoje", "amanhã" ou "ontem"; vazio para os outros dias."""
     return {0: "hoje", 1: "amanhã", -1: "ontem"}.get((dia - hoje).days, "")
+
+
+def tempo_desde(dia: date, hoje: date) -> str:
+    """Há quanto tempo foi: "6 meses", "1 ano", "mais de 2 anos". Vazio: ainda não faz um mês."""
+    meses = (hoje.year - dia.year) * 12 + hoje.month - dia.month
+    if somar_meses(dia, meses) > hoje:
+        meses -= 1
+    if meses < 12:
+        return "" if meses < 1 else "1 mês" if meses == 1 else f"{meses} meses"
+    anos, sobra = divmod(meses, 12)
+    texto = "1 ano" if anos == 1 else f"{anos} anos"
+    return f"mais de {texto}" if sobra else texto
 
 
 # ---- horas --------------------------------------------------------------------

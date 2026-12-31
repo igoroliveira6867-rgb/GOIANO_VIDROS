@@ -435,6 +435,8 @@ def test_o_que_se_diz_de_cada_campo_e_a_lista_comprida():
     disputas = [
         Disputa("fase+historico", ("na_tempera", []), ("cancelado", []), "o serviço de Ana"),
         Disputa("data+hora", ("2026-12-30", "14:30"), (None, ""), "o serviço de Ana"),
+        Disputa("aviso_manutencao", "2027-12-31", "", "o serviço de Ana"),
+        Disputa("lembrar_manutencao", True, False, "o serviço de Ana"),
         Disputa("itens[a1].quantidade", 2, 3, "o orçamento nº 12"),
         Disputa("observacoes", "a" * 70, "", "o orçamento nº 12"),
         Disputa("aluminio.perfil_u", "10", "12", "a tabela de preços"),
@@ -443,6 +445,8 @@ def test_o_que_se_diz_de_cada_campo_e_a_lista_comprida():
     assert tela_sincronia._explicar(disputas) == [
         "O serviço de Ana, fase: ficou “Na têmpera”, e não “Cancelado”.",
         "O serviço de Ana, dia e hora: ficou “30/12/2026 14:30”, e não “sem dia”.",
+        "O serviço de Ana, aviso da manutenção: ficou “31/12/2027”, e não “sem dia”.",
+        "O serviço de Ana, lembrar a manutenção: ficou “sim”, e não “não”.",
         "O orçamento nº 12, quantidade: ficou “2”, e não “3”.",
         f"O orçamento nº 12, observações: ficou “{'a' * 60}...”, e não “vazio”.",
         "A tabela de preços.",
