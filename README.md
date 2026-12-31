@@ -151,7 +151,7 @@ Na primeira vez o comando baixa sozinho o Flutter, o Java e o Android SDK (demor
 
 ### APK para Android (gerado pelo GitHub)
 
-O GitHub também gera o APK sozinho a cada envio que mexe no aplicativo (workflow **APK Android**, na aba **Actions**), testa num celular Android simulado e guarda o arquivo em **Artifacts**. Quando uma versão é publicada em **Releases**, o APK é anexado a ela.
+O GitHub também gera o APK sozinho a cada envio que mexe no aplicativo (workflow **APK Android**, na aba **Actions**), testa num celular Android simulado e guarda o arquivo em **Artifacts**. Quando uma versão é publicada em **Releases**, o APK é anexado a ela, se a chave de assinatura estiver cadastrada.
 
 Para instalar no celular: baixe o `GoianoVidros-<versão>.apk` no próprio celular e abra o arquivo. Na primeira vez, o Android pede para permitir "instalar apps desconhecidos" para o navegador ou o gerenciador de arquivos: permita e volte.
 
@@ -177,7 +177,7 @@ O GitHub gera o instalador sozinho, numa máquina Windows, a cada envio que mexe
 2. No fim da página, em **Artifacts**, baixe `GoianoVidros-Instalador-<versão>`. Vem um .zip com o instalador dentro.
 3. Abra o `GoianoVidros-Instalador-<versão>.exe`. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo** (o instalador ainda não tem assinatura digital).
 
-Para ter um link direto de download, publique uma versão em **Releases** (**Draft a new release**, com a tag `v` + a versão do `pyproject.toml`, por exemplo `v0.2.0`): o instalador é anexado sozinho em uns 20 minutos.
+Para ter um link direto de download, publique uma versão em **Releases** (**Draft a new release**, com a tag `v` + a versão do `pyproject.toml`, por exemplo `v0.2.0`): o instalador é anexado sozinho em uns 10 minutos.
 
 O instalador não pede senha de administrador, cria o atalho no menu Iniciar e, se a pessoa quiser, na área de trabalho. Os arquivos do instalador ficam na pasta `instalador/`.
 
@@ -188,8 +188,9 @@ Em **Ajustes > Atualização do aplicativo > Procurar atualização**, o aplicat
 Para soltar uma versão nova para todo mundo:
 
 1. Mudar a versão em dois lugares iguais: `version` no `pyproject.toml` e `VERSAO` em `src/aplicativo/versao.py` (um teste confere), e juntar no `main`.
-2. Em **Releases > Draft a new release**, criar a tag `v` + a versão (ex.: `v0.2.0`) no `main` e clicar em **Publish release**.
-3. Uns 20 minutos depois o instalador (e o APK, se a chave estiver nos segredos) aparece anexado, e o botão de atualização passa a encontrar a versão nova.
+2. Abrir o formulário da versão, que já vem preenchido por este link: [versão 0.9.0](https://github.com/igoroliveira6867-rgb/GOIANO_VIDROS/releases/new?tag=v0.9.0&target=main&title=Goiano%20Vidros%200.9.0). Para outra versão, troque o número nos dois lugares do endereço (ou use **Releases > Draft a new release**, com a tag `v` + a versão, no `main`).
+3. Enquanto a [chave de assinatura](#apk-para-android-gerado-pelo-github) não estiver nos segredos do GitHub, anexar o `GoianoVidros-<versão>.apk` assinado na caixa **Attach binaries**. Sem ele, os celulares não têm o que baixar.
+4. Clicar em **Publish release**. O botão de atualização passa a encontrar a versão nova na hora, e o instalador do Windows aparece anexado sozinho uns 10 minutos depois (o APK também, se a chave estiver nos segredos).
 
 Também dá para instalar a versão nova por cima da antiga, baixando o instalador pela página.
 
