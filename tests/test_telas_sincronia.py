@@ -1,5 +1,7 @@
 """As telas abertas quando chega o que mudou em outro aparelho: nada que se digita se perde."""
 
+from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
 import flet as ft
@@ -7,13 +9,14 @@ import pytest
 
 from aplicativo import app as app_goiano
 from aplicativo.app import AppGoiano
-from aplicativo.tela_agenda import EditorServico
+from aplicativo.tela_agenda import EditorServico, TelaAgenda
 from aplicativo.tela_ajustes import TelaAjustes
 from aplicativo.tela_calcular import TelaCalcular
 from aplicativo.tela_orcamentos import EditorOrcamento, TelaOrcamentos
 from aplicativo.tela_precos import TelaPrecos
 from motor import CATALOGO, Cliente, ItemOrcamento, Orcamento
 from motor.agenda import Servico, servico_do_orcamento
+from motor.datas import somar_meses
 from motor.estrutura import Estrutura, Modulo, Projeto
 from tests.aparelhos import Aparelho, relogio  # noqa: F401
 from tests.conftest import (
@@ -21,6 +24,7 @@ from tests.conftest import (
     dentro_de,
     janelinha,
     orcamento_salvo,
+    textos,
     tocar,
     ultimo_aviso,
 )
@@ -282,6 +286,32 @@ def test_servico_aberto_junta_a_hora_digitada_com_o_que_chegou(app, outro):
     trocar(app, outro)
     de_la = outro.dados.obter_servico(servico.id)
     assert (f"{de_la.hora:%H:%M}", de_la.fase) == ("14:30", "pedir_vidro")
+
+
+def test_manutencao_em_dia_com_o_que_chega(app, outro):
+    """Outro aparelho concluiu a instalação, mudou o prazo e avisou o cliente."""
+    hoje = date.today()
+    agenda = mostrar(app, TelaAgenda)
+    agenda.modo.selected = ["manutencao"]
+    agenda.reler()
+    na_aba = app.icones_da_agenda[0]
+    assert na_aba.badge is None
+
+    servico = Servico(cliente=Cliente("Maria"), data=somar_meses(hoje, -6))
+    servico.comecar_em("concluido")
+    outro.dados.salvar_servico(servico)
+    trocar(app, outro)
+    assert "Próximos (1)" in textos(agenda.corpo) and na_aba.badge is None
+
+    outro.dados.salvar_regras(replace(outro.dados.carregar_regras(), meses_manutencao=6))
+    trocar(app, outro)
+    assert "Para avisar (1)" in textos(agenda.corpo) and na_aba.badge == "1"
+
+    mostrar(app, TelaCalcular)  # o número muda em qualquer aba
+    servico.aviso_manutencao = hoje
+    outro.dados.salvar_servico(servico)
+    trocar(app, outro)
+    assert na_aba.badge is None
 
 
 def test_projeto_aberto_mostra_o_que_chegou_sem_sair_da_estrutura(app, outro):

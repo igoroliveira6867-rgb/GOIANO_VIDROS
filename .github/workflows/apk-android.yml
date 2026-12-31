@@ -13,7 +13,8 @@ name: APK Android
 #   ANDROID_KEYSTORE_BASE64    o arquivo da chave (.jks) em base64
 #   ANDROID_KEYSTORE_PASSWORD  a senha da chave
 # Sem esses segredos, o APK sai com uma assinatura provisória, só para teste
-# (o nome termina em -TESTE), e não é anexado em Releases.
+# (o nome termina em -TESTE), e não é anexado em Releases: quem publica anexa
+# à mão o APK assinado, antes de clicar em "Publish release".
 #
 # O número da versão para o Android (versionCode) é o número desta execução,
 # que só aumenta. Não renomeie este workflow: o número voltaria para 1 e os
@@ -199,9 +200,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
+          NOME: GoianoVidros-${{ steps.versoes.outputs.versao }}.apk
         run: |
-          if [ "${{ steps.chave.outputs.assinado }}" != "sim" ]; then
-            echo "::error::Cadastre a chave de assinatura nos segredos do repositório antes de publicar o APK."
+          if [ "${{ steps.chave.outputs.assinado }}" = "sim" ]; then
+            gh release upload "$TAG" "${{ steps.apk.outputs.arquivo }}" --clobber
+          elif gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$NOME"; then
+            echo "O $NOME assinado já foi anexado por quem publicou."
+          else
+            echo "::error::A versão $TAG está sem o APK. Anexe o $NOME assinado na página dela, ou cadastre a chave de assinatura nos segredos do repositório."
             exit 1
           fi
-          gh release upload "$TAG" "${{ steps.apk.outputs.arquivo }}" --clobber

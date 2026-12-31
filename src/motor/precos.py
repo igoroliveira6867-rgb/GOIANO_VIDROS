@@ -11,8 +11,6 @@ aplicativo. Troque pelos preços reais antes de usar com clientes.
 
 from __future__ import annotations
 
-import re
-import unicodedata
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -20,6 +18,7 @@ from typing import Any
 from motor.composicao import ComposicaoModelo
 from motor.dinheiro import ZERO, para_decimal
 from motor.erros import ErroDeCalculo
+from motor.ids import simplificar
 
 # Perfis de alumínio que já vêm cadastrados (chave -> nome). A empresa pode
 # criar outros na aba Preços: os nomes deles ficam em ``TabelaPrecos.nomes_perfis``.
@@ -67,8 +66,7 @@ def nome_ferragem(chave: str) -> str:
 
 def chave_nova(nome: str, existentes: set[str] | list[str] | dict, prefixo: str = "") -> str:
     """Chave para um perfil ou ferragem criado pela empresa: "Perfil H" -> "perfil_h"."""
-    sem_acento = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()
-    base = prefixo + (re.sub(r"[^a-z0-9]+", "_", sem_acento.lower()).strip("_") or "item")
+    base = prefixo + (simplificar(nome, "_") or "item")
     chave, numero = base, 2
     while chave in existentes:
         chave, numero = f"{base}_{numero}", numero + 1
@@ -283,6 +281,9 @@ class Regras:
     parcelas_sem_juros: int = 10
     # Validade do orçamento em dias.
     validade_dias: int = 15
+    # De quantos em quantos meses lembrar a manutenção de uma instalação (0 = não lembrar). O
+    # manual do box Blindex e a NBR 14207 pedem 12.
+    meses_manutencao: int = 12
     # Ajustes de medida por modelo: {"janela_2f": {"transpasse": 60}, ...}
     ajustes_modelos: dict[str, dict[str, int]] = field(default_factory=dict)
     # Perfis e ferragens de cada modelo, quando a empresa trocou os do aplicativo
@@ -307,6 +308,7 @@ class Regras:
             "desconto_avista_pct": str(self.desconto_avista_pct),
             "parcelas_sem_juros": self.parcelas_sem_juros,
             "validade_dias": self.validade_dias,
+            "meses_manutencao": self.meses_manutencao,
             "ajustes_modelos": {
                 modelo: dict(ajustes) for modelo, ajustes in self.ajustes_modelos.items()
             },
@@ -326,6 +328,7 @@ class Regras:
             ),
             parcelas_sem_juros=int(dados.get("parcelas_sem_juros", padrao.parcelas_sem_juros)),
             validade_dias=int(dados.get("validade_dias", padrao.validade_dias)),
+            meses_manutencao=int(dados.get("meses_manutencao", padrao.meses_manutencao)),
             ajustes_modelos={
                 modelo: {chave: int(valor) for chave, valor in ajustes.items()}
                 for modelo, ajustes in dados.get("ajustes_modelos", {}).items()

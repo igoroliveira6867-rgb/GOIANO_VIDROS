@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING
 
 import flet as ft
 
-from aplicativo.estilo import COR_PRINCIPAL, COR_SECUNDARIA
-from motor.datas import DIAS_CURTOS, feriados, mudar_mes, nome_do_mes, semanas_do_mes
+from aplicativo.estilo import COR_PRINCIPAL, COR_SECUNDARIA, texto_ajuda
+from motor.datas import DIAS_CURTOS, MESES, feriados, mudar_mes, nome_do_mes, semanas_do_mes
 
 if TYPE_CHECKING:
     from aplicativo.app import AppGoiano
@@ -44,54 +44,62 @@ def bolinha(marca: Marca) -> ft.Container:
 
 
 class Calendario:
-    """O quadro do mês. ``ao_escolher`` recebe o dia tocado; ``marcas``, as bolinhas."""
+    """O quadro do mês. ``ao_escolher`` recebe o dia tocado; ``marcas``, as bolinhas.
+
+    ``dia_antigo``: para um dia de anos atrás. Começa pelos meses do ano passado, e tocar no nome
+    do mês volta para eles.
+    """
 
     def __init__(
         self,
         ao_escolher: Callable[[date], None],
         marcas: Marcas = dict,
         dia: date | None = None,
+        dia_antigo: bool = False,
     ) -> None:
         self.ao_escolher = ao_escolher
         self.marcas = marcas
         self.dia = dia
+        self.dia_antigo = dia_antigo
         inicio = dia or date.today()
-        self.ano, self.mes = inicio.year, inicio.month
-        self.titulo = ft.Text(size=16, weight=ft.FontWeight.BOLD, expand=True)
+        self.ano, self.mes = inicio.year - dia_antigo, inicio.month
+        self.vendo_os_meses = dia_antigo
+        self.titulo = ft.Text(size=16, weight=ft.FontWeight.BOLD, expand=not dia_antigo)
+        self.voltar_aos_meses = ft.Container(
+            ft.Row([self.titulo, ft.Icon(ft.Icons.ARROW_DROP_DOWN)], spacing=0, tight=True),
+            tooltip="Escolher o mês",
+            border_radius=ft.BorderRadius.all(8),
+            ink=True,
+            on_click=self._ver_os_meses,
+        )
+        self.anterior = ft.IconButton(ft.Icons.CHEVRON_LEFT, on_click=lambda e: self._mudar_mes(-1))
+        self.proximo = ft.IconButton(ft.Icons.CHEVRON_RIGHT, on_click=lambda e: self._mudar_mes(1))
+        self.dias_da_semana = ft.Row(
+            [
+                ft.Text(
+                    DIAS_CURTOS[(posicao + 6) % 7],  # começa no domingo
+                    size=12,
+                    color=COR_SECUNDARIA,
+                    text_align=ft.TextAlign.CENTER,
+                    expand=True,
+                )
+                for posicao in range(7)
+            ],
+            spacing=0,
+        )
         self.semanas = ft.Column(spacing=2)
+        self.nao_lembra = texto_ajuda("Não lembra o dia? Toque em qualquer um.")
+        if dia_antigo:
+            em_cima = [ft.Row([self.voltar_aos_meses], expand=True)]
+        else:
+            hoje = ft.TextButton("Hoje", on_click=lambda e: self.escolher(date.today()))
+            em_cima = [self.titulo, hoje]
         self.controle = ft.Column(
             [
-                ft.Row(
-                    [
-                        self.titulo,
-                        ft.TextButton("Hoje", on_click=lambda e: self.escolher(date.today())),
-                        ft.IconButton(
-                            ft.Icons.CHEVRON_LEFT,
-                            tooltip="Mês anterior",
-                            on_click=lambda e: self._mudar_mes(-1),
-                        ),
-                        ft.IconButton(
-                            ft.Icons.CHEVRON_RIGHT,
-                            tooltip="Próximo mês",
-                            on_click=lambda e: self._mudar_mes(1),
-                        ),
-                    ],
-                    spacing=0,
-                ),
-                ft.Row(
-                    [
-                        ft.Text(
-                            DIAS_CURTOS[(posicao + 6) % 7],  # começa no domingo
-                            size=12,
-                            color=COR_SECUNDARIA,
-                            text_align=ft.TextAlign.CENTER,
-                            expand=True,
-                        )
-                        for posicao in range(7)
-                    ],
-                    spacing=0,
-                ),
+                ft.Row([*em_cima, self.anterior, self.proximo], spacing=0),
+                self.dias_da_semana,
                 self.semanas,
+                self.nao_lembra,
             ],
             spacing=6,
             tight=True,
@@ -105,11 +113,32 @@ class Calendario:
         self.ao_escolher(dia)
 
     def _mudar_mes(self, passos: int) -> None:
+        if self.vendo_os_meses:
+            passos *= 12
         self.ano, self.mes = mudar_mes(self.ano, self.mes, passos)
+        self.atualizar()
+
+    def _ver_os_meses(self, e=None) -> None:
+        self.vendo_os_meses = True
+        self.atualizar()
+
+    def _escolher_mes(self, mes: int) -> None:
+        self.mes, self.vendo_os_meses = mes, False
         self.atualizar()
 
     def atualizar(self) -> None:
         """Desenha o mês de novo (mudou o mês, o dia escolhido ou os serviços)."""
+        meses = self.vendo_os_meses
+        self.anterior.tooltip = "Ano anterior" if meses else "Mês anterior"
+        self.proximo.tooltip = "Próximo ano" if meses else "Próximo mês"
+        self.dias_da_semana.visible = not meses
+        self.voltar_aos_meses.disabled = meses
+        self.voltar_aos_meses.content.controls[1].visible = not meses
+        self.nao_lembra.visible = self.dia_antigo and not meses
+        if meses:
+            self.titulo.value = str(self.ano)
+            self.semanas.controls = self._os_meses()
+            return
         hoje = date.today()
         marcas = self.marcas()
         semanas = semanas_do_mes(self.ano, self.mes)
@@ -121,6 +150,22 @@ class Calendario:
                 spacing=0,
             )
             for semana in semanas
+        ]
+
+    def _os_meses(self) -> list[ft.Control]:
+        """Os doze meses do ano, de três em três."""
+
+        def botao(mes: int) -> ft.Control:
+            return ft.TextButton(
+                MESES[mes - 1].capitalize(),
+                expand=True,
+                height=52,
+                on_click=lambda e: self._escolher_mes(mes),
+            )
+
+        return [
+            ft.Row([botao(mes) for mes in range(primeiro, primeiro + 3)], spacing=0)
+            for primeiro in range(1, 13, 3)
         ]
 
     def _celula(
@@ -187,11 +232,29 @@ def escolher_dia(
         ao_escolher(novo)
         app.fechar_dialogo(dialogo)
 
+    dialogo = _janelinha(app, titulo, Calendario(escolheu, marcas, dia))
+    app.abrir_dialogo(dialogo)
+
+
+def escolher_dia_antigo(app: AppGoiano, titulo: str, ao_escolher: Callable[[date], None]) -> None:
+    """Como ``escolher_dia``, para um dia de anos atrás: primeiro o ano e o mês.
+
+    ``ao_escolher`` pode abrir uma tela: só é chamado depois de a janelinha sumir.
+    """
+
+    def escolheu(dia: date) -> None:
+        app.fechar_dialogo(dialogo, lambda: ao_escolher(dia))
+
+    dialogo = _janelinha(app, titulo, Calendario(escolheu, dia_antigo=True))
+    app.abrir_dialogo(dialogo)
+
+
+def _janelinha(app: AppGoiano, titulo: str, calendario: Calendario) -> ft.AlertDialog:
     dialogo = ft.AlertDialog(
         title=ft.Text(titulo, size=18),
-        content=ft.Container(Calendario(escolheu, marcas, dia).controle, width=360),
+        content=ft.Container(calendario.controle, width=360),
         content_padding=ft.Padding.only(left=16, right=16, top=8),
         inset_padding=ft.Padding.symmetric(horizontal=12, vertical=24),
         actions=[ft.TextButton("Cancelar", on_click=lambda e: app.fechar_dialogo(dialogo))],
     )
-    app.abrir_dialogo(dialogo)
+    return dialogo

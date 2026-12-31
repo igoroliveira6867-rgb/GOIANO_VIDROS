@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 # Mudou o que é gravado em qualquer registro (um campo novo, por exemplo)? Aumente: um aplicativo
 # antigo apagaria o campo que não conhece, então a página passa a recusar os que ficaram para trás
 # até serem atualizados. Há um teste que confere.
-VERSAO_DOS_DADOS = 1
+VERSAO_DOS_DADOS = 2
 
 # Nesta ordem na hora de mandar: os números já usados primeiro, e o orçamento antes do serviço e
 # do projeto que apontam para ele.

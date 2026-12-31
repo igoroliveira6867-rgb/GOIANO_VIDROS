@@ -1,4 +1,4 @@
-"""Aba Ajustes: aparelhos, cópias, página do cliente, empresa, cobrança, folgas e modelos."""
+"""Aba Ajustes: aparelhos, cópias, página do cliente, empresa, cobrança, manutenção e modelos."""
 
 from __future__ import annotations
 
@@ -106,6 +106,14 @@ class TelaAjustes:
             "Validade do orçamento", str(regras.validade_dias), sufixo="dias"
         )
 
+        self.meses_manutencao = campo_inteiro(
+            "Lembrar a manutenção a cada",
+            str(regras.meses_manutencao),
+            sufixo="meses",
+            ajuda="Conta da instalação ou da última manutenção. A norma do box pede 12 meses. "
+            "0 = não lembrar.",
+        )
+
         self.campos_modelos: dict[tuple[str, str], ft.TextField] = {}
         self.resumos: dict[str, ft.Text] = {}
         blocos: list[ft.Control] = []
@@ -171,6 +179,7 @@ class TelaAjustes:
                 self.validade,
                 titulo="Cobrança e pagamento",
             ),
+            cartao(self.meses_manutencao, titulo="Manutenção das instalações"),
             cartao(
                 texto_ajuda(
                     "Folgas e transpasses usados para calcular as medidas de corte, e o "
@@ -221,6 +230,7 @@ class TelaAjustes:
         desconto_avista = _ler_decimal(self.desconto_avista)
         parcelas = _ler_inteiro(self.parcelas, minimo=1)
         validade = _ler_inteiro(self.validade, minimo=1)
+        meses_manutencao = _ler_inteiro(self.meses_manutencao)
         ajustes: dict[str, dict[str, int]] = {}
         erros = False
         for (chave_modelo, chave_parametro), campo in self.campos_modelos.items():
@@ -234,7 +244,14 @@ class TelaAjustes:
             if valor != parametro.padrao:  # guarda só o que mudou
                 ajustes.setdefault(chave_modelo, {})[chave_parametro] = valor
 
-        valores = (arredondamento, area_minima, desconto_avista, parcelas, validade)
+        valores = (
+            arredondamento,
+            area_minima,
+            desconto_avista,
+            parcelas,
+            validade,
+            meses_manutencao,
+        )
         if erros or any(valor is None for valor in valores):
             return None
         empresa = Empresa(
@@ -248,6 +265,7 @@ class TelaAjustes:
             desconto_avista_pct=desconto_avista,
             parcelas_sem_juros=parcelas,
             validade_dias=validade,
+            meses_manutencao=meses_manutencao,
             ajustes_modelos=ajustes,
         )
         return regras, empresa
